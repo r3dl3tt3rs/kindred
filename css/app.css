@@ -333,6 +333,16 @@ header.done .label { color: var(--good); }
 .badge { flex: none; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; padding: 3px 8px; border-radius: 99px; background: var(--surface-2); color: var(--muted); }
 .badge.best { background: var(--accent-soft); color: var(--accent); }
 
+/* Account */
+.error { color: var(--danger); font-size: 14px; margin: 8px 2px 0; }
+.code { font-size: 28px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.avatar {
+  width: 52px; height: 52px; flex: none; border-radius: 50%; background: var(--accent); color: var(--accent-text);
+  display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800;
+}
+.signin { border-color: var(--accent); }
+.form p { margin: 6px 0 4px; }
+
 /* Toast and update banner */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);

@@ -1,4 +1,4 @@
 {
-  "version": "0.2.0",
-  "notes": "Plan workouts without the clock, workout overview before you start, finish summary and weekly progress."
+  "version": "0.3.0",
+  "notes": "Accounts: sign in with an emailed code, join with an invite, and back up workouts and plans to Supabase."
 }

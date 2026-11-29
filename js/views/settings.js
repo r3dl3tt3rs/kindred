@@ -20,9 +20,21 @@
         var p = KD.prefs.values;
         main.appendChild(h('header.page', h('h1', 'Settings')));
 
+        if (KD.cloud.configured()) {
+          var c = KD.cloud.state;
+          var who = c.profile ? c.profile.display_name : c.user ? 'Signed in, invite needed' : 'Not signed in';
+          var what = c.profile ? (KD.sync.state.error ? KD.sync.state.error : 'Workouts back up to your account')
+            : 'Sign in to back up your workouts';
+          main.appendChild(h('a.card.tap#account-link', { href: '#account' },
+            h('div.row', h('div.grow', h('div.label', 'Account'), h('div.title', who), h('div.sub', what)), h('span.chev', '\u203a'))));
+        }
+
         main.appendChild(h('section.form',
           h('div.label', 'Units'),
-          seg('units', [['kg', 'Kilograms'], ['lb', 'Pounds']], p.units, function (v) { KD.prefs.set('units', v).then(KD.nav.refresh); }),
+          seg('units', [['kg', 'Kilograms'], ['lb', 'Pounds']], p.units, function (v) {
+            KD.prefs.set('units', v).then(KD.nav.refresh);
+            KD.cloud.updateProfile({ units: v }).catch(function () {});
+          }),
           h('div.label', 'Default rest between sets'),
           seg('rest', [[60, '60 s'], [90, '90 s'], [120, '2 min'], [180, '3 min']], p.restSeconds, function (v) { KD.prefs.set('restSeconds', v).then(KD.nav.refresh); }),
           toggle('Sound when rest ends', 'sound'),
@@ -38,7 +50,8 @@
 
         main.appendChild(h('section',
           h('h3', 'Your data'),
-          h('p.sub', 'Workouts are saved on this device only. ' + (KD.sync.enabled() ? '' : 'Cloud sync arrives with sign-in. ') + pending + ' change' + (pending === 1 ? '' : 's') + ' waiting to sync.'),
+          h('p.sub', (KD.sync.enabled() ? 'Workouts are saved on this phone first, then backed up to your account. '
+            : 'Workouts are saved on this phone. Sign in to back them up. ') + pending + ' change' + (pending === 1 ? '' : 's') + ' waiting to sync.'),
           h('button.btn.wide#export', {
             onclick: function () {
               KD.db.dump().then(function (d) {

@@ -30,6 +30,13 @@
             main.appendChild(h('header.page', h('h1', greet),
               h('p.sub', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
 
+            if (KD.cloud.configured() && KD.cloud.state.ready && !KD.cloud.isMember()) {
+              main.appendChild(h('a.card.tap.signin#signin-card', { href: '#account' },
+                h('div.row', h('div.grow', h('div.title', 'Back up your workouts'),
+                  h('div.sub', KD.cloud.state.user ? 'Enter your invite code to finish joining.' : 'Sign in with your email. No password.')),
+                  h('span.chev', '\u203a'))));
+            }
+
             main.appendChild(h('a.card.tap.weekcard', { href: '#history' },
               KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past) })));
 

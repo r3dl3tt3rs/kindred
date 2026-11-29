@@ -1,0 +1,117 @@
+/* Account: sign in with an emailed code, join with an invite, see sync.
+ *   #account */
+(function () {
+  var KD = window.KD;
+  var h = KD.h;
+  var C = KD.cloud;
+  var pendingEmail = '';   // email a code was sent to (kept across re-renders)
+
+  function errorBox() { return h('p.error', { role: 'alert', hidden: true }); }
+  function showError(box, e) { box.hidden = false; box.textContent = (e && e.message) || String(e); }
+
+  function busy(btn, on, label) {
+    btn.disabled = on;
+    if (label) btn.textContent = label;
+  }
+
+  function signInForm(main) {
+    var err = errorBox();
+    if (!pendingEmail) {
+      var email = h('input.text', { type: 'email', name: 'email', autocomplete: 'email', inputMode: 'email', placeholder: 'you@example.com', 'aria-label': 'Email' });
+      var send = h('button.btn.primary.big.wide#send-code', {
+        onclick: function () {
+          var v = email.value.trim();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) return showError(err, 'Enter a valid email address.');
+          busy(send, true, 'Sending...');
+          C.sendCode(v).then(function () { pendingEmail = v; KD.nav.refresh(); },
+            function (e) { busy(send, false, 'Email me a code'); showError(err, e); });
+        }
+      }, 'Email me a code');
+      main.appendChild(h('section.form',
+        h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a 6-digit code. No password.'),
+        h('label', 'Email', email), err, send));
+      return;
+    }
+    var code = h('input.text.code', { type: 'text', name: 'code', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 10, placeholder: '123456', 'aria-label': 'Code' });
+    var go = h('button.btn.primary.big.wide#verify-code', {
+      onclick: function () {
+        if (!/^\d{6,10}$/.test(code.value.replace(/\s+/g, ''))) return showError(err, 'Enter the code from the email.');
+        busy(go, true, 'Checking...');
+        C.verifyCode(pendingEmail, code.value).then(function () { pendingEmail = ''; KD.nav.refresh(); },
+          function (e) { busy(go, false, 'Sign in'); showError(err, e); });
+      }
+    }, 'Sign in');
+    main.appendChild(h('section.form',
+      h('p', 'We sent a code to ', h('strong', pendingEmail), '. It can take a minute; check spam too.'),
+      h('label', 'Code', code), err, go,
+      h('button.link', { onclick: function () { pendingEmail = ''; KD.nav.refresh(); } }, 'Use a different email')));
+  }
+
+  function joinForm(main) {
+    var err = errorBox();
+    var invite = h('input.text', { type: 'text', name: 'invite', autocapitalize: 'off', autocomplete: 'off', placeholder: 'Invite code', 'aria-label': 'Invite code' });
+    var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, autocomplete: 'nickname', placeholder: 'What friends call you', 'aria-label': 'Your name' });
+    var join = h('button.btn.primary.big.wide#join', {
+      onclick: function () {
+        if (!invite.value.trim()) return showError(err, 'Enter your invite code.');
+        if (!name.value.trim()) return showError(err, 'Enter your name.');
+        busy(join, true, 'Joining...');
+        C.redeem(invite.value.trim(), name.value.trim()).then(function () {
+          KD.toast('Welcome to Kindred');
+          return KD.sync.run();
+        }).then(function () { KD.nav.refresh(); },
+          function (e) { busy(join, false, 'Join'); showError(err, e); });
+      }
+    }, 'Join');
+    main.appendChild(h('section.form',
+      h('p', 'Signed in as ', h('strong', C.state.user.email || 'you'), '. Kindred is invite only: enter the code you were given.'),
+      h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
+      h('button.link', { onclick: function () { C.signOut().then(KD.nav.refresh); } }, 'Sign out')));
+  }
+
+  function memberView(main) {
+    var p = C.state.profile;
+    var st = KD.sync.state;
+    var line = h('p.sub#sync-status');
+    function draw(s) {
+      line.textContent = s.syncing ? 'Syncing...'
+        : s.error ? s.error
+        : s.lastSync ? 'Backed up ' + KD.util.time(s.lastSync) + (s.pending ? ', ' + s.pending + ' change' + (s.pending === 1 ? '' : 's') + ' waiting' : '')
+        : 'Not synced yet on this device.';
+    }
+    draw(st);
+    KD.sync.onChange(function (s) { if (document.body.contains(line)) draw(s); });
+
+    var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, value: p.display_name, 'aria-label': 'Your name',
+      onchange: function () { var v = name.value.trim(); if (v) C.updateProfile({ display_name: v }).then(function () { KD.toast('Name saved'); }, function (e) { KD.toast(e.message); }); } });
+
+    main.appendChild(h('section.card',
+      h('div.row', h('div.avatar', (p.display_name || '?').charAt(0).toUpperCase()),
+        h('div.grow', h('div.title', p.display_name), h('div.sub', C.state.user.email || ''), p.role === 'admin' ? h('span.tag', 'Admin') : null))));
+    main.appendChild(h('section.form', h('label', 'Your name', name)));
+    main.appendChild(h('section',
+      h('h3', 'Backup'),
+      line,
+      h('button.btn.wide#sync-now', { onclick: function () { KD.sync.run().then(function (r) { if (!r.error) KD.toast('Synced'); }); } }, 'Sync now'),
+      h('button.btn.danger.wide#sign-out', {
+        onclick: function () { C.signOut().then(function () { KD.toast('Signed out. Your workouts stay on this phone.'); KD.nav.refresh(); }); }
+      }, 'Sign out')));
+  }
+
+  KD.views.account = {
+    render: function (main) {
+      main.appendChild(h('header.page', h('a.back', { href: '#settings' }, 'Settings'), h('h1', 'Account')));
+      if (!C.configured()) {
+        main.appendChild(h('p.sub', 'Accounts are not set up in this copy of Kindred.'));
+        return;
+      }
+      if (!C.state.ready) {
+        main.appendChild(h('p.sub', 'Connecting...'));
+        return;
+      }
+      if (!C.state.user) return signInForm(main);
+      if (!C.isMember()) return joinForm(main);
+      return memberView(main);
+    }
+  };
+})();
