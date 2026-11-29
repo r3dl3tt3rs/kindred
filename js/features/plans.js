@@ -40,8 +40,10 @@
       });
     },
 
-    /* A saved plan, a starter, or "session:<id>" (a past workout to repeat). */
+    /* A saved plan, a starter, "session:<id>" (a past workout to repeat), or
+     * "program:<id>:<week>:<day>" (a workout from a program, with targets). */
     find: function (id) {
+      if (String(id).indexOf('program:') === 0) return KD.programs.find(id);
       if (P.isStarter(id)) {
         return KD.library.starters().then(function (list) {
           var s = list.filter(function (x) { return x.id === id; })[0];
@@ -88,7 +90,8 @@
       KD.feedback.unlock();
       return KD.workout.start({
         name: t.name,
-        template_id: t.readonly ? (t.template_id || (P.isStarter(t.id) ? t.id : null)) : t.id,
+        template_id: t.program ? null : t.readonly ? (t.template_id || (P.isStarter(t.id) ? t.id : null)) : t.id,
+        program: t.program || null,
         items: t.items
       });
     }

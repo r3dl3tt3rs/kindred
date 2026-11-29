@@ -344,6 +344,67 @@ header.done .label { color: var(--good); }
 .signin { border-color: var(--accent); }
 .form p { margin: 6px 0 4px; }
 
+/* Programs and setup */
+.program .label { color: var(--accent); }
+.program .row.tap { color: inherit; text-decoration: none; }
+.program .next { margin: 10px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); }
+.weekdots { display: flex; gap: 6px; margin-top: 10px; }
+.weekdots .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--line); }
+.weekdots .dot.done { background: var(--good); border-color: var(--good); }
+.weekdots .dot.skip { background: var(--line); }
+.weekdots .dot.next { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.getplan { border-color: var(--accent); }
+.summarycard .herometa { color: var(--muted); }
+.summarycard h3 { margin: 12px 0 4px; }
+.weeks { list-style: none; padding: 0; margin: 10px 0 0; }
+.weeks li { display: grid; grid-template-columns: 70px 1fr; gap: 0 10px; padding: 6px 0; border-top: 1px solid var(--line); font-size: 14px; }
+.weeks .wk { font-weight: 700; color: var(--muted); grid-row: span 2; }
+.weeks .wl { font-weight: 700; }
+.weeks .wr { color: var(--muted); font-size: 13px; }
+.weeks li.done .wk { color: var(--good); }
+.weeks li.cur .wk, .weeks li.cur .wl { color: var(--accent); }
+.explain h3 { margin-top: 0; }
+.bullets { margin: 6px 0 0; padding-left: 20px; }
+.bullets li { margin: 5px 0; font-size: 15px; }
+.dayplan .title { font-size: 17px; }
+.dayitems { list-style: none; padding: 0; margin: 8px 0 0; }
+.dayitems li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); }
+.dayitems li.main a { font-weight: 700; }
+.dayitems a { color: var(--text); }
+.swap { flex: none; max-width: 110px; font-size: 14px; padding: 6px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); }
+details.adjust { margin: 14px 0; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 14px; }
+details.adjust summary { font-weight: 700; cursor: pointer; }
+.weekdays .item.next { border-color: var(--accent); }
+.idx.ok { color: var(--good); }
+.pastphase { padding: 10px 14px; }
+.notice.soft { background: var(--surface-2); }
+.sub.wrap { white-space: normal; overflow: visible; text-overflow: clip; }
+.why { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.exercise .why { margin: 6px 0; font-size: 14px; color: var(--text); background: var(--accent-soft); border-radius: 10px; padding: 8px 10px; }
+.rate { margin: 10px 0; }
+.ratechips { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
+.ratechips .chip { justify-content: center; min-height: 42px; }
+.sets .rated { font-size: 12px; font-weight: 700; color: var(--muted); margin-left: auto; margin-right: 8px; }
+.choices { display: grid; gap: 8px; margin-top: 10px; }
+.choice { text-align: left; width: 100%; font: inherit; color: inherit; cursor: pointer; }
+.choice.on { border-color: var(--accent); background: var(--accent-soft); }
+.toggles .tag { border: 1px solid var(--line); background: var(--surface); color: var(--text); font-size: 14px; padding: 8px 14px; cursor: pointer; }
+.toggles .tag.on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.pair { display: flex; align-items: center; gap: 8px; }
+.pair .num { max-width: 110px; }
+.pair span { color: var(--muted); font-weight: 600; }
+.progress.steps .seg { flex-grow: 1; }
+.startbar.two { display: grid; grid-template-columns: 1fr 2fr; gap: 8px; }
+
+/* Profile */
+.avatar img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.avatar.big { width: 96px; height: 96px; font-size: 40px; }
+.photorow { display: flex; align-items: center; gap: 16px; }
+.photorow .btn { margin-top: 0; }
+.prefixed { display: flex; align-items: center; gap: 6px; }
+.prefixed span { font-weight: 700; color: var(--muted); }
+.preview .small { margin-top: 4px; }
+
 /* Toast and update banner */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);

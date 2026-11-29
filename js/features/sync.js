@@ -5,7 +5,7 @@
  *       per row, uploaded per table in dependency order (plans, sessions,
  *       sets; deletes the other way round), and removed from the outbox only
  *       once the server accepts them. Any failure leaves the rest queued.
- * pull: brings the member's own plans, sessions and sets down, so a new
+ * pull: brings the member's own setup answers, plans, programs, sessions and sets down, so a new
  *       device or a reinstall gets its history back. Rows with changes still
  *       queued, and the workout in progress, are never overwritten.
  *
@@ -15,7 +15,7 @@
 (function () {
   var KD = window.KD;
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  var ORDER = ['workout_templates', 'sessions', 'session_sets'];
+  var ORDER = ['athlete_profiles', 'workout_templates', 'programs', 'sessions', 'session_sets'];
   var timer = null;
   var running = null;
 
@@ -28,8 +28,23 @@
         est_minutes: int(r.est_minutes), equipment: r.equipment || [], origin: 'user', items: r.items || [],
         created_at: r.created_at, updated_at: r.updated_at };
     },
+    athlete_profiles: function (r, uid) {
+      var out = { user_id: uid, created_at: r.created_at, updated_at: r.updated_at };
+      KD.athlete.FIELDS.forEach(function (k) { out[k] = r[k] == null ? null : r[k]; });
+      out.equipment = r.equipment || [];
+      out.limits = r.limits || [];
+      return out;
+    },
+    programs: function (r, uid) {
+      return { id: r.id, owner_id: uid, name: r.name, status: r.status, data: r.data || {},
+        started_at: r.started_at || null, ended_at: r.ended_at || null, created_at: r.created_at, updated_at: r.updated_at };
+    },
     sessions: function (r, uid) {
       return { id: r.id, user_id: uid, template_id: UUID.test(r.template_id || '') ? r.template_id : null,
+        program_id: UUID.test(r.program_id || '') ? r.program_id : null,
+        program_phase: r.program_phase == null ? null : r.program_phase,
+        program_week: r.program_week == null ? null : r.program_week,
+        program_day: r.program_day == null ? null : r.program_day,
         name: r.name, items: r.items || [], status: r.status, started_at: r.started_at, paused_at: r.paused_at || null,
         paused_seconds: int(r.paused_seconds) || 0, ended_at: r.ended_at || null, active_seconds: int(r.active_seconds),
         effort: r.effort || null, notes: r.notes || null, created_at: r.created_at, updated_at: r.updated_at };
@@ -38,13 +53,29 @@
       return { id: r.id, session_id: r.session_id, item_id: r.item_id || null, exercise_key: r.exercise_key,
         exercise_name: r.exercise_name || null, set_no: r.set_no, reps: int(r.reps),
         weight: r.weight == null ? null : Math.round(r.weight * 100) / 100,
-        duration_s: int(r.duration_s), distance_m: r.distance_m == null ? null : r.distance_m, done_at: r.done_at,
+        duration_s: int(r.duration_s), distance_m: r.distance_m == null ? null : r.distance_m,
+        rir: r.rir == null ? null : int(r.rir), done_at: r.done_at,
         created_at: r.created_at, updated_at: r.updated_at };
     }
   };
 
+  /* Server row -> local row, where they differ. */
+  var FROM_SERVER = {
+    athlete_profiles: function (r) { var x = Object.assign({}, r, { id: 'me' }); delete x.user_id; return x; },
+    sessions: function (r) { return Object.assign({}, r, { cursor: 0, rest_until: null }); }
+  };
+  // Tables whose server key is not "id".
+  var KEY = { athlete_profiles: 'user_id' };
+
   function check(res) {
-    if (res && res.error) { var e = new Error(res.error.message || 'Sync error'); e.code = res.error.code; throw e; }
+    if (res && res.error) {
+      var msg = res.error.message || 'Sync error';
+      // The app is newer than the database: a numbered SQL file has not been run yet.
+      if (/schema cache|does not exist|PGRST20[45]|42P01|42703/.test(msg + ' ' + res.error.code)) {
+        msg = 'The Kindred database needs an update (see supabase/README.md). Everything is safe on this phone meanwhile.';
+      }
+      var e = new Error(msg); e.code = res.error.code; throw e;
+    }
     return res ? res.data : null;
   }
 
@@ -77,7 +108,7 @@
           var send = live.length ? sb.from(table).upsert(live).then(function (res) {
             // A session can point at a plan the server never saw (deleted first).
             if (res.error && table === 'sessions' && res.error.code === '23503') {
-              live.forEach(function (r) { r.template_id = null; });
+              live.forEach(function (r) { r.template_id = null; r.program_id = null; });
               return sb.from(table).upsert(live);
             }
             return res;
@@ -95,7 +126,8 @@
         var ks = keys.filter(function (k) { return latest[k].table === table && latest[k].op === 'delete'; });
         if (!ks.length) return Promise.resolve();
         var ids = ks.map(function (k) { return latest[k].row_id; });
-        return sb.from(table).delete().in('id', ids).then(check).then(function () {
+        if (KEY[table]) ids = [uid];
+        return sb.from(table).delete().in(KEY[table] || 'id', ids).then(check).then(function () {
           sent += ids.length;
           var done = [];
           ks.forEach(function (k) { done = done.concat(seqs[k]); });
@@ -125,23 +157,28 @@
 
       function merge(table, rows) {
         if (!rows.length) return Promise.resolve(0);
+        rows = rows.map(FROM_SERVER[table] || function (r) { return r; });
         return Promise.all(rows.map(function (r) { return KD.db.get(table, r.id); })).then(function (locals) {
           var take = rows.filter(function (r, i) {
             if (queued[table + '/' + r.id] || r.id === activeId || r.session_id === activeId) return false;
             var l = locals[i];
             return !l || (r.updated_at && (!l.updated_at || Date.parse(r.updated_at) > Date.parse(l.updated_at)));
-          }).map(function (r) {
-            var x = Object.assign({}, r);
-            if (table === 'sessions') { x.cursor = 0; x.rest_until = null; }
-            return x;
           });
           return KD.db.putRaw(table, take).then(function () { return take.length; });
         });
       }
 
       var got = 0;
-      return sb.from('workout_templates').select('*').eq('owner_id', uid).then(check)
-        .then(function (rows) { return merge('workout_templates', rows || []); }).then(function (n) { got += n; })
+      function table(name, col) {
+        return function () {
+          return sb.from(name).select('*').eq(col, uid).then(check)
+            .then(function (rows) { return merge(name, rows || []); }).then(function (n) { got += n; });
+        };
+      }
+      return Promise.resolve()
+        .then(table('athlete_profiles', 'user_id'))
+        .then(table('workout_templates', 'owner_id'))
+        .then(table('programs', 'owner_id'))
         .then(function () { return sb.from('sessions').select('*').eq('user_id', uid).then(check); })
         .then(function (sessions) {
           sessions = sessions || [];

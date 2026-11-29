@@ -37,12 +37,19 @@ until then everything is local on the device.
 - Navigation lives in the URL hash (`#library/<key>?pick=1`). Views never keep
   navigation in private state.
 - Local first: every write goes to IndexedDB at once. Synced tables
-  (`sessions`, `session_sets`, `workout_templates`) also append to the
+  (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`) also append to the
   `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
   members. Local stores use the Supabase column names. Rows brought down from
   the server are written with `KD.db.putRaw` so they are not re-queued.
-- Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code, then
-  membership by invite (`redeem_invite`). The app never waits on the network.
+- Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code or pasted
+  link, then membership by invite (`redeem_invite`), then profile setup. The
+  app never waits on the network. The email is never shown to anyone but its
+  owner, and then masked; body stats and programs are owner-only.
+- Programs: setup answers (`js/features/athlete.js`) feed the rule engine
+  (`js/logic/program.js`), whose numbers, exercise lists and splits live in
+  `js/core/training.js`. Program workouts are worked out fresh from the plan
+  plus logged sets (`js/features/programs.js`); weights progress only from
+  what was logged and rated.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
 - The workout timer stores timestamps, never a running count.
@@ -66,7 +73,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    desktop (1440x900) widths with fake images; it must pass with no script
    errors. `--shots` saves screenshots to `screenshots/` (ignored by git).
    Accounts and sync run against `tools/fake-supabase.js`, never a real
-   project; `--accounts` runs only those.
+   project; `--accounts` runs only those, `--programs` only the program flow.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

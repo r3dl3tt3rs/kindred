@@ -6,9 +6,14 @@
  *                   (in_progress, done, abandoned), started_at, paused_at,
  *                   paused_seconds, rest_until, ended_at, active_seconds,
  *                   effort, notes
- * items[] entry:    id, exercise_key, name, sets, reps, duration_s, rest_s
+ * items[] entry:    id, exercise_key, name, sets, reps, duration_s, rest_s, and
+ *                   for program workouts: role, reps_low, reps_high, rir,
+ *                   target_weight (kg), why
+ *                   program_id, program_phase, program_week, program_day: set
+ *                   when the session is a program workout
  * session_sets row: id, session_id, item_id, exercise_key, exercise_name,
- *                   set_no, reps, weight (kg), duration_s, distance_m, done_at
+ *                   set_no, reps, weight (kg), duration_s, distance_m, rir
+ *                   (reps left in reserve, from the Easy/Good/Hard/Max rating), done_at
  */
 (function () {
   var KD = window.KD;
@@ -20,15 +25,20 @@
     spec = spec || {};
     var timed = KD.library.isTimed(ex);
     var d = KD.prefs.values;
-    return {
+    var it = {
       id: U.uuid(),
       exercise_key: ex.key,
       name: ex.name,
       sets: spec.sets || d.sets,
       reps: timed ? null : (spec.reps || d.reps),
       duration_s: timed || spec.duration_s ? (spec.duration_s || d.timedSeconds) : null,
-      rest_s: spec.rest_s || d.restSeconds
+      rest_s: spec.rest_s != null ? spec.rest_s : d.restSeconds
     };
+    // Program targets ride along so the player can show them.
+    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why'].forEach(function (k) {
+      if (spec[k] != null) it[k] = spec[k];
+    });
+    return it;
   }
 
   var W = KD.workout = {
@@ -43,7 +53,8 @@
       });
     },
 
-    /* opts: { name, template_id, items: [{exercise_key, sets, reps, duration_s, rest_s}] } */
+    /* opts: { name, template_id, program: {id, phase, week, day},
+     *         items: [{exercise_key, sets, reps, duration_s, rest_s, ...targets}] } */
     start: function (opts) {
       opts = opts || {};
       var items = (opts.items || []).map(function (it) {
@@ -54,6 +65,10 @@
         id: U.uuid(),
         user_id: null,
         template_id: opts.template_id || null,
+        program_id: opts.program ? opts.program.id : null,
+        program_phase: opts.program ? opts.program.phase : null,
+        program_week: opts.program ? opts.program.week : null,
+        program_day: opts.program ? opts.program.day : null,
         name: opts.name || 'Workout',
         items: items,
         cursor: 0,
@@ -110,7 +125,7 @@
       });
     },
 
-    /* Log one set and start the rest countdown. values: { reps, weight (kg), duration_s } */
+    /* Log one set and start the rest countdown. values: { reps, weight (kg), duration_s, rir } */
     logSet: function (item, values, doneSets) {
       var s = W.current;
       var row = {
@@ -124,6 +139,7 @@
         weight: values.weight != null ? values.weight : null,
         duration_s: values.duration_s != null ? values.duration_s : null,
         distance_m: null,
+        rir: values.rir != null ? values.rir : null,
         done_at: U.nowIso()
       };
       return KD.db.put('session_sets', row).then(function () {

@@ -10,6 +10,17 @@
     return ex && ex.image_urls[0] ? h('img.thumb', { src: ex.image_urls[0], alt: '', loading: 'lazy' }) : h('div.thumb');
   }
 
+  /* "3 x 8 to 10 · 60 kg · rest 2 min" */
+  function targetLine(it) {
+    var u = KD.prefs.get('units');
+    var work = it.duration_s ? (it.duration_s >= 120 ? Math.round(it.duration_s / 60) + ' min' : it.duration_s + ' s')
+      : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high + ' reps' : (it.reps || 0) + ' reps';
+    var parts = [it.sets + ' x ' + work];
+    if (it.target_weight) parts.push(KD.units.format(it.target_weight, u));
+    if (it.rest_s) parts.push('rest ' + (it.rest_s >= 120 ? (it.rest_s / 60) + ' min' : it.rest_s + ' s'));
+    return parts.join(' · ');
+  }
+
   KD.views.overview = {
     render: function (main, route) {
       return KD.library.load().then(function () { return KD.plans.find(route.arg); }).then(function (t) {
@@ -21,16 +32,24 @@
         var sets = KD.planMath.totalSets(t.items);
         var hero = KD.library.get(t.items[0] && t.items[0].exercise_key);
 
-        main.appendChild(h('header.page', h('a.back', { href: '#today' }, 'Today')));
+        var prog = t.program;
+        main.appendChild(h('header.page', prog ? h('a.back', { href: '#program' }, 'Program') : h('a.back', { href: '#today' }, 'Today')));
         main.appendChild(h('section.hero',
           hero && hero.image_urls[0] ? h('img.heroimg', { src: hero.image_urls[0], alt: '' }) : null,
           h('div.herotext',
-            h('div.label', t.readonly && KD.plans.isStarter(t.id) ? 'Starter workout' : t.from_session ? 'Repeat a workout' : 'Your plan'),
+            h('div.label', prog ? prog.phase_name + ' · Week ' + (prog.week + 1) + ' of ' + prog.weeks + ' · ' + prog.week_label
+              : t.readonly && KD.plans.isStarter(t.id) ? 'Starter workout' : t.from_session ? 'Repeat a workout' : 'Your plan'),
             h('h1#overview-name', t.name),
             h('div.herometa',
               h('span', 'About ' + t.est_minutes + ' min'),
               h('span', t.items.length + ' exercise' + (t.items.length === 1 ? '' : 's')),
               h('span', sets + ' sets')))));
+
+        if (prog) {
+          main.appendChild(h('p.notice.soft#week-note', prog.deload
+            ? 'Recovery week: lighter weights and fewer sets. Keep it easy so you come back stronger.'
+            : 'This week, stop each set with about ' + prog.rir + ' rep' + (prog.rir === 1 ? '' : 's') + ' left in the tank. Rate each set so the next targets fit.'));
+        }
 
         if (t.equipment.length) {
           main.appendChild(h('section', h('h3', 'Equipment'),
@@ -42,12 +61,21 @@
             return h('a.item.tap', { href: KD.nav.href('library', it.exercise_key) },
               h('span.idx', String(i + 1)),
               thumb(it.exercise_key),
-              h('div.body', h('div.title', it.name), h('div.sub', KD.planMath.describeItem(it))),
+              h('div.body', h('div.title', it.name),
+                h('div.sub' + (prog ? '.wrap' : ''), prog ? targetLine(it) : KD.planMath.describeItem(it)),
+                prog && it.why ? h('div.small.why', it.why) : null),
               h('span.mins', '~' + Math.max(1, Math.round(KD.planMath.itemSeconds(it) / 60)) + ' min'));
           })) : h('p.sub', 'No exercises yet.')));
 
         var actions = h('section.actions');
-        if (!t.readonly) {
+        if (prog) {
+          actions.appendChild(h('button.btn.wide#skip-day', {
+            onclick: function () {
+              KD.programs.get(prog.id).then(function (p) { return KD.programs.skip(p, prog.week, prog.day); })
+                .then(function () { KD.toast('Skipped'); KD.nav.go('program', null, null, true); });
+            }
+          }, 'Skip this workout'));
+        } else if (!t.readonly) {
           actions.appendChild(h('a.btn.wide#edit-plan', { href: KD.nav.href('plan', t.id) }, 'Edit plan'));
         } else {
           actions.appendChild(h('button.btn.wide#copy-plan', {

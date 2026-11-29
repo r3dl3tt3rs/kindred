@@ -15,6 +15,12 @@ Do these in the Supabase dashboard, in order.
 2. Paste all of `001_schema.sql` and click **Run**. It should say "Success. No rows returned".
 3. New query again, paste `002_policies.sql`, **Run**.
 4. New query again, paste `003_accounts.sql`, **Run**.
+5. New query again, paste `004_programs_profiles.sql`, **Run**. This adds
+   programs, the private setup answers, profile visibility and the private
+   `avatars` storage bucket for profile photos.
+
+Already set up before version 0.4.0? Only run step 5. Until it has run, the
+app keeps everything on the phone and Account shows "needs a database update".
 
 ### 2. Create the owner's invite
 
@@ -31,14 +37,17 @@ Invites for friends later use `role` `'member'` (the default):
 1. **Authentication > URL Configuration**: set **Site URL** to
    `https://r3dl3tt3rs.github.io/kindred/` and add the same address under
    **Redirect URLs**.
-2. Nothing else is needed for the emails. The default Supabase email holds a
-   sign-in link. On an iPhone, press and hold the link, tap **Copy**, and paste
-   it into Kindred (opening it would sign in Safari instead of the installed
-   app, and use the link up).
-3. Optional, later: with a custom email sender (SMTP, for example Resend),
-   the templates become editable. Adding
+2. Emails go through a custom sender (SMTP), because Supabase's built-in one
+   allows only about 2 emails an hour. The free Brevo plan works: under
+   **Authentication > Emails > SMTP Settings** use host
+   `smtp-relay.brevo.com`, port `587`, the Brevo SMTP login and key, and a
+   verified sender address. Raise **Authentication > Rate Limits** to about 30
+   emails an hour.
+3. With custom SMTP the templates are editable. Adding
    `<p>Your Kindred code: <strong>{{ .Token }}</strong></p>` to **Confirm
-   signup** and **Magic Link** lets people type a 6-digit code instead.
+   signup** and **Magic Link** lets people type a 6-digit code. Pasting the
+   sign-in link still works too (press and hold it, tap **Copy**; opening it
+   would sign in Safari instead of the installed app, and use it up).
 
 ### 4. Join
 
@@ -52,12 +61,15 @@ Every table must have row level security. This must return no rows:
 
     select tablename from pg_tables where schemaname = 'public' and not rowsecurity;
 
-The built-in email sender allows only a few emails an hour. That is fine for
-one person; set up a free sender (for example Resend) before inviting friends.
+Privacy: email addresses live only in Supabase auth (`auth.users`), which the
+app's rules never expose. Setup answers (`athlete_profiles`) and programs are
+readable only by their owner. A profile set to "Only me" is hidden from other
+members, and so is its photo.
 
 ## Files
 
 - `001_schema.sql` tables, `002_policies.sql` access rules, `003_accounts.sql`
-  invite roles, inline plan items and `redeem_invite()`.
-- They are checked on plain Postgres 16 with a stub `auth` schema before each
+  invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
+  programs, setup answers, set ratings, profile visibility and photos.
+- They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

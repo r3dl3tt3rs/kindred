@@ -5,6 +5,10 @@
  * reads the one-time token from it) or a 6-digit code, when the project's
  * email template includes {{ .Token }} (needs custom SMTP on the free plan).
  *
+ * Privacy: the email address is only for signing in. It lives in Supabase
+ * auth, which other members can never read, and the app shows it only to its
+ * owner, masked (maskEmail). Profile photos are in a private bucket.
+ *
  * Signing in is not membership: a person becomes a member by redeeming an
  * invite code (redeem_invite in supabase/003_accounts.sql), which creates
  * their profiles row. The database rules (RLS) refuse everything else.
@@ -13,6 +17,7 @@
   var KD = window.KD;
   var client = null;
   var listeners = [];
+  var signed = {};   // avatar path -> { url, until }
 
   function factory() {
     // Tests swap in a fake client; the app uses the vendored supabase-js.
@@ -118,14 +123,69 @@
       });
     },
 
+    /* "a•••@example.com": enough for the owner to recognise, nothing more. */
+    maskEmail: function (email) {
+      var m = String(email || '').match(/^(.)[^@]*(@.+)$/);
+      return m ? m[1] + '\u2022\u2022\u2022' + m[2] : '';
+    },
+
     updateProfile: function (fields) {
       if (!C.isMember()) return Promise.resolve(null);
       return C.client().from('profiles').update(fields).eq('id', C.state.user.id).then(function (res) {
+        if (res && res.error && (res.error.code === '23505' || /duplicate|unique/i.test(res.error.message))) {
+          throw new Error('That handle is taken. Try another.');
+        }
+        if (res && res.error && /schema cache|PGRST204|42703/.test(res.error.message + res.error.code)) {
+          throw new Error('This needs the latest database update (see supabase/README.md).');
+        }
+        if (res && res.error && /check constraint|23514/.test(res.error.message + res.error.code)) {
+          throw new Error('That does not fit: check the length and characters.');
+        }
         fail(res);
         Object.assign(C.state.profile, fields);
         emit();
         return C.state.profile;
       });
+    },
+
+    /* Upload a profile photo (a small JPEG blob) and point the profile at it.
+     * Each upload gets a new name so phones never show a stale cached photo. */
+    uploadAvatar: function (blob) {
+      if (!C.isMember()) return Promise.reject(new Error('Join Kindred first.'));
+      var uid = C.state.user.id;
+      var old = C.state.profile.avatar_path;
+      var path = uid + '/avatar-' + Date.now() + '.jpg';
+      var bucket = C.client().storage.from('avatars');
+      return bucket.upload(path, blob, { contentType: 'image/jpeg', upsert: true, cacheControl: '3600' }).then(function (res) {
+        if (res && res.error) throw new Error(/bucket|not found/i.test(res.error.message)
+          ? 'Photos need the latest database update (see supabase/README.md).' : res.error.message);
+        return C.updateProfile({ avatar_path: path });
+      }).then(function (p) {
+        if (old && old !== path) bucket.remove([old]).catch(function () {});
+        return p;
+      });
+    },
+
+    removeAvatar: function () {
+      var old = C.state.profile && C.state.profile.avatar_path;
+      if (!old) return Promise.resolve(C.state.profile);
+      return C.updateProfile({ avatar_path: null }).then(function (p) {
+        C.client().storage.from('avatars').remove([old]).catch(function () {});
+        return p;
+      });
+    },
+
+    /* A short-lived link to a profile photo, or null. Cached for most of its life. */
+    avatarUrl: function (profile) {
+      var path = profile && profile.avatar_path;
+      if (!path || !C.client()) return Promise.resolve(null);
+      var hit = signed[path];
+      if (hit && hit.until > Date.now()) return Promise.resolve(hit.url);
+      return C.client().storage.from('avatars').createSignedUrl(path, 3600).then(function (res) {
+        var url = res && res.data && res.data.signedUrl;
+        if (url) signed[path] = { url: url, until: Date.now() + 50 * 60000 };
+        return url || null;
+      }, function () { return null; });
     },
 
     signOut: function () {

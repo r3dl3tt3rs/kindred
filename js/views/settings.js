@@ -22,12 +22,19 @@
 
         if (KD.cloud.configured()) {
           var c = KD.cloud.state;
-          var who = c.profile ? c.profile.display_name : c.user ? 'Signed in, invite needed' : 'Not signed in';
+          var who = c.profile ? c.profile.display_name + (c.profile.handle ? ' (@' + c.profile.handle + ')' : '') : c.user ? 'Signed in, invite needed' : 'Not signed in';
           var what = c.profile ? (KD.sync.state.error ? KD.sync.state.error : 'Workouts back up to your account')
             : 'Sign in to back up your workouts';
           main.appendChild(h('a.card.tap#account-link', { href: '#account' },
             h('div.row', h('div.grow', h('div.label', 'Account'), h('div.title', who), h('div.sub', what)), h('span.chev', '\u203a'))));
         }
+
+        main.appendChild(h('section',
+          h('h3', 'Training'),
+          h('a.card.tap#program-link', { href: '#program' }, h('div.row', h('div.grow', h('div.title', 'Your program'),
+            h('div.sub', 'Phases, this week, and the phase review')), h('span.chev', '\u203a'))),
+          h('a.card.tap#setup-link', { href: KD.nav.href('setup', '1') }, h('div.row', h('div.grow', h('div.title', 'Setup answers'),
+            h('div.sub', 'Age, body stats, goal, schedule and equipment. Private to you.')), h('span.chev', '\u203a')))));
 
         main.appendChild(h('section.form',
           h('div.label', 'Units'),

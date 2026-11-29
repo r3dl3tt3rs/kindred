@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell and library so Kindred opens offline.
  * Bump CACHE with KD.VERSION (js/main.js) and version.json. */
-var CACHE = 'kindred-0.3.3';
+var CACHE = 'kindred-0.4.0';
 var IMAGES = 'kindred-images-v1';
 var MAX_IMAGES = 400;
 
@@ -18,6 +18,7 @@ var SHELL = [
   'vendor/supabase-2.119.0.js',
   'js/core/ns.js',
   'js/core/config.js',
+  'js/core/training.js',
   'js/core/db.js',
   'js/core/prefs.js',
   'js/core/nav.js',
@@ -27,13 +28,17 @@ var SHELL = [
   'js/logic/units.js',
   'js/logic/stats.js',
   'js/logic/plan.js',
+  'js/logic/program.js',
   'js/ui/el.js',
   'js/ui/feedback.js',
   'js/ui/week.js',
+  'js/ui/avatar.js',
   'js/features/library/free-exercise-db.js',
   'js/features/library.js',
   'js/features/workout.js',
   'js/features/plans.js',
+  'js/features/athlete.js',
+  'js/features/programs.js',
   'js/features/sync.js',
   'js/views/today.js',
   'js/views/library.js',
@@ -43,6 +48,9 @@ var SHELL = [
   'js/views/history.js',
   'js/views/settings.js',
   'js/views/account.js',
+  'js/views/profile.js',
+  'js/views/setup.js',
+  'js/views/program.js',
   'js/main.js'
 ];
 
