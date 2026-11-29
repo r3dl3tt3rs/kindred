@@ -40,6 +40,11 @@ until then everything is local on the device.
   its depth in `history.state.kd`. Back links call `KD.nav.back()`, which goes
   back in history or to the screen's `parent()` when opened by link. A new
   screen needs a `parent()` case and, if it sits under another tab, `TAB_OF`.
+- The workout is an overlay (`js/ui/player.js`), not a tab: `#workout` and
+  `#workout/finish` open as a sheet over the screen in `#main`, which stays
+  put (nav.js `OVERLAY`). A mini player shows above the tabs while a
+  workout runs. The tabs are Today, Library, This week (`#week`), Progress,
+  Settings.
 - Gestures (`js/ui/gestures.js`): swipe back and pull to refresh run only in
   the installed app. Use `KD.gestures.longPress`, `doubleTap` and `swipe` and
   `KD.haptic`; mark anything that drags sideways `data-noswipe`. Menus and
@@ -90,7 +95,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    Accounts and sync run against `tools/fake-supabase.js`, never a real
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
-   calendar and week-to-week targets.
+   calendar and week-to-week targets, `--overlay` the workout sheet and mini player.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

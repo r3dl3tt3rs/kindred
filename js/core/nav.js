@@ -2,7 +2,8 @@
  * in the hash, so back, forward, swipe back and links all work.
  *   #today  #library  #library/<exercise key>  #library?pick=1
  *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
- *   #workout  #workout/finish  #history  #history/<session id>?done=1  #settings
+ *   #week  #workout  #workout/finish (shown over the screen below, as a sheet)
+ *   #history  #history/<session id>?done=1  #settings
  *   #setup/<step>  #program  #program/preview  #program/review
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *
@@ -18,7 +19,9 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'history' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'week' };
+  // Views shown over the current screen instead of replacing it (js/ui/player.js).
+  var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
   var lastKey = null;       // depth|hash of the screen on screen, for scroll memory
   var scrolls = {};         // depth|hash -> scrollY
@@ -26,6 +29,7 @@
   var skipAnim = false;     // a swipe already animated the change
   var gen = 0;
   var first = true;         // the screen the app opened on has nothing behind it
+  var mainKey = null;       // depth|hash of the screen drawn in #main
 
   function parse(hash) {
     var h = (hash || '').replace(/^#/, '');
@@ -54,7 +58,7 @@
   function isRoot(r) {
     if (r.arg) return false;
     if (r.view === 'library') return !r.query.pick && !r.query.plan;
-    return ['today', 'workout', 'history', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
+    return ['today', 'week', 'history', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
   }
 
   /* Where back goes when there is no history to go back to. */
@@ -66,8 +70,9 @@
       case 'program': return a === 'preview' ? ['setup', '6'] : a === 'review' ? ['program'] : ['today'];
       case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
       case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : ['library'];
-      case 'workout': return ['workout'];
-      case 'history': case 'day': return ['history'];
+      case 'workout': return a === 'finish' ? ['workout'] : ['today'];
+      case 'history': return ['history'];
+      case 'day': return ['week'];
       case 'account': return ['settings'];
       case 'profile': case 'invites': return ['account'];
       default: return ['today'];
@@ -99,6 +104,26 @@
     var sameScreen = key === lastKey;
     lastKey = key;
 
+    // The workout opens over whatever is on screen. Opened straight from a
+    // link, Today goes underneath first.
+    if (OVERLAY[view]) {
+      if (!current) { paint(parse('#today'), 'today', 'none', 0, false); mainKey = '0|#today'; }
+      if (KD.overlay) return KD.overlay.open(view, route);
+    }
+    var fromOverlay = KD.overlay && KD.overlay.isOpen();
+    if (fromOverlay) {
+      KD.overlay.close();
+      // Back down to the screen that was underneath: redraw it in place
+      // (it may say Start or Resume), without moving or animating.
+      if (key === mainKey) { paint(route, view, 'none', window.scrollY, true); KD.overlay.update(); return; }
+    }
+    paint(route, view, how, sameScreen ? window.scrollY : how === 'back' ? scrolls[key] || 0 : 0, sameScreen);
+    mainKey = key;
+    if (KD.overlay) KD.overlay.update();
+  }
+
+  /* Draw a screen into #main. */
+  function paint(route, view, how, restore, sameScreen) {
     if (current && current.leave) current.leave();
     current = KD.views[view];
     var main = document.getElementById('main');
@@ -116,7 +141,6 @@
     if (anim) { void main.offsetWidth; main.classList.add(anim); }
 
     var my = ++gen;
-    var restore = how === 'back' || sameScreen ? (sameScreen ? window.scrollY : scrolls[key] || 0) : 0;
     if (!sameScreen) window.scrollTo(0, 0);
     Promise.resolve(current.render(main, route)).then(function () {
       if (my === gen && restore) window.scrollTo(0, restore);

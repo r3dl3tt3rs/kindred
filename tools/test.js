@@ -709,6 +709,7 @@ async function gestures(browser, base) {
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
   await page.click('#start-workout');
   await page.waitForSelector('#done-set');
+  await page.waitForTimeout(400);   // the player sheet slides up first
   const cb = await page.locator('#current h2').boundingBox();
   await drag(330, cb.y + 10, 80, cb.y + 15);
   await page.waitForFunction(() => KD.workout.current.cursor === 1, null, { timeout: 2000 }).catch(() => {});
@@ -1046,9 +1047,112 @@ async function weekly(browser, base) {
   await go('#overview/' + encodeURIComponent('program:' + p1.id + ':1:0'), '#overview-name');
   check(/↑ \+/.test(await page.textContent('#main')), 'Overview marks the heavier target');
   check(/not logged last week/.test(await page.textContent('#main')), 'and the ones kept because nothing was logged');
+  await go('#week', '#week-days');
+  check(await page.locator('#week-days .wk-line').count() === 3, 'This week lists the three planned workouts on their days');
+  check(await page.locator('#week-program').count() === 1, 'This week shows the program week');
+  await page.waitForTimeout(400);
+  await shot('6-this-week');
   await go('#history', '.week');
   check(await page.locator('.week').first().locator('.day.missed').count() === 2, 'Last week shows the two missed days');
   check(await page.locator('.week').first().locator('.day.done').count() === 1, 'and the one done');
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function overlay(browser, base) {
+  console.log('\nWorkout overlay and This week (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `overlay-${n}.png`) }); };
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  async function drag(x0, y0, x1, y1, steps = 10, ms = 14) {
+    await touch('touchStart', x0, y0);
+    for (let i = 1; i <= steps; i++) { await touch('touchMove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await page.waitForTimeout(ms); }
+    await touch('touchEnd');
+    await page.waitForTimeout(450);
+  }
+  const visible = (sel) => page.evaluate((s) => { const e = document.querySelector(s); return !!e && !e.hidden && getComputedStyle(e).display !== 'none'; }, sel);
+
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Library,This week,Progress,Settings', 'Tabs: Today, Library, This week, Progress, Settings');
+  check(!(await visible('#mini-player')), 'No mini player without a workout');
+
+  await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
+  await page.waitForSelector('#start-workout');
+  await page.click('#start-workout');
+  await page.waitForSelector('#player-sheet #done-set');
+  await page.waitForTimeout(400);
+  check(await visible('#player-sheet'), 'Starting a workout slides the player up over the app');
+  check(await page.locator('#main #overview-name').count() === 1, 'The screen underneath stays as it was');
+  check(await page.locator('#player-sheet .flip.hero').count() === 1 && await page.locator('#player-sheet .progress').count() === 1, 'Full player shows the demo and the workout progress bar');
+  await shot('1-full');
+
+  await page.click('#player-down');
+  await page.waitForFunction(() => !KD.overlay.isOpen());
+  await page.waitForTimeout(350);
+  check(!(await visible('#player-sheet')), 'Minimize tucks the player away');
+  check(/#overview\//.test(page.url()), 'and goes back to the screen underneath');
+  check(await visible('#mini-player'), 'A mini player stays above the tabs');
+  const first = await page.evaluate(() => KD.workout.current.items[0].name);
+  check((await page.textContent('#mini-player .mp-title')) === first, 'Mini player names the current exercise (' + first + ')');
+  const t1 = await page.textContent('#mini-player .mp-time');
+  await page.waitForTimeout(1300);
+  check((await page.textContent('#mini-player .mp-time')) !== t1, 'Mini player clock runs (' + t1 + ')');
+  check(/Resume/.test(await page.textContent('#main .startbar')), 'Underneath now offers Resume, not a second Start');
+
+  await page.click('#tabs a[data-view="week"]');
+  await page.waitForSelector('#week-days');
+  check(await page.locator('#week-days .wkday').count() === 7, 'This week lists all seven days');
+  check(await visible('#mini-player'), 'The mini player follows you between tabs');
+  await page.waitForTimeout(400);
+  await shot('2-week-mini');
+
+  // Tap the mini player to open; drag the sheet down to close.
+  await page.click('#mini-player');
+  await page.waitForSelector('#player-sheet #done-set');
+  await page.waitForTimeout(400);
+  check(/#workout$/.test(page.url()), 'Tapping the mini player opens the workout');
+  await drag(200, 30, 200, 420);
+  await page.waitForFunction(() => !KD.overlay.isOpen(), null, { timeout: 2000 }).catch(() => {});
+  check(/#week$/.test(page.url()) && !(await page.evaluate(() => KD.overlay.isOpen())), 'Dragging the sheet down tucks it away');
+  const mb = await page.locator('#mini-player').boundingBox();
+  await drag(200, mb.y + 30, 200, mb.y - 80, 8, 14);
+  await page.waitForFunction(() => KD.overlay.isOpen(), null, { timeout: 2000 }).catch(() => {});
+  check(await page.evaluate(() => KD.overlay.isOpen()), 'Flicking the mini player up opens it');
+  await page.waitForTimeout(400);
+
+  // Log a set, then finish.
+  await page.click('#done-set');
+  await page.waitForSelector('#sets li');
+  await page.click('#finish');
+  await page.waitForSelector('#save-workout');
+  check(await visible('#player-sheet'), 'Finishing happens in the sheet too');
+  await page.click('#save-workout');
+  await page.waitForSelector('#summary-done');
+  await page.waitForTimeout(400);
+  check(!(await page.evaluate(() => KD.overlay.isOpen())) && !(await visible('#mini-player')), 'Saving closes the player and the mini player');
+  check(/#history\//.test(page.url()), 'and shows the summary');
+
+  // A deep link to a running workout opens over Today.
+  await page.evaluate(() => KD.plans.start({ name: 'Deep link', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 2, reps: 10 }] }));
+  const p2 = await ctx.newPage();
+  await p2.goto(base + '/#workout');
+  await p2.waitForSelector('#player-sheet #done-set');
+  check(await p2.locator('#main .starter').count() > 0, 'Opening #workout directly puts Today underneath');
+  await p2.click('#player-down');
+  await p2.waitForFunction(() => !KD.overlay.isOpen());
+  check(/#today$/.test(p2.url()), 'and minimizing lands on Today');
+  await p2.close();
+
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
@@ -1122,6 +1226,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); return; }
+    if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
@@ -1131,6 +1236,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await gestures(browser, base);
     await programs(browser, base);
     await weekly(browser, base);
+    await overlay(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

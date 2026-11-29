@@ -15,7 +15,7 @@
  */
 (function () {
   var KD = window.KD;
-  var NO_START = 'input, textarea, select, .strip, .seg, .ratechips, .minis, .controls, .sheet, [data-noswipe]';
+  var NO_START = 'input, textarea, select, .strip, .seg, .ratechips, .minis, .controls, .sheet, #mini-player, [data-noswipe]';
   var LOCK = 10;   // px before a drag picks a direction
 
   function standalone() {
@@ -127,7 +127,7 @@
   var main, shade, drag = null;
 
   function backStart(e) {
-    if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap')) return;
+    if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap') || (KD.overlay && KD.overlay.isOpen())) return;
     if (e.target.closest(NO_START)) return;
     var t = e.touches[0];
     drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0 };
@@ -189,13 +189,13 @@
   }
 
   /* ---------- Pull to refresh ---------- */
-  var PULL_VIEWS = { today: true, history: true, program: true, account: true, invites: true };
+  var PULL_VIEWS = { today: true, week: true, history: true, program: true, account: true, invites: true };
   var ptr, pull = null, busy = false;
   var PULL_AT = 70;
 
   function pullStart(e) {
     if (!G.enabled() || busy || e.touches.length !== 1 || window.scrollY > 0) return;
-    if (!PULL_VIEWS[KD.nav.route().view] || e.target.closest(NO_START) || document.querySelector('.sheet-wrap')) return;
+    if (!PULL_VIEWS[KD.nav.route().view] || e.target.closest(NO_START) || document.querySelector('.sheet-wrap') || (KD.overlay && KD.overlay.isOpen())) return;
     pull = { y: e.touches[0].clientY, x: e.touches[0].clientX, dy: 0, lock: null };
   }
   function pullMove(e) {
