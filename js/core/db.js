@@ -4,6 +4,7 @@
  * column names, so sync can be added without reshaping data:
  *   sessions       one workout actually done (or in progress)
  *   session_sets   one logged set
+ *   workout_templates  saved plans (items inline; template_items on sync)
  *   settings       device and profile preferences (key/value)
  *   outbox         pending writes for the future Supabase sync, in order
  *
@@ -13,8 +14,8 @@
 (function () {
   var KD = window.KD;
   var NAME = 'kindred';
-  var VERSION = 1;
-  var SYNCED = { sessions: true, session_sets: true };
+  var VERSION = 2;
+  var SYNCED = { sessions: true, session_sets: true, workout_templates: true };
   var dbp = null;
 
   function req(r) {
@@ -48,6 +49,9 @@
           ss.createIndex('exercise_key', 'exercise_key');
         }
         if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('workout_templates')) {
+          db.createObjectStore('workout_templates', { keyPath: 'id' });
+        }
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       };
       r.onsuccess = function () { res(r.result); };
@@ -113,7 +117,7 @@
 
     /* Everything on the device, for backup. */
     dump: function () {
-      var names = ['sessions', 'session_sets', 'settings', 'outbox'];
+      var names = ['sessions', 'session_sets', 'workout_templates', 'settings', 'outbox'];
       return Promise.all(names.map(KD.db.all)).then(function (lists) {
         var out = { app: 'kindred', schema: VERSION, savedAt: KD.util.nowIso() };
         names.forEach(function (n, i) { out[n] = lists[i]; });

@@ -1,11 +1,14 @@
 /* Navigation lives in the address (I-Net rule): every screen and open item is
  * in the hash, so back, forward, swipe back and links all work.
  *   #today  #library  #library/<exercise key>  #library?pick=1
- *   #workout  #workout/finish  #history  #history/<session id>  #settings
+ *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
+ *   #workout  #workout/finish  #history  #history/<session id>?done=1  #settings
  */
 (function () {
   var KD = window.KD;
   var current = null;
+  // Screens that live under another tab.
+  var TAB_OF = { overview: 'today', plan: 'today' };
 
   function parse(hash) {
     var h = (hash || '').replace(/^#/, '');
@@ -38,8 +41,9 @@
     var main = document.getElementById('main');
     main.textContent = '';
     main.scrollTop = 0;
+    var tab = TAB_OF[view] || view;
     document.querySelectorAll('#tabs a').forEach(function (a) {
-      a.classList.toggle('on', a.dataset.view === view);
+      a.classList.toggle('on', a.dataset.view === tab);
     });
     document.body.dataset.view = view;
     Promise.resolve(current.render(main, route)).catch(function (e) {

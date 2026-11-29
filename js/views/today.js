@@ -1,70 +1,79 @@
-/* Today: resume a workout in progress, or start one. */
+/* Today: this week at a glance, then pick a workout to look over and start.
+ * Nothing here starts the clock except the explicit "Start now" link. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
+  var U = KD.util;
 
-  function startTemplate(t) {
-    KD.feedback.unlock();
-    return KD.workout.start({ name: t.name, template_id: t.id, items: t.items }).then(function () {
-      KD.nav.go('workout');
-    });
+  function planCard(t, label) {
+    var names = t.items.map(function (it) { return it.name; });
+    return h('a.card.tap.plancard' + (label === 'starter' ? '.starter' : ''), { href: KD.nav.href('overview', t.id) },
+      h('div.row',
+        h('div.grow',
+          h('div.title', t.name),
+          h('div.sub', [t.level ? KD.cap(t.level) : null,
+            t.items.length ? 'about ' + t.est_minutes + ' min' : 'empty',
+            t.items.length + ' exercise' + (t.items.length === 1 ? '' : 's'),
+            t.equipment && t.equipment.length ? t.equipment.map(KD.equipLabel).join(', ') : null].filter(Boolean).join(' · ')),
+          names.length ? h('div.small', names.join(', ')) : null),
+        h('span.chev', '›')));
   }
 
   KD.views.today = {
     render: function (main) {
-      return Promise.all([KD.workout.loadActive(), KD.library.load(), KD.library.starters(), KD.workout.history()])
+      return Promise.all([KD.workout.loadActive(), KD.library.load(), KD.library.starters(), KD.workout.history(), KD.plans.list()])
         .then(function (r) {
-          var active = r[0], starters = r[2], past = r[3];
-          var hour = new Date().getHours();
-          var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-          main.appendChild(h('header.page', h('h1', greet), h('p.sub', 'Ready to train?')));
+          var active = r[0], past = r[3], plans = r[4];
+          return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
+            var hour = new Date().getHours();
+            var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
+            main.appendChild(h('header.page', h('h1', greet),
+              h('p.sub', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
 
-          if (active) {
-            main.appendChild(h('section.card.live',
-              h('div.row',
-                h('div',
-                  h('div.label', 'In progress'),
-                  h('h2', active.name),
-                  h('div.sub', KD.util.clock(KD.timer.activeSeconds(active, Date.now())) + (active.paused_at ? ' (paused)' : ''))),
-                h('a.btn.primary', { href: '#workout' }, 'Resume'))));
-          } else {
+            main.appendChild(h('a.card.tap.weekcard', { href: '#history' },
+              KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past) })));
+
+            if (active) {
+              main.appendChild(h('section.card.live',
+                h('div.row',
+                  h('div',
+                    h('div.label', 'In progress'),
+                    h('h2', active.name),
+                    h('div.sub', U.clock(KD.timer.activeSeconds(active, Date.now())) + (active.paused_at ? ' (paused)' : ''))),
+                  h('a.btn.primary', { href: '#workout' }, 'Resume'))));
+            }
+
             main.appendChild(h('section',
-              h('button.btn.primary.big.wide#start-empty', {
-                onclick: function () {
-                  KD.feedback.unlock();
-                  KD.workout.start({ name: 'Workout' }).then(function () { KD.nav.go('library', null, { pick: 1 }); });
-                }
-              }, 'Start an empty workout'),
-              h('p.hint', 'Then add exercises from the library as you go.')));
-          }
+              h('div.row.sechead', h('h3', 'Your plans'), h('a.btn.small#new-plan', { href: '#plan/new' }, '+ Plan a workout')),
+              plans.length ? plans.map(function (t) { return planCard(t, 'plan'); })
+                : h('p.hint', 'Plan a workout ahead of time: pick exercises, sets, reps and rest. The clock only starts when you press Start.')));
 
-          if (!active && past.length) {
-            var last = past[0];
-            main.appendChild(h('section',
-              h('h3', 'Repeat'),
-              h('button.card.tap', {
-                onclick: function () {
-                  startTemplate({ name: last.name, id: last.template_id, items: last.items.map(function (it) {
-                    return { exercise_key: it.exercise_key, sets: it.sets, reps: it.reps, duration_s: it.duration_s, rest_s: it.rest_s };
-                  }) });
-                }
-              },
-                h('div.title', last.name),
-                h('div.sub', KD.util.date(last.started_at) + ' · ' + last.items.length + ' exercises · ' + KD.util.duration(last.active_seconds)))));
-          }
+            if (!active && past.length) {
+              var last = past[0];
+              main.appendChild(h('section',
+                h('h3', 'Repeat'),
+                h('a.card.tap', { href: KD.nav.href('overview', 'session:' + last.id) },
+                  h('div.row', h('div.grow',
+                    h('div.title', last.name),
+                    h('div.sub', U.date(last.started_at) + ' · ' + last.items.length + ' exercises · ' + U.duration(last.active_seconds))),
+                    h('span.chev', '›')))));
+            }
 
-          if (!active) {
             main.appendChild(h('section',
               h('h3', 'Starter workouts'),
-              starters.map(function (t) {
-                var names = t.items.map(function (it) { var e = KD.library.get(it.exercise_key); return e ? e.name : null; }).filter(Boolean);
-                return h('button.card.tap.starter', { onclick: function () { startTemplate(t); } },
-                  h('div.title', t.name),
-                  h('div.sub', KD.cap(t.level) + ' · about ' + t.est_minutes + ' min · ' + t.equipment.map(KD.equipLabel).join(', ')),
-                  h('div.small', names.join(', ')));
-              }),
-              h('p.hint', 'Recommended workouts based on your goals and equipment come in a later version.')));
-          }
+              starters.filter(Boolean).map(function (t) { return planCard(t, 'starter'); })));
+
+            if (!active) {
+              main.appendChild(h('p.hint.center',
+                'No plan? ',
+                h('button.link#start-empty', {
+                  onclick: function () {
+                    KD.feedback.unlock();
+                    KD.workout.start({ name: 'Workout' }).then(function () { KD.nav.go('library', null, { pick: 1 }); });
+                  }
+                }, 'Start now and add exercises as you go')));
+            }
+          });
         });
     }
   };

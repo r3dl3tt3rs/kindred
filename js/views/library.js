@@ -1,6 +1,8 @@
 /* Library: browse and filter exercises, open one, add it to a workout.
- * #library?q=&muscle=&equipment=&level=&pick=1   list (pick = add to workout)
- * #library/<key>                                  one exercise */
+ * #library?q=&muscle=&equipment=&level=      browse
+ * #library?pick=1                              add to the running workout
+ * #library?plan=<id>                           add to a plan (no clock)
+ * #library/<key>                               one exercise (keeps pick/plan) */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -19,17 +21,35 @@
       : h('div.thumb');
   }
 
-  function addToWorkout(key) {
-    var go = function () { return KD.workout.addExercise(key).then(function () { KD.nav.go('workout'); }); };
-    if (KD.workout.current) return go();
-    KD.feedback.unlock();
-    var ex = KD.library.get(key);
-    return KD.workout.start({ name: ex.name }).then(go);
+  /* Where an "Add" goes: the running workout, a plan, or a new plan. */
+  function modeOf(route) {
+    if (route.query.plan) return { kind: 'plan', id: route.query.plan, query: { plan: route.query.plan } };
+    if (route.query.pick && KD.workout.current) return { kind: 'workout', query: { pick: 1 } };
+    return { kind: 'browse', query: null };
+  }
+
+  function add(mode, key, stay) {
+    if (mode.kind === 'workout') {
+      return KD.workout.addExercise(key).then(function () { KD.nav.go('workout'); });
+    }
+    if (mode.kind === 'plan') {
+      return KD.plans.find(mode.id).then(function (t) {
+        if (!t || t.readonly) return;
+        return KD.plans.addExercise(t, key).then(function () {
+          KD.toast('Added to ' + t.name);
+          if (!stay) KD.nav.go('plan', t.id);
+        });
+      });
+    }
+    // Browsing: a running workout takes it, otherwise start a new plan with it.
+    if (KD.workout.current) return KD.workout.addExercise(key).then(function () { KD.nav.go('workout'); });
+    return KD.plans.create({ name: 'My workout', items: [{ exercise_key: key }] }).then(function (t) { KD.nav.go('plan', t.id); });
   }
 
   function renderList(main, route) {
     var q = route.query;
-    var pick = !!q.pick && !!KD.workout.current;
+    var mode = modeOf(route);
+    var pick = mode.kind !== 'browse';
     var f = { q: q.q || '', muscle: q.muscle || '', equipment: q.equipment || '', level: q.level || '' };
     var shown = PAGE;
     var list = h('div.list#exercise-list');
@@ -37,7 +57,7 @@
     var more = h('button.btn.wide', { onclick: function () { shown += PAGE; draw(); } }, 'Show more');
 
     function sync() {
-      var query = Object.assign({}, f, { pick: pick ? 1 : null });
+      var query = Object.assign({}, f, mode.query || {});
       history.replaceState(null, '', KD.nav.href('library', null, query));
     }
 
@@ -47,12 +67,15 @@
       list.textContent = '';
       res.slice(0, shown).forEach(function (ex) {
         list.appendChild(h('div.item',
-          h('a.tap', { href: KD.nav.href('library', ex.key, pick ? { pick: 1 } : null) },
+          h('a.tap', { href: KD.nav.href('library', ex.key, mode.query) },
             thumb(ex),
             h('div.body',
               h('div.title', ex.name),
               h('div.sub', ex.primary_muscles.map(KD.cap).join(', ') + ' · ' + ex.equipment.map(KD.equipLabel).join(', ') + ' · ' + KD.cap(ex.level)))),
-          pick ? h('button.btn.add', { 'aria-label': 'Add ' + ex.name, onclick: function () { addToWorkout(ex.key); } }, 'Add') : null));
+          pick ? h('button.btn.add', { 'aria-label': 'Add ' + ex.name, onclick: function (e) {
+            var b = e.currentTarget;
+            add(mode, ex.key, true).then(function () { if (mode.kind === 'plan') { b.textContent = 'Added'; b.classList.add('added'); } });
+          } }, 'Add') : null));
       });
       more.hidden = res.length <= shown;
     }
@@ -60,7 +83,9 @@
     var change = function (e) { f[e.target.name] = e.target.value; shown = PAGE; sync(); draw(); };
 
     main.appendChild(h('header.page',
-      pick ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout')) : h('h1', 'Library'),
+      mode.kind === 'workout' ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout'))
+        : mode.kind === 'plan' ? h('div.row', h('h1', 'Add to plan'), h('a.btn.primary#plan-back', { href: KD.nav.href('plan', mode.id) }, 'Done'))
+        : h('h1', 'Library'),
       h('input.search', { type: 'search', name: 'q', placeholder: 'Search ' + KD.library.list.length + ' exercises', value: f.q,
         autocomplete: 'off', oninput: KD.util.debounce(change, 150) }),
       h('div.filters',
@@ -94,9 +119,11 @@
         return h('img', { src: u, alt: ex.name + ' position ' + (i + 1), loading: 'lazy' });
       })));
     }
+    var mode = modeOf(route);
+    var label = mode.kind === 'plan' ? 'Add to plan'
+      : KD.workout.current ? 'Add to current workout' : 'Plan a workout with this';
     main.appendChild(h('section',
-      h('button.btn.primary.big.wide#add-to-workout', { onclick: function () { addToWorkout(ex.key); } },
-        KD.workout.current ? 'Add to workout' : 'Start a workout with this')));
+      h('button.btn.primary.big.wide#add-to-workout', { onclick: function () { add(mode, ex.key, false); } }, label)));
     if (ex.instructions.length) {
       main.appendChild(h('section', h('h3', 'How to do it'), h('ol.steps', ex.instructions.map(function (s) { return h('li', s); }))));
     }
