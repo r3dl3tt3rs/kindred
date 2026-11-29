@@ -26,11 +26,11 @@
 
   /* Stop the click that follows a gesture from also counting as a tap. */
   function eatNextClick() {
-    function stop() { window.removeEventListener('click', eat, true); window.removeEventListener('touchstart', stop, true); }
+    function stop() { window.removeEventListener('click', eat, true); window.removeEventListener('touchstart', stop, true); window.removeEventListener('pointerdown', stop, true); }
     function eat(e) { e.preventDefault(); e.stopPropagation(); stop(); }
     window.addEventListener('click', eat, true);
     // A new touch is a new gesture: stop waiting for the old one's click.
-    setTimeout(function () { window.addEventListener('touchstart', stop, true); }, 0);
+    setTimeout(function () { window.addEventListener('touchstart', stop, true); window.addEventListener('pointerdown', stop, true); }, 0);
     setTimeout(stop, 350);
   }
 
@@ -40,6 +40,7 @@
   };
 
   var G = KD.gestures = {
+    eatNextClick: eatNextClick,
     // Tests (and curious owners) can turn the app-only gestures on in a browser tab.
     force: !!window.KDForceGestures,
     enabled: function () { return G.force || standalone(); },
@@ -123,17 +124,29 @@
     }
   };
 
-  /* ---------- Swipe back ---------- */
+  /* ---------- Swipe back ----------
+   * The page follows your finger and the screen behind slides in from the
+   * left under a fading shade, like iOS. Letting go past a quarter of the
+   * width, or with a flick, finishes the move; the screen behind is the real
+   * one, drawn while its snapshot is still showing, so there is no jump. */
   var main, shade, drag = null;
 
   function backStart(e) {
     if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap') || (KD.overlay && KD.overlay.isOpen())) return;
     if (e.target.closest(NO_START)) return;
     var t = e.touches[0];
-    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0 };
+    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0, under: null };
+  }
+  function place(dx) {
+    var w = window.innerWidth, p = Math.min(1, dx / w);
+    main.style.transform = 'translate3d(' + dx + 'px,0,0)';
+    if (drag && drag.under) drag.under.style.transform = 'translate3d(' + (-0.3 * w * (1 - p)) + 'px,0,0)';
+    if (drag && drag.under) drag.under.style.setProperty('--shade', String(0.18 * (1 - p)));
+    else shade.style.opacity = String(0.2 * (1 - p));
   }
   function backMove(e) {
     if (!drag) return;
+    if (document.body.classList.contains('wk-dragging')) { drag = null; return; }
     var t = e.touches[0];
     var dx = t.clientX - drag.x, dy = t.clientY - drag.y;
     if (!drag.lock) {
@@ -146,7 +159,9 @@
       drag.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (drag.lock === 'y') { drag = null; return; }
       main.classList.add('dragging');
-      shade.hidden = false;
+      var prev = KD.nav.peekBack();
+      if (prev) drag.under = KD.nav.layer(prev.node, prev.scroll, 'under live');
+      else shade.hidden = false;
     }
     if (e.cancelable) e.preventDefault();
     var now = Date.now();
@@ -154,8 +169,7 @@
     // Speed over the last moments, not the whole drag, so a flick at the end counts.
     if (now > drag.lt) { drag.v = drag.v * 0.4 + 0.6 * (nd - drag.ldx) / (now - drag.lt); drag.lt = now; drag.ldx = nd; }
     drag.dx = nd;
-    main.style.transform = 'translateX(' + drag.dx + 'px)';
-    shade.style.opacity = String(0.25 * (1 - drag.dx / window.innerWidth));
+    place(nd);
   }
   function backEnd() {
     if (!drag) return;
@@ -166,26 +180,39 @@
     var w = window.innerWidth;
     var v = Date.now() - d.lt > 120 ? 0 : d.v;
     var go = d.dx > w * 0.25 || (v > 0.3 && d.dx > 30);
+    var ms = reduced() ? 0 : Math.max(120, Math.min(260, ((go ? w - d.dx : d.dx) / Math.max(0.8, v)) | 0));
     main.classList.remove('dragging');
-    main.classList.add('settling');
-    main.style.transform = go ? 'translateX(' + w + 'px)' : '';
-    shade.style.opacity = '0';
-    setTimeout(function () {
-      main.classList.remove('settling');
-      shade.hidden = true;
+    main.style.transition = 'transform ' + ms + 'ms cubic-bezier(.2,.8,.2,1)';
+    if (d.under) d.under.style.transition = 'transform ' + ms + 'ms cubic-bezier(.2,.8,.2,1), --shade ' + ms + 'ms';
+    shade.style.transition = 'opacity ' + ms + 'ms';
+    requestAnimationFrame(function () {
       if (go) {
-        KD.haptic();
-        main.style.transition = 'none';
+        main.style.transform = 'translate3d(' + w + 'px,0,0)';
+        if (d.under) { d.under.style.transform = 'translate3d(0,0,0)'; d.under.style.setProperty('--shade', '0'); }
+        shade.style.opacity = '0';
+      } else {
         main.style.transform = '';
-        main.style.opacity = '0';
-        KD.nav.back({ animated: true });
-        requestAnimationFrame(function () {
-          main.style.transition = '';
-          main.style.opacity = '';
-          if (!reduced()) { main.classList.remove('kd-in-fade'); void main.offsetWidth; main.classList.add('kd-in-fade'); }
-        });
+        if (d.under) { d.under.style.transform = 'translate3d(' + (-0.3 * w) + 'px,0,0)'; d.under.style.setProperty('--shade', '.18'); }
+        shade.style.opacity = '0';
       }
-    }, reduced() ? 0 : 200);
+    });
+    setTimeout(function () {
+      shade.hidden = true;
+      shade.style.transition = '';
+      if (!go) {
+        main.style.transition = '';
+        main.style.transform = '';
+        KD.nav.dropLayer(d.under);
+        return;
+      }
+      KD.haptic();
+      // The real screen is drawn behind the snapshot, then the snapshot goes.
+      KD.nav.afterPaint(function () {
+        KD.nav.dropLayer(d.under);
+        if (!d.under && !reduced()) { main.classList.remove('kd-in-fade'); void main.offsetWidth; main.classList.add('kd-in-fade'); }
+      });
+      KD.nav.back({ animated: true });
+    }, ms + 16);
   }
 
   /* ---------- Pull to refresh ---------- */
@@ -200,6 +227,7 @@
   }
   function pullMove(e) {
     if (!pull) return;
+    if (document.body.classList.contains('wk-dragging')) { pull = null; ptr.hidden = true; ptr.style.transform = ''; return; }
     var dy = e.touches[0].clientY - pull.y, dx = e.touches[0].clientX - pull.x;
     if (!pull.lock) {
       if (Math.abs(dy) < LOCK && Math.abs(dx) < LOCK) return;

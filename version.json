@@ -1,4 +1,4 @@
 {
-  "version": "0.8.1",
-  "notes": "Plans and workouts deleted on one device now disappear from your other devices too."
+  "version": "0.9.0",
+  "notes": "Drag workouts to another day, smoother screen changes and swipe back, and app-style top bars."
 }

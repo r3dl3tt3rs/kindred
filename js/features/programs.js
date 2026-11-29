@@ -8,7 +8,8 @@
  *          schedule (weekday per program day, Mon 0 to Sun 6) },
  *   phase.anchors { week: Monday key }, phase.plans { week: { made_at, days: [[target]] } }
  *   (the targets each week was given when it began, worked out from the week before),
- *   phase.missed ['w/d'] (days the calendar moved past), phase.notice (the last wrap-up).
+ *   phase.missed ['w/d'] (days the calendar moved past), phase.notice (the last wrap-up),
+ *   phase.moves { 'w/d': weekday } (one week's workout moved to another day).
  *   started_at, ended_at, created_at, updated_at
  * A program workout's plan id is "program:<program id>:<week>:<day>".
  */
@@ -51,6 +52,27 @@
     schedule: function (p) { return KD.schedule.fit(p.data.schedule, p.data.phase.days.length); },
     setSchedule: function (p, days) {
       p.data.schedule = KD.schedule.fit(days, p.data.phase.days.length);
+      return R.save(p);
+    },
+
+    /* Move one workout to another weekday, for week w only. */
+    moveDay: function (p, w, d, weekday) {
+      var ph = p.data.phase, k = w + '/' + d;
+      ph.moves = ph.moves || {};
+      if (weekday === R.schedule(p)[d]) delete ph.moves[k]; else ph.moves[k] = weekday;
+      return R.save(p);
+    },
+
+    /* Make a weekday a workout's usual day, from week w on. */
+    moveEvery: function (p, w, d, weekday) {
+      var sched = R.schedule(p).slice();
+      sched[d] = weekday;
+      p.data.schedule = sched;
+      var ph = p.data.phase;
+      Object.keys(ph.moves || {}).forEach(function (k) {
+        var x = k.split('/');
+        if (Number(x[1]) === d && Number(x[0]) >= w) delete ph.moves[k];
+      });
       return R.save(p);
     },
 

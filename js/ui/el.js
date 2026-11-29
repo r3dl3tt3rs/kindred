@@ -32,12 +32,18 @@
     return el;
   };
 
-  /* Short toast at the bottom of the screen. */
-  KD.toast = function (text) {
-    var t = KD.h('div.toast', text);
+  /* Short toast at the bottom of the screen. actions: [{ label, fn }] adds
+   * buttons (like Undo) and keeps it up a little longer. */
+  KD.toast = function (text, actions) {
+    document.querySelectorAll('.toast.act').forEach(function (x) { x.remove(); });
+    var t = KD.h('div.toast' + (actions ? '.act' : ''), { role: 'status' }, KD.h('span', text),
+      (actions || []).map(function (a) {
+        return KD.h('button.toast-btn', { type: 'button', dataset: { action: a.id || '' }, onclick: function () { t.remove(); a.fn(); } }, a.label);
+      }));
     document.body.appendChild(t);
-    setTimeout(function () { t.classList.add('out'); }, 1800);
-    setTimeout(function () { t.remove(); }, 2300);
+    var ms = actions ? 5000 : 1800;
+    setTimeout(function () { t.classList.add('out'); }, ms);
+    setTimeout(function () { t.remove(); }, ms + 500);
   };
 
   KD.cap = function (s) { return s ? s.charAt(0).toUpperCase() + s.slice(1) : ''; };
