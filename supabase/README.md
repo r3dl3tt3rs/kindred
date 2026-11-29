@@ -26,23 +26,25 @@ Invites for friends later use `role` `'member'` (the default):
 
     insert into invites (code) values ('another-code');
 
-### 3. Let the app sign people in with a code
+### 3. Point sign-in at the app
 
 1. **Authentication > URL Configuration**: set **Site URL** to
    `https://r3dl3tt3rs.github.io/kindred/` and add the same address under
    **Redirect URLs**.
-2. **Authentication > Emails** (Templates): in both **Confirm signup** and
-   **Magic Link**, add this line to the message body and save:
-
-        <p>Your Kindred code: <strong>{{ .Token }}</strong></p>
-
-   The app asks for this code. A code works inside the installed iPhone app,
-   where a link would open Safari instead.
+2. Nothing else is needed for the emails. The default Supabase email holds a
+   sign-in link. On an iPhone, press and hold the link, tap **Copy**, and paste
+   it into Kindred (opening it would sign in Safari instead of the installed
+   app, and use the link up).
+3. Optional, later: with a custom email sender (SMTP, for example Resend),
+   the templates become editable. Adding
+   `<p>Your Kindred code: <strong>{{ .Token }}</strong></p>` to **Confirm
+   signup** and **Magic Link** lets people type a 6-digit code instead.
 
 ### 4. Join
 
-Open Kindred, go to **Settings > Account**, enter your email, type the code
-from the email, then enter the invite code from step 2 and your name.
+Open Kindred, go to **Settings > Account**, enter your email, paste the link
+from the email (or type the code), then enter the invite code from step 2 and
+your name.
 
 ## Checks
 
