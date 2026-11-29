@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.3.1';
+  KD.VERSION = '0.3.2';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -15,6 +15,13 @@
           var v = KD.nav.route().view;
           if (v === 'account' || v === 'settings') KD.nav.refresh();
           if (KD.cloud.isMember()) KD.sync.run();
+        });
+        // Show rows that arrived from another device on screens that list them.
+        KD.sync.onChange(function (st) {
+          if (st.syncing || !st.lastGot) return;
+          st.lastGot = 0;
+          var v = KD.nav.route().view;
+          if (v === 'today' || v === 'history') KD.nav.refresh();
         });
         KD.cloud.init();
         // Library loads in the background so the first screen is quick.
