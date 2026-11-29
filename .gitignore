@@ -1,0 +1,16 @@
+# Never commit personal data, backups or keys.
+kindred-backup-*.json
+*.backup.json
+exports/
+.env
+.env.*
+*.key
+*.pem
+supabase/.temp/
+supabase/.branches/
+
+# Tooling
+node_modules/
+test-results/
+screenshots/
+.DS_Store
