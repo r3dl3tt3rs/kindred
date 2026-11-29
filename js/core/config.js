@@ -49,6 +49,9 @@
     // Rough timing used to estimate how long a planned workout takes.
     estimate: { secondsPerRep: 3, setupSeconds: 30 },
 
+    // How long an invite code from the app stays valid.
+    inviteDays: 30,
+
     // Effort scale on the finish screen.
     effortMax: 10,
 

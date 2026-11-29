@@ -3,13 +3,13 @@
  *   #today  #library  #library/<exercise key>  #library?pick=1
  *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
  *   #workout  #workout/finish  #history  #history/<session id>?done=1  #settings
- *   #setup/<step>  #program  #program/preview  #program/review  #account  #profile
+ *   #setup/<step>  #program  #program/preview  #program/review  #account[?invite=<code>]  #profile  #invites
  */
 (function () {
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings' };
 
   function parse(hash) {
     var h = (hash || '').replace(/^#/, '');
