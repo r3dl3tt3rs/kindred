@@ -78,9 +78,20 @@
         main.appendChild(h('section',
           h('div.row.weekhead', h('span.wlabel', label), h('span.sub', w.sessions.length + ' workout' + (w.sessions.length === 1 ? '' : 's') + ' · ' + U.duration(w.seconds))),
           w.sessions.map(function (s) {
-            return h('a.card.tap', { href: KD.nav.href('history', s.id) },
+            return KD.gestures.longPress(h('a.card.tap', { href: KD.nav.href('history', s.id) },
               h('div.title', s.name),
-              h('div.sub', U.date(s.started_at) + ' · ' + U.duration(s.active_seconds) + ' · ' + s.items.length + ' exercise' + (s.items.length === 1 ? '' : 's') + (s.effort ? ' · effort ' + s.effort : '')));
+              h('div.sub', U.date(s.started_at) + ' · ' + U.duration(s.active_seconds) + ' · ' + s.items.length + ' exercise' + (s.items.length === 1 ? '' : 's') + (s.effort ? ' · effort ' + s.effort : ''))),
+            function () {
+              KD.sheet({ title: s.name, sub: U.date(s.started_at), actions: [
+                { id: 'open', label: 'Open', fn: function () { KD.nav.go('history', s.id); } },
+                { id: 'repeat', label: 'Do it again', fn: function () { KD.nav.go('overview', 'session:' + s.id); } },
+                { id: 'delete', label: 'Delete workout', danger: true, fn: function () {
+                  KD.confirm('Delete "' + s.name + '"?', 'Delete workout', function () {
+                    KD.workout.deleteSession(s.id).then(function () { KD.toast('Workout deleted'); KD.nav.refresh(); });
+                  });
+                } }
+              ] });
+            });
           })));
       });
     });

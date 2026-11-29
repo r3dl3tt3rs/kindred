@@ -576,6 +576,181 @@ async function invites(browser, base) {
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
 
+async function gestures(browser, base) {
+  console.log('\nApp feel: gestures and navigation (phone, installed-app mode)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  await ctx.addInitScript(() => { window.KDForceGestures = true; });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  async function drag(x0, y0, x1, y1, steps = 10, ms = 12) {
+    await touch('touchStart', x0, y0);
+    for (let i = 1; i <= steps; i++) { await touch('touchMove', x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps); await page.waitForTimeout(ms); }
+    await touch('touchEnd');
+    await page.waitForTimeout(400);
+  }
+  async function hold(x, y, ms = 650) { await touch('touchStart', x, y); await page.waitForTimeout(ms); await touch('touchEnd'); await page.waitForTimeout(400); }
+  const center = async (sel) => { await page.locator(sel).first().scrollIntoViewIfNeeded(); await page.waitForTimeout(100); const b = await page.locator(sel).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
+
+  // Swipe back from a pushed screen.
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
+  await page.locator('.starter').first().click();
+  await page.waitForSelector('#start-workout');
+  check(await page.evaluate(() => KD.nav.depth()) === 1, 'Opening a workout pushes a screen');
+  await drag(60, 400, 300, 410);
+  await page.waitForFunction(() => location.hash === '#today', null, { timeout: 3000 }).catch(() => {});
+  check(await page.evaluate(() => location.hash) === '#today', 'Swiping right goes back');
+  await page.waitForSelector('.starter');
+  check(await page.evaluate(() => KD.nav.depth()) === 0, 'Back to the first screen of the tab');
+
+  // A short, slow drag springs back instead.
+  await page.locator('.starter').first().click();
+  await page.waitForSelector('#start-workout');
+  await drag(60, 400, 110, 405, 10, 40);
+  await page.waitForTimeout(400);
+  check(/#overview\//.test(page.url()), 'A short drag springs back and stays');
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('main')).transform) === 'none', 'Page settles back in place');
+
+  // Opened straight onto a deep screen: back goes to its parent, not out of the app.
+  {
+    const fresh = await ctx.newPage();
+    await fresh.goto(base + '/#library/' + encodeURIComponent('free-exercise-db:Pushups'));
+    await fresh.waitForSelector('#add-to-workout');
+    await fresh.click('.back');
+    await fresh.waitForFunction(() => location.hash === '#library');
+    check(true, 'Back on a screen opened by link goes to its parent, not out of the app');
+    await fresh.close();
+  }
+  await page.goto(base + '/#library');
+
+  // Scroll position is kept when coming back.
+  await page.waitForSelector('#exercise-list .item');
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  await page.waitForTimeout(150);
+  const y0 = await page.evaluate(() => window.scrollY);
+  await page.locator('#exercise-list .item a').nth(Math.max(0, await page.evaluate(() => {
+    const items = [...document.querySelectorAll('#exercise-list .item a')];
+    return items.findIndex((a) => a.getBoundingClientRect().top > 100);
+  }))).click();
+  await page.waitForSelector('#add-to-workout');
+  check(await page.evaluate(() => window.scrollY) === 0, 'A new screen opens at the top');
+  await page.click('.back');
+  await page.waitForSelector('#exercise-list .item');
+  await page.waitForTimeout(300);
+  const y1 = await page.evaluate(() => window.scrollY);
+  check(y0 > 1000 && Math.abs(y1 - y0) < 60, 'Back returns to the same scroll position (' + y0 + ' -> ' + y1 + ')');
+
+  // Tapping the current tab: pops to its first screen, then scrolls to the top.
+  await page.locator('#exercise-list .item a').first().click();
+  await page.waitForSelector('#add-to-workout');
+  await page.click('#tabs a[data-view="library"]');
+  await page.waitForFunction(() => location.hash === '#library');
+  check(true, 'Tapping the current tab pops back to its first screen');
+  await page.waitForSelector('#exercise-list .item');
+  await page.evaluate(() => window.scrollTo(0, 2000));
+  await page.click('#tabs a[data-view="library"]');
+  await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 }).catch(() => {});
+  check(await page.evaluate(() => window.scrollY) === 0, 'Tapping it again scrolls to the top');
+
+  // Photos open full screen.
+  await page.goto(base + '/#library/' + encodeURIComponent('free-exercise-db:Pushups'));
+  await page.waitForSelector('.demo img');
+  await page.locator('.demo img').first().click();
+  await page.waitForSelector('.viewer');
+  check(await page.locator('.viewer-dots span').count() === 2, 'Tapping a demo photo opens the full-screen viewer');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.sheet-wrap', { state: 'detached' });
+  check(true, 'Escape closes the viewer');
+
+  // Press and hold a plan card for quick actions.
+  await page.evaluate(() => KD.plans.create({ name: 'Hold me', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 2, reps: 10 }] }));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.plancard:not(.starter)');
+  const [hx, hy] = await center('.plancard:not(.starter)');
+  await hold(hx, hy);
+  await page.waitForSelector('.sheet');
+  const acts = await page.locator('.sheet .sheet-btn').allTextContents();
+  check(acts.includes('Look over') && acts.includes('Edit plan') && acts.includes('Delete plan'), 'Holding a plan opens its actions (' + acts.join(', ') + ')');
+  check(/#today$/.test(page.url()), 'Holding does not also open the plan');
+  await page.click('.sheet-btn[data-action="delete"]');
+  await page.waitForSelector('.sheet-btn[data-action="confirm"]');
+  await page.click('.sheet-btn[data-action="confirm"]');
+  await page.waitForFunction(async () => (await KD.plans.list()).length === 0);
+  check(true, 'Delete asks again, then deletes');
+
+  // Swipe down closes a sheet.
+  await page.waitForSelector('.sheet-wrap', { state: 'detached' });
+  await page.waitForSelector('.starter');
+  await page.waitForTimeout(300);
+  const [sx, sy] = await center('.starter');
+  await hold(sx, sy);
+  await page.waitForSelector('.sheet');
+  const sb = await page.locator('.sheet').boundingBox();
+  await drag(200, sb.y + 10, 200, sb.y + 250);
+  await page.waitForSelector('.sheet-wrap', { state: 'detached', timeout: 2000 }).catch(() => {});
+  check(await page.locator('.sheet-wrap').count() === 0, 'Swiping a sheet down closes it');
+
+  // Pull to refresh.
+  await page.evaluate(() => { window.__refreshed = 0; const r = KD.nav.refresh; KD.nav.refresh = function () { window.__refreshed++; return r.apply(this, arguments); }; window.scrollTo(0, 0); });
+  await drag(200, 200, 200, 520, 12, 15);
+  await page.waitForFunction(() => window.__refreshed > 0, null, { timeout: 3000 }).catch(() => {});
+  check(await page.evaluate(() => window.__refreshed) > 0, 'Pulling down at the top refreshes');
+  await page.waitForSelector('#ptr', { state: 'hidden' });
+
+  // Player: flick between exercises, one tap logs one set, hold a set to rate it.
+  await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  const cb = await page.locator('#current h2').boundingBox();
+  await drag(330, cb.y + 10, 80, cb.y + 15);
+  await page.waitForFunction(() => KD.workout.current.cursor === 1, null, { timeout: 2000 }).catch(() => {});
+  check(await page.evaluate(() => KD.workout.current.cursor) === 1, 'Flicking the exercise card left shows the next exercise');
+  check(await page.evaluate(() => location.hash) === '#workout', 'Flicking does not navigate');
+  await drag(80, cb.y + 10, 330, cb.y + 15);
+  await page.waitForFunction(() => KD.workout.current.cursor === 0, null, { timeout: 2000 }).catch(() => {});
+  check(await page.evaluate(() => KD.workout.current.cursor) === 0, 'Flicking right goes back an exercise');
+  await page.locator('#done-set').dblclick();
+  await page.waitForSelector('#sets li');
+  await page.waitForTimeout(500);
+  check(await page.evaluate(async () => (await KD.workout.sets()).length) === 1, 'A double tap on Done set logs one set, not two');
+  await page.click('#skip-rest').catch(() => {});
+  await page.waitForSelector('#rest', { state: 'detached' }).catch(() => {});
+  await page.waitForTimeout(500);
+  const [lx, ly] = await center('#sets li');
+  await hold(lx, ly);
+  await page.waitForSelector('.sheet');
+  await page.click('.sheet-btn[data-action="hard"]');
+  await page.waitForFunction(async () => (await KD.workout.sets())[0].rir === 1);
+  check(true, 'Holding a logged set lets you rate it');
+  await page.evaluate(() => KD.workout.abandon());
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 0, 'No horizontal scroll (' + overflow + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+
+  // In a browser tab, Safari's own swipe back is left alone.
+  const ctx2 = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx2.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx2.route(/supabase\.co/, (r) => r.abort());
+  const p2 = await ctx2.newPage();
+  const cdp2 = await ctx2.newCDPSession(p2);
+  await p2.goto(base + '/#overview/starter-bodyweight');
+  await p2.waitForSelector('#start-workout');
+  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 60, y: 400 }] });
+  for (let i = 1; i <= 10; i++) await cdp2.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 60 + 24 * i, y: 400 }] });
+  await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await p2.waitForTimeout(400);
+  check(/#overview\//.test(p2.url()), 'In a browser tab the app leaves swipe back to the browser');
+  await ctx2.close();
+}
+
 async function programs(browser, base) {
   console.log('\nPrograms (phone, local)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -810,10 +985,12 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
+    if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
     await invites(browser, base);
+    await gestures(browser, base);
     await programs(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);

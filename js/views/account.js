@@ -32,6 +32,7 @@
             function (e) { busy(send, false, 'Email me a code'); showError(err, e); });
         }
       }, 'Email me a code');
+      email.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
       main.appendChild(h('section.form',
         savedInvite() ? h('p.notice#invited', 'You have been invited to Kindred. Sign in with your email first; your invite code is saved for the next step.') : null,
         h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a sign-in link. No password.'),
@@ -50,6 +51,7 @@
           function (e) { busy(go, false, 'Sign in'); showError(err, e); });
       }
     }, 'Sign in');
+    code.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } });
     main.appendChild(h('section.form',
       h('p', 'We sent an email to ', h('strong', pendingEmail), '. It can take a minute; check spam too.'),
       h('ol.steps.tight',
@@ -79,6 +81,7 @@
           function (e) { busy(join, false, 'Join'); showError(err, e); });
       }
     }, 'Join');
+    [invite, name].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); join.click(); } }); });
     main.appendChild(h('section.form',
       h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only: enter the invite code a member gave you (it is not the code from the sign-in email).'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),

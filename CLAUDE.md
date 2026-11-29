@@ -36,6 +36,15 @@ until then everything is local on the device.
 - Config over code: lists and defaults live in `js/core/config.js`.
 - Navigation lives in the URL hash (`#library/<key>?pick=1`). Views never keep
   navigation in private state.
+- Screens form a stack per tab (`js/core/nav.js`): each history entry stores
+  its depth in `history.state.kd`. Back links call `KD.nav.back()`, which goes
+  back in history or to the screen's `parent()` when opened by link. A new
+  screen needs a `parent()` case and, if it sits under another tab, `TAB_OF`.
+- Gestures (`js/ui/gestures.js`): swipe back and pull to refresh run only in
+  the installed app. Use `KD.gestures.longPress`, `doubleTap` and `swipe` and
+  `KD.haptic`; mark anything that drags sideways `data-noswipe`. Menus and
+  confirms are bottom sheets (`KD.sheet`, `KD.confirm`); photos open in
+  `KD.viewer`.
 - Local first: every write goes to IndexedDB at once. Synced tables
   (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`) also append to the
   `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
@@ -73,7 +82,8 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    desktop (1440x900) widths with fake images; it must pass with no script
    errors. `--shots` saves screenshots to `screenshots/` (ignored by git).
    Accounts and sync run against `tools/fake-supabase.js`, never a real
-   project; `--accounts` runs only those, `--programs` only the program flow.
+   project; `--accounts` runs only those, `--programs` only the program flow,
+   `--gestures` only touch gestures and navigation.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

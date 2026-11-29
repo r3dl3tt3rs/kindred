@@ -197,8 +197,13 @@
     card.appendChild(h('ol.sets#sets', mine.map(function (r, i) {
       var what = r.duration_s ? r.duration_s + ' s' : (r.reps || 0) + ' reps' + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
       var rating = r.rir == null ? null : KD.config.training.ratings.filter(function (x) { return x.rir === r.rir; })[0];
-      return h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what), rating ? h('span.rated', rating.label) : null,
-        h('button.x', { 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×'));
+      return KD.gestures.longPress(h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what), rating ? h('span.rated', rating.label) : null,
+        h('button.x', { 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×')),
+      function () {
+        KD.sheet({ title: 'Set ' + (i + 1) + ': ' + what, sub: 'How did it feel?', actions: KD.config.training.ratings.map(function (rt) {
+          return { id: rt.id, label: rt.label + (r.rir === rt.rir ? ' ✓' : ''), fn: function () { r.rir = rt.rir; KD.workout.updateSet(r).then(render); } };
+        }).concat([{ id: 'delete', label: 'Delete set', danger: true, fn: function () { KD.workout.deleteSet(r.id).then(render); } }]) });
+      });
     })));
 
     // How did the last set feel? Feeds the next targets (reps left in reserve).
@@ -221,8 +226,12 @@
          stepper('Weight (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight')];
     card.appendChild(h('div.inputs', inputs));
     card.appendChild(h('button.btn.primary.big.wide#done-set', {
-      onclick: function () {
+      onclick: function (e) {
+        // One tap, one set: a quick double tap never logs two.
+        if (e.currentTarget.disabled) return;
+        e.currentTarget.disabled = true;
         KD.feedback.unlock();
+        KD.haptic('success');
         var vals = timed
           ? { duration_s: d.duration_s || 0 }
           : { reps: d.reps || 0, weight: KD.units.fromDisplay(d.weight, u) };
@@ -242,13 +251,18 @@
 
     // Demo and steps below the controls, so Done set stays in reach.
     if (ex && ex.image_urls.length) {
-      card.appendChild(h('div.flip' + (ex.image_urls.length > 1 ? '.anim' : ''),
+      card.appendChild(h('div.flip' + (ex.image_urls.length > 1 ? '.anim' : ''), { onclick: function () { KD.viewer(ex.image_urls, 0); } },
         ex.image_urls.slice(0, 2).map(function (src) { return h('img', { src: src, alt: '' }); })));
     }
     if (ex && ex.instructions.length) {
       card.appendChild(h('button.link', { onclick: function () { showSteps = !showSteps; render(); } }, showSteps ? 'Hide steps' : 'How to do it'));
       if (showSteps) card.appendChild(h('ol.steps', ex.instructions.map(function (t) { return h('li', t); })));
     }
+    // Flick the card sideways for the next or previous exercise.
+    KD.gestures.swipe(card, {
+      left: function () { if (idx < s.items.length - 1) { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } },
+      right: function () { if (idx > 0) { showSteps = false; KD.workout.patch({ cursor: idx - 1 }).then(render); } }
+    });
     return card;
   }
 

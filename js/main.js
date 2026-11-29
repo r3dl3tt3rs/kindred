@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.4.1';
+  KD.VERSION = '0.5.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -9,6 +9,7 @@
       .then(KD.prefs.load)
       .then(KD.workout.loadActive)
       .then(function () {
+        KD.gestures.init();
         KD.nav.start();
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {

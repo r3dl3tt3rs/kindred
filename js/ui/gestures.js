@@ -1,0 +1,240 @@
+/* Touch gestures that make Kindred feel like a native app.
+ *
+ *   Swipe back      drag right anywhere on a screen that has a back; the page
+ *                   follows your finger and lets go like iOS. Only in the
+ *                   installed app (Safari and Android have their own back).
+ *   Pull to refresh pull down at the top of Today, Progress, Program, Account
+ *                   and Invites: syncs, then redraws.
+ *   KD.gestures.longPress(el, fn)   press and hold (or right click)
+ *   KD.gestures.doubleTap(el, fn)   two quick taps
+ *   KD.gestures.swipe(el, { left, right })   a horizontal flick on one element
+ *   KD.haptic(kind)   a short buzz where the phone supports it
+ *
+ * Gestures never start on inputs, sliders, chips rows or anything marked
+ * data-noswipe, and a swipe never also counts as a tap.
+ */
+(function () {
+  var KD = window.KD;
+  var NO_START = 'input, textarea, select, .strip, .seg, .ratechips, .minis, .controls, .sheet, [data-noswipe]';
+  var LOCK = 10;   // px before a drag picks a direction
+
+  function standalone() {
+    return window.navigator.standalone === true ||
+      (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  }
+  function reduced() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
+  /* Stop the click that follows a gesture from also counting as a tap. */
+  function eatNextClick() {
+    function stop() { window.removeEventListener('click', eat, true); window.removeEventListener('touchstart', stop, true); }
+    function eat(e) { e.preventDefault(); e.stopPropagation(); stop(); }
+    window.addEventListener('click', eat, true);
+    // A new touch is a new gesture: stop waiting for the old one's click.
+    setTimeout(function () { window.addEventListener('touchstart', stop, true); }, 0);
+    setTimeout(stop, 350);
+  }
+
+  KD.haptic = function (kind) {
+    if (!navigator.vibrate || KD.prefs.get('vibrate') === false) return;
+    try { navigator.vibrate(kind === 'heavy' ? 20 : kind === 'success' ? [12, 40, 12] : 8); } catch (e) {}
+  };
+
+  var G = KD.gestures = {
+    // Tests (and curious owners) can turn the app-only gestures on in a browser tab.
+    force: !!window.KDForceGestures,
+    enabled: function () { return G.force || standalone(); },
+
+    longPress: function (el, fn, ms) {
+      var t = null, x = 0, y = 0;
+      function cancel() { clearTimeout(t); t = null; el.classList.remove('pressing'); }
+      el.addEventListener('touchstart', function (e) {
+        if (e.touches.length > 1) return cancel();
+        x = e.touches[0].clientX; y = e.touches[0].clientY;
+        el.classList.add('pressing');
+        t = setTimeout(function () {
+          t = null;
+          el.classList.remove('pressing');
+          KD.haptic('heavy');
+          eatNextClick();
+          fn(e);
+        }, ms || 480);
+      }, { passive: true });
+      el.addEventListener('touchmove', function (e) {
+        if (t && (Math.abs(e.touches[0].clientX - x) > LOCK || Math.abs(e.touches[0].clientY - y) > LOCK)) cancel();
+      }, { passive: true });
+      el.addEventListener('touchend', cancel);
+      el.addEventListener('touchcancel', cancel);
+      el.addEventListener('contextmenu', function (e) { e.preventDefault(); cancel(); fn(e); });
+      return el;
+    },
+
+    doubleTap: function (el, fn) {
+      var last = 0, lx = 0, ly = 0;
+      el.addEventListener('click', function (e) {
+        var now = Date.now();
+        if (now - last < 320 && Math.abs(e.clientX - lx) < 30 && Math.abs(e.clientY - ly) < 30) {
+          last = 0;
+          e.preventDefault();
+          fn(e);
+        } else { last = now; lx = e.clientX; ly = e.clientY; }
+      });
+      el.addEventListener('dblclick', function (e) { e.preventDefault(); });
+      return el;
+    },
+
+    /* Horizontal flick on one element. opts: { left(), right() } */
+    swipe: function (el, opts) {
+      var sx = 0, sy = 0, st = 0, lock = null, active = false;
+      el.addEventListener('touchstart', function (e) {
+        // Skip controls inside the element, but not the element itself (it is
+        // marked data-noswipe so the page-level swipe back leaves it alone).
+        var hit = e.target.closest(NO_START);
+        active = e.touches.length === 1 && !(hit && hit !== el && el.contains(hit));
+        if (!active) return;
+        sx = e.touches[0].clientX; sy = e.touches[0].clientY; st = Date.now(); lock = null;
+      }, { passive: true });
+      el.addEventListener('touchmove', function (e) {
+        if (!active) return;
+        var dx = e.touches[0].clientX - sx, dy = e.touches[0].clientY - sy;
+        if (!lock && (Math.abs(dx) > LOCK || Math.abs(dy) > LOCK)) lock = Math.abs(dx) > Math.abs(dy) * 1.4 ? 'x' : 'y';
+        if (lock === 'x') {
+          e.preventDefault();
+          e.stopPropagation();
+          el.style.transform = 'translateX(' + dx * 0.35 + 'px)';
+        }
+      }, { passive: false });
+      el.addEventListener('touchend', function (e) {
+        if (!active) return;
+        active = false;
+        el.style.transform = '';
+        if (lock !== 'x') return;
+        eatNextClick();
+        var dx = e.changedTouches[0].clientX - sx;
+        var fast = Math.abs(dx) / Math.max(1, Date.now() - st) > 0.4;
+        if (Math.abs(dx) > 60 || (fast && Math.abs(dx) > 30)) {
+          KD.haptic();
+          if (dx < 0 && opts.left) opts.left();
+          if (dx > 0 && opts.right) opts.right();
+        }
+      });
+      el.addEventListener('touchcancel', function () { active = false; el.style.transform = ''; });
+      el.dataset.noswipe = '1';   // the page-level swipe back leaves it alone
+      return el;
+    }
+  };
+
+  /* ---------- Swipe back ---------- */
+  var main, shade, drag = null;
+
+  function backStart(e) {
+    if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap')) return;
+    if (e.target.closest(NO_START)) return;
+    var t = e.touches[0];
+    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0 };
+  }
+  function backMove(e) {
+    if (!drag) return;
+    var t = e.touches[0];
+    var dx = t.clientX - drag.x, dy = t.clientY - drag.y;
+    if (!drag.lock) {
+      if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
+      drag.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (drag.lock === 'y') { drag = null; return; }
+      main.classList.add('dragging');
+      shade.hidden = false;
+    }
+    e.preventDefault();
+    drag.dx = Math.max(0, dx);
+    main.style.transform = 'translateX(' + drag.dx + 'px)';
+    shade.style.opacity = String(0.25 * (1 - drag.dx / window.innerWidth));
+  }
+  function backEnd() {
+    if (!drag) return;
+    var d = drag;
+    drag = null;
+    if (d.lock !== 'x') return;
+    eatNextClick();
+    var w = window.innerWidth;
+    var v = d.dx / Math.max(1, Date.now() - d.t);
+    var go = d.dx > w * 0.33 || (v > 0.45 && d.dx > 40);
+    main.classList.remove('dragging');
+    main.classList.add('settling');
+    main.style.transform = go ? 'translateX(' + w + 'px)' : '';
+    shade.style.opacity = '0';
+    setTimeout(function () {
+      main.classList.remove('settling');
+      shade.hidden = true;
+      if (go) {
+        KD.haptic();
+        main.style.transition = 'none';
+        main.style.transform = '';
+        main.style.opacity = '0';
+        KD.nav.back({ animated: true });
+        requestAnimationFrame(function () {
+          main.style.transition = '';
+          main.style.opacity = '';
+          if (!reduced()) { main.classList.remove('kd-in-fade'); void main.offsetWidth; main.classList.add('kd-in-fade'); }
+        });
+      }
+    }, reduced() ? 0 : 200);
+  }
+
+  /* ---------- Pull to refresh ---------- */
+  var PULL_VIEWS = { today: true, history: true, program: true, account: true, invites: true };
+  var ptr, pull = null, busy = false;
+  var PULL_AT = 70;
+
+  function pullStart(e) {
+    if (!G.enabled() || busy || e.touches.length !== 1 || window.scrollY > 0) return;
+    if (!PULL_VIEWS[KD.nav.route().view] || e.target.closest(NO_START) || document.querySelector('.sheet-wrap')) return;
+    pull = { y: e.touches[0].clientY, x: e.touches[0].clientX, dy: 0, lock: null };
+  }
+  function pullMove(e) {
+    if (!pull) return;
+    var dy = e.touches[0].clientY - pull.y, dx = e.touches[0].clientX - pull.x;
+    if (!pull.lock) {
+      if (Math.abs(dy) < LOCK && Math.abs(dx) < LOCK) return;
+      pull.lock = dy > 0 && Math.abs(dy) > Math.abs(dx) && window.scrollY <= 0 ? 'y' : 'no';
+      if (pull.lock === 'no') { pull = null; return; }
+    }
+    e.preventDefault();
+    pull.dy = Math.min(120, dy * 0.5);
+    ptr.hidden = false;
+    ptr.style.transform = 'translate(-50%, ' + pull.dy + 'px) rotate(' + pull.dy * 4 + 'deg)';
+    ptr.classList.toggle('ready', pull.dy >= PULL_AT);
+    if (pull.dy >= PULL_AT && !pull.buzzed) { pull.buzzed = true; KD.haptic(); }
+  }
+  function pullEnd() {
+    if (!pull) return;
+    var p = pull;
+    pull = null;
+    if (p.dy < PULL_AT) { ptr.style.transform = ''; ptr.hidden = true; return; }
+    eatNextClick();
+    busy = true;
+    ptr.classList.add('spinning');
+    ptr.style.transform = 'translate(-50%, ' + PULL_AT + 'px)';
+    var start = Date.now();
+    Promise.resolve(KD.sync && KD.sync.enabled() ? KD.sync.run() : null).catch(function () {}).then(function () {
+      return new Promise(function (r) { setTimeout(r, Math.max(0, 450 - (Date.now() - start))); });
+    }).then(function () {
+      KD.nav.refresh();
+      ptr.classList.remove('spinning', 'ready');
+      ptr.style.transform = '';
+      ptr.hidden = true;
+      busy = false;
+    });
+  }
+
+  G.init = function () {
+    main = document.getElementById('main');
+    shade = KD.h('div#swipe-shade', { hidden: true, 'aria-hidden': 'true' });
+    ptr = KD.h('div#ptr', { hidden: true, 'aria-hidden': 'true' });
+    document.body.appendChild(shade);
+    document.body.appendChild(ptr);
+    document.addEventListener('touchstart', function (e) { backStart(e); pullStart(e); }, { passive: true });
+    document.addEventListener('touchmove', function (e) { backMove(e); pullMove(e); }, { passive: false });
+    document.addEventListener('touchend', function () { backEnd(); pullEnd(); });
+    document.addEventListener('touchcancel', function () { backEnd(); pullEnd(); });
+    if (standalone()) document.documentElement.classList.add('standalone');
+  };
+})();

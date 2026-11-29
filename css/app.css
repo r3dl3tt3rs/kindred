@@ -49,7 +49,14 @@ body {
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  touch-action: manipulation;          /* no double-tap zoom, no 300 ms tap delay */
 }
+/* App chrome is not selectable text, and holding it does not pop the iOS menu. */
+#tabs, .btn, .chip, .tag, .seg, .card.tap, .item.tap, .link, .back, .sheet, .stepper, .mini, .flip, .demo, .thumb, .heroimg, .avatar {
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+/* iOS zooms into any field under 16px: keep them at 16. */
+input, select, textarea { font-size: max(16px, 1em); }
 a { color: var(--accent); text-decoration: none; }
 h1 { font-size: 28px; line-height: 1.15; margin: 4px 0 6px; letter-spacing: -.01em; }
 h2 { font-size: 21px; margin: 0 0 2px; }
@@ -411,6 +418,79 @@ details.adjust summary { font-weight: 700; cursor: pointer; }
 .invite.joined .sub { color: var(--good); }
 .invite.expired { opacity: .6; }
 .invite .share { flex: none; margin-top: 0; }
+
+/* Screen transitions: push slides in from the right, back from the left. */
+@keyframes kd-push-in { from { transform: translateX(28%); opacity: 0; } to { transform: none; opacity: 1; } }
+@keyframes kd-pop-in { from { transform: translateX(-18%); opacity: .4; } to { transform: none; opacity: 1; } }
+@keyframes kd-tab-in { from { opacity: .3; } to { opacity: 1; } }
+@keyframes kd-fade-in { from { opacity: 0; } to { opacity: 1; } }
+#main.kd-in-push { animation: kd-push-in .24s cubic-bezier(.2,.8,.2,1); }
+#main.kd-in-pop { animation: kd-pop-in .22s cubic-bezier(.2,.8,.2,1); }
+#main.kd-in-tab { animation: kd-tab-in .16s ease-out; }
+#main.kd-in-fade { animation: kd-fade-in .18s ease-out; }
+#main.dragging { will-change: transform; box-shadow: -8px 0 24px rgba(0,0,0,.18); }
+#main.settling { transition: transform .2s cubic-bezier(.2,.8,.2,1); }
+#main.dragging, #main.settling { background: var(--bg); }
+#swipe-shade { position: fixed; inset: 0; background: #000; opacity: 0; z-index: -1; pointer-events: none; }
+html { background: var(--bg); }
+
+/* Press feedback: things you can tap give a little when pressed. */
+.card.tap, .item.tap { transition: transform .12s ease, background-color .12s ease; }
+.card.tap:active, .item.tap:active, .pressing { transform: scale(.985); }
+.chip:active, .tag:active, .seg button:active { transform: scale(.96); }
+.flip, .demo img { cursor: zoom-in; }
+
+/* Pull to refresh */
+#ptr {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top) + 6px); z-index: 15;
+  width: 34px; height: 34px; margin-top: -40px; border-radius: 50%;
+  background: var(--surface); box-shadow: var(--shadow), 0 2px 8px rgba(0,0,0,.12);
+  border: 3px solid var(--surface-2); border-top-color: var(--accent); transform: translate(-50%, 0);
+}
+#ptr.ready { border-color: var(--accent); border-top-color: var(--surface-2); }
+@keyframes kd-ptr-spin { to { transform: translate(-50%, 70px) rotate(360deg); } }
+#ptr.spinning { animation: kd-ptr-spin .7s linear infinite; }
+
+/* Bottom sheets and the photo viewer */
+@keyframes kd-sheet-up { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes kd-shade-in { from { background: rgba(0,0,0,0); } }
+.sheet-wrap {
+  position: fixed; inset: 0; z-index: 40; background: rgba(0,0,0,.38);
+  display: flex; align-items: flex-end; justify-content: center; animation: kd-shade-in .18s ease-out;
+}
+.sheet-wrap.closing { opacity: 0; transition: opacity .18s; }
+.sheet {
+  width: 100%; max-width: 560px; background: var(--surface); border-radius: 18px 18px 0 0;
+  padding: 8px 12px calc(env(safe-area-inset-bottom) + 12px); animation: kd-sheet-up .24s cubic-bezier(.2,.8,.2,1);
+  transition: transform .2s;
+}
+.grabber { width: 38px; height: 5px; border-radius: 3px; background: var(--line); margin: 0 auto 10px; }
+.sheet-title { font-weight: 700; text-align: center; padding: 0 8px; }
+.sheet-sub { color: var(--muted); font-size: 13px; text-align: center; margin-top: 2px; }
+.sheet-actions { margin-top: 10px; border-radius: 14px; overflow: hidden; background: var(--surface-2); }
+.sheet-btn {
+  display: block; width: 100%; min-height: 52px; border: 0; border-bottom: 1px solid var(--line);
+  background: transparent; font-size: 17px; font-weight: 600; color: var(--text); cursor: pointer;
+}
+.sheet-actions .sheet-btn:last-child { border-bottom: 0; }
+.sheet-btn:active { background: var(--line); }
+.sheet-btn.danger { color: var(--danger); }
+.sheet-btn.cancel { margin-top: 8px; border-radius: 14px; border: 0; background: var(--surface-2); color: var(--muted); }
+.sheet-wrap.dark { background: rgba(0,0,0,.92); align-items: center; }
+.viewer { position: relative; width: 100%; max-width: 720px; transition: transform .2s; }
+.viewer img { display: block; width: 100%; max-height: 80vh; object-fit: contain; background: #fff; }
+.viewer-dots { display: flex; justify-content: center; gap: 6px; margin-top: 12px; }
+.viewer-dots span { width: 7px; height: 7px; border-radius: 50%; background: rgba(255,255,255,.35); }
+.viewer-dots span.on { background: #fff; }
+.viewer-close {
+  position: absolute; top: calc(-44px - env(safe-area-inset-top) * 0); right: 8px; width: 40px; height: 40px; border-radius: 50%;
+  border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 24px; cursor: pointer;
+}
+#current { transition: transform .15s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  #main.kd-in-push, #main.kd-in-pop, #main.kd-in-tab, #main.kd-in-fade, .sheet, .sheet-wrap { animation: none; }
+}
 
 /* Toast and update banner */
 .toast {
