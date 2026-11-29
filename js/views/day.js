@@ -56,7 +56,7 @@
       return Promise.all([KD.library.load(), KD.programs.active(), KD.workout.history(), KD.workout.loadActive()]).then(function (r) {
         var p = r[1], sessions = r[2], activeSession = r[3];
         var rel = relative(k);
-        main.appendChild(h('header.page', h('a.back', { href: '#history' }, 'Progress'),
+        main.appendChild(h('header.page', h('a.back', { href: '#week' }, 'This week'),
           h('div.label', rel || S().LONG[S().weekday(date)]),
           h('h1#day-title', date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
 

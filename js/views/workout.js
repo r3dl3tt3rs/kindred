@@ -1,6 +1,8 @@
 /* Workout player: the heart of the app.
  *   #workout          the live player
  *   #workout/finish   summary, effort, notes, save
+ * Both open as a sheet over the app (js/ui/player.js), which hands this view
+ * its own container; a mini player stands in while the sheet is down.
  * One exercise at a time, big buttons, rest countdown after each set,
  * timer from timestamps so it survives the phone locking or a reload. */
 (function () {
@@ -89,11 +91,14 @@
       if (my !== gen || target !== mainEl) return;
       target.textContent = '';
       target.appendChild(box);
+      if (KD.overlay) KD.overlay.update();
     });
   }
 
   function noWorkout(main) {
     KD.feedback.keepAwake(false);
+    // Back onto a workout that has finished: just go home.
+    if (KD.overlay && KD.overlay.isOpen()) { setTimeout(function () { KD.nav.go('today', null, null, true); }, 0); return; }
     main.appendChild(h('div.empty',
       h('h1', 'No workout in progress'),
       h('p.sub', 'Start one from Today, or pick an exercise in the library.'),
@@ -192,6 +197,11 @@
         h('button.nav', { 'aria-label': 'Next exercise', disabled: idx === s.items.length - 1,
           onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, '›')));
 
+    // The demo up top: see the movement before the numbers. Tap for full screen.
+    if (ex && ex.image_urls.length) {
+      card.appendChild(h('div.flip.hero' + (ex.image_urls.length > 1 ? '.anim' : ''), { onclick: function () { KD.viewer(ex.image_urls, 0); } },
+        ex.image_urls.slice(0, 2).map(function (src) { return h('img', { src: src, alt: '' }); })));
+    }
     if (item.why) card.appendChild(h('div.why#why', item.why));
     if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)));
 
@@ -256,11 +266,6 @@
         : null,
       h('button.link.danger', { onclick: function () { KD.workout.removeItem(item.id).then(render); } }, 'Remove')));
 
-    // Demo and steps below the controls, so Done set stays in reach.
-    if (ex && ex.image_urls.length) {
-      card.appendChild(h('div.flip' + (ex.image_urls.length > 1 ? '.anim' : ''), { onclick: function () { KD.viewer(ex.image_urls, 0); } },
-        ex.image_urls.slice(0, 2).map(function (src) { return h('img', { src: src, alt: '' }); })));
-    }
     if (ex && ex.instructions.length) {
       card.appendChild(h('button.link', { onclick: function () { showSteps = !showSteps; render(); } }, showSteps ? 'Hide steps' : 'How to do it'));
       if (showSteps) card.appendChild(h('ol.steps', ex.instructions.map(function (t) { return h('li', t); })));

@@ -1,4 +1,4 @@
 {
-  "version": "0.6.0",
-  "notes": "Workouts have days of the week, tap a day to see its workout, and each week's plan is built from the last, with increases marked."
+  "version": "0.7.0",
+  "notes": "Workouts open as a sheet over the app with a mini player you can pull up, and a new This week tab."
 }
