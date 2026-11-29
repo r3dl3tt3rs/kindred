@@ -43,8 +43,27 @@
       timedSeconds: 30,
       sound: true,
       vibrate: true,
-      weightStep: { kg: 2.5, lb: 5 }
+      weightStep: { kg: 2.5, lb: 5 },
+      // What friends will see once the timeline opens (Profile tab).
+      share: { workouts: true, streak: true, perWeek: true, lifts: true, activity: true }
     },
+
+    // The parts of your stats card a friend could see; each can be switched off.
+    shareItems: [
+      { id: 'workouts', label: 'Workouts logged', sub: 'How many workouts you have done' },
+      { id: 'streak', label: 'Week streak', sub: 'Weeks in a row with a workout' },
+      { id: 'perWeek', label: 'Workouts a week', sub: 'Your average over the last 7 weeks' },
+      { id: 'lifts', label: 'Top lifts', sub: 'Your three best sets by estimated max' },
+      { id: 'activity', label: 'Finished workouts on the timeline', sub: 'When friends join, new workouts post for them to see' }
+    ],
+
+    // Lift progress ranges on the Dashboard.
+    ranges: [
+      { id: '1m', label: '1M', days: 30, name: 'this month' },
+      { id: '3m', label: '3M', days: 91, name: 'the last 3 months' },
+      { id: '1y', label: '1Y', days: 365, name: 'the last year' },
+      { id: 'all', label: 'All', days: null, name: 'all time' }
+    ],
 
     // Rough timing used to estimate how long a planned workout takes.
     estimate: { secondsPerRep: 3, setupSeconds: 30 },

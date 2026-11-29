@@ -58,7 +58,7 @@
 
     function sync() {
       var query = Object.assign({}, f, mode.query || {});
-      history.replaceState(null, '', KD.nav.href('library', null, query));
+      history.replaceState(history.state, '', KD.nav.href('library', null, query));
     }
 
     function draw() {
@@ -85,7 +85,7 @@
     main.appendChild(h('header.page',
       mode.kind === 'workout' ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout'))
         : mode.kind === 'plan' ? h('div.row', h('h1', 'Add to plan'), h('button.btn.primary#plan-back', { onclick: function () { KD.nav.back(); } }, 'Done'))
-        : h('h1', 'Library'),
+        : h('h1', 'Exercise library'),
       h('input.search', { type: 'search', name: 'q', placeholder: 'Search ' + KD.library.list.length + ' exercises', value: f.q,
         autocomplete: 'off', oninput: KD.util.debounce(change, 150) }),
       h('div.filters',

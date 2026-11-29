@@ -1,5 +1,7 @@
 /* Setup questions: the few answers a program is built from.
  *   #setup        start (or #setup/1 ... #setup/6)
+ *   #setup/<n>?edit=1   change one answer, then back to #answers
+ *   #answers      every answer at a glance; tap one to change it
  * Answers save as you go (private to you), then #program/preview shows the
  * recommended program. */
 (function () {
@@ -132,6 +134,54 @@
       h('p.hint', 'Nothing to add? Just continue.')));
   }
 
+  function label(list, id) { var x = list.filter(function (g) { return g.id === id; })[0]; return x ? x.label : null; }
+
+  /* One line per step, in plain words. */
+  function summary(step, a) {
+    var u = units();
+    if (step === 'about') {
+      var parts = [];
+      if (a.birth_year) parts.push('Born ' + a.birth_year);
+      if (a.sex) parts.push(KD.cap(a.sex));
+      if (a.height_cm) {
+        if (u === 'lb') { var t = Math.round(a.height_cm / 2.54); parts.push(Math.floor(t / 12) + ' ft ' + (t % 12) + ' in'); }
+        else parts.push(Math.round(a.height_cm) + ' cm');
+      }
+      if (a.weight_kg) parts.push(KD.units.format(a.weight_kg, u));
+      return parts.join(' · ');
+    }
+    if (step === 'goal') return label(T().goals, a.goal);
+    if (step === 'experience') return label(T().experience, a.experience);
+    if (step === 'schedule') return a.days_per_week ? a.days_per_week + ' days a week · ' + (a.session_minutes || 45) + ' min each' : null;
+    if (step === 'equipment') {
+      var place = label(T().places, KD.athlete.placeOf(a.equipment));
+      var extra = T().extras.filter(function (e) { return (a.equipment || []).indexOf(e) >= 0; }).map(function (e) { return e === 'pullup bar' ? 'Pull-up bar' : KD.equipLabel(e); });
+      return [place].concat(extra).filter(Boolean).join(' · ') || null;
+    }
+    if (step === 'limits') return (a.limits || []).length ? a.limits.map(function (l) { return label(T().limits, l) || l; }).join(', ') : 'Nothing to go easy on';
+    return null;
+  }
+
+  KD.views.answers = {
+    render: function (main) {
+      return Promise.all([KD.athlete.get(), KD.programs.active()]).then(function (r) {
+        var a = r[0] || { equipment: [], limits: [] };
+        main.appendChild(h('header.page', h('a.back', { href: '#me' }, 'Profile'), h('h1', 'Setup answers'),
+          h('p.sub', 'Private to you. Tap one to change it.')));
+        main.appendChild(h('div.list.answers#answers-list', STEPS.map(function (step, i) {
+          var val = summary(step, a);
+          return h('a.item.tap.answer', { href: KD.nav.href('setup', String(i + 1), { edit: 1 }), dataset: { step: step } },
+            h('div.body', h('div.label', TITLES[step]), h('div.title' + (val ? '' : '.missing'), val || 'Not answered yet')),
+            h('span.chev', '\u203a'));
+        })));
+        if (r[1]) main.appendChild(h('p.hint#answers-note', 'Your current program keeps going as it is. New answers shape your next phase, or you can build a fresh program from them.'));
+        main.appendChild(h('section.actions',
+          r[1] ? h('a.btn.wide#rebuild', { href: KD.nav.href('program', 'preview') }, 'Build a program from these answers') : null,
+          h('a.btn.wide#start-over', { href: KD.nav.href('setup', '1') }, 'Start over from the first question')));
+      });
+    }
+  };
+
   KD.views.setup = {
     render: function (main, route) {
       var n = Math.max(1, Math.min(STEPS.length, parseInt(route.arg, 10) || 1));
@@ -153,16 +203,19 @@
           return true;
         }
         function go(i) {
+          if (q.edit) return KD.nav.back();
           if (i > STEPS.length) return KD.nav.go('program', 'preview');
           KD.nav.go('setup', String(i), q.welcome ? { welcome: 1 } : null);
         }
 
-        main.appendChild(h('header.page',
+        if (q.edit) {
+          main.appendChild(h('header.page', h('a.back', { href: '#answers' }, 'Setup answers'), h('h1', TITLES[step])));
+        } else main.appendChild(h('header.page',
           n > 1 ? h('a.back', { href: KD.nav.href('setup', String(n - 1), q.welcome ? { welcome: 1 } : null) }, 'Back')
             : h('a.back', { href: '#today', dataset: q.welcome ? { go: '1' } : null }, q.welcome ? 'Skip for now' : 'Today'),
           h('div.label', 'Step ' + n + ' of ' + STEPS.length),
           h('h1', TITLES[step])));
-        main.appendChild(h('div.progress.steps', STEPS.map(function (s, i) {
+        if (!q.edit) main.appendChild(h('div.progress.steps', STEPS.map(function (s, i) {
           return h('div.seg', h('div.fill', { style: { width: i < n ? '100%' : '0%' } }));
         })));
 
@@ -179,7 +232,7 @@
           // Number inputs save on change; give a focused one the chance first.
           if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
           setTimeout(function () { go(n + 1); }, 0);
-        } }, n === STEPS.length ? 'See my plan' : 'Continue');
+        } }, q.edit ? 'Done' : n === STEPS.length ? 'See my plan' : 'Continue');
         main.appendChild(h('div.startbar', nextBtn));
       });
     }

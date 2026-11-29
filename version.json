@@ -1,4 +1,4 @@
 {
-  "version": "0.10.0",
-  "notes": "Workout fixes: rate the last set, finish when every set is in, edit logged sets, bodyweight and machine-varies exercises, and a new look for the workout sheet."
+  "version": "0.11.0",
+  "notes": "New tabs (Today, Profile, This week, Dashboard, Settings), your workout visualized, lift progress, what friends will see, and editable setup answers."
 }

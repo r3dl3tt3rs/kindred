@@ -19,7 +19,8 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'week', stats: 'history' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', account: 'settings', invites: 'settings',
+    profile: 'me', answers: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -60,8 +61,7 @@
   /* The first screen of each tab. */
   function isRoot(r) {
     if (r.arg) return false;
-    if (r.view === 'library') return !r.query.pick && !r.query.plan;
-    return ['today', 'week', 'history', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
+    return ['today', 'me', 'week', 'dashboard', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
   }
 
   /* Where back goes when there is no history to go back to. */
@@ -72,12 +72,15 @@
       case 'plan': return ['today'];
       case 'program': return a === 'preview' ? ['setup', '6'] : a === 'review' ? ['program'] : ['today'];
       case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
-      case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : ['library'];
+      case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : a ? ['library'] : ['today'];
       case 'workout': return a === 'finish' ? ['workout'] : ['today'];
-      case 'history': case 'stats': return ['history'];
+      case 'history': return a ? ['history'] : ['dashboard'];
+      case 'stats': case 'viz': return ['dashboard'];
+      case 'answers': return ['me'];
       case 'day': return ['week'];
       case 'account': return ['settings'];
-      case 'profile': case 'invites': return ['account'];
+      case 'profile': return ['me'];
+      case 'invites': return ['account'];
       default: return ['today'];
     }
   }
