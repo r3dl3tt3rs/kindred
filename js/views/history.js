@@ -34,6 +34,16 @@
       var active = KD.week.activeDays(list);
 
       main.appendChild(h('header.page', h('h1', 'Progress')));
+      if (list.length) {
+        var ins = KD.insights.compute(list, allSets, KD.library.get, Date.now());
+        main.appendChild(h('a.card.tap.statsentry#open-stats', { href: '#stats' },
+          h('div.row', h('div.grow', h('div.label', 'Workout statistics · beta'),
+            h('div.sc-big.mini',
+              h('div', h('div.v', String(ins.streak.current)), h('div.k', 'week streak')),
+              h('div', h('div.v', String(ins.records.length)), h('div.k', 'records')),
+              h('div', h('div.v', String(ins.perWeek)), h('div.k', 'a week')))),
+            h('span.chev', '\u203a'))));
+      }
 
       main.appendChild(h('section.card',
         h('h3.first', 'Workout consistency'),

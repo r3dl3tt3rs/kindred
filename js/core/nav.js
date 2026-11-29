@@ -3,7 +3,7 @@
  *   #today  #library  #library/<exercise key>  #library?pick=1
  *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
  *   #week  #workout  #workout/finish (shown over the screen below, as a sheet)
- *   #history  #history/<session id>?done=1  #settings
+ *   #history  #history/<session id>?done=1  #stats  #settings
  *   #setup/<step>  #program  #program/preview  #program/review
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *
@@ -19,7 +19,7 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'week' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'week', stats: 'history' };
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -71,7 +71,7 @@
       case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
       case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : ['library'];
       case 'workout': return a === 'finish' ? ['workout'] : ['today'];
-      case 'history': return ['history'];
+      case 'history': case 'stats': return ['history'];
       case 'day': return ['week'];
       case 'account': return ['settings'];
       case 'profile': case 'invites': return ['account'];

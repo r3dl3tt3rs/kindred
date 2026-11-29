@@ -1159,6 +1159,77 @@ async function overlay(browser, base) {
   await ctx.close();
 }
 
+async function stats(browser, base) {
+  console.log('\nWorkout statistics (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `stats-${n}.png`), fullPage: true }); };
+  await page.clock.setFixedTime(new Date(2026, 11, 3, 12));   // Thursday 3 December 2026
+  await page.goto(base + '/#stats');
+  await page.waitForSelector('#stats-empty');
+  check(true, 'With no workouts, stats explain what will show');
+
+  // Five weeks of squats and bench, getting stronger, three workouts most weeks.
+  await page.evaluate(async () => {
+    const S = 'free-exercise-db:Barbell_Squat', B = 'free-exercise-db:Barbell_Bench_Press_-_Medium_Grip', P = 'free-exercise-db:Pushups';
+    const sessions = [], sets = [];
+    let n = 0;
+    for (let w = 4; w >= 0; w--) {
+      for (const d of (w === 2 ? [0] : [0, 2, 4])) {
+        const day = new Date(2026, 10, 30 - 7 * w + d, 18);
+        if (day > new Date(2026, 11, 3, 12)) continue;
+        const id = 'stat-' + (++n);
+        sessions.push({ id, name: 'Session ' + n, status: 'done', items: [], started_at: day.toISOString(), ended_at: day.toISOString(), active_seconds: 3000, paused_seconds: 0 });
+        const kg = 60 + n * 2.5;
+        for (let i = 1; i <= 3; i++) {
+          sets.push({ id: id + '-s' + i, session_id: id, item_id: 'a', exercise_key: S, exercise_name: 'Barbell Squat', set_no: i, reps: 8, weight: kg, rir: 2, done_at: new Date(day.getTime() + i * 60000).toISOString() });
+          sets.push({ id: id + '-b' + i, session_id: id, item_id: 'b', exercise_key: B, exercise_name: 'Barbell Bench Press - Medium Grip', set_no: i, reps: 8, weight: kg - 20, rir: 2, done_at: new Date(day.getTime() + (3 + i) * 60000).toISOString() });
+          sets.push({ id: id + '-p' + i, session_id: id, item_id: 'c', exercise_key: P, exercise_name: 'Pushups', set_no: i, reps: 15, weight: null, rir: null, done_at: new Date(day.getTime() + (6 + i) * 60000).toISOString() });
+        }
+      }
+    }
+    await KD.db.put('sessions', sessions);
+    await KD.db.put('session_sets', sets);
+  });
+  const L = await page.evaluate(async () => {
+    const st = KD.insights.compute(await KD.workout.history(), await KD.db.all('session_sets'), KD.library.get, Date.now());
+    return { workouts: st.totals.workouts, cur: st.streak.current, best: st.streak.best, weeks: st.weeks.map((w) => w.workouts).join(','),
+      top: st.records[0].name, liftUp: st.lifts[0].change > 0, recent: st.recent.length, fav: st.favoriteDay, muscles: st.muscles.map((m) => m.label).join(',') };
+  });
+  check(L.workouts === 12, 'Counts every finished workout (' + L.workouts + ')');
+  check(L.weeks === '0,0,0,3,3,1,3,2', 'Workouts per week, oldest first (' + L.weeks + ')');
+  check(L.cur === 5 && L.best === 5, 'Week streak counts weeks in a row with a workout (' + L.cur + ', best ' + L.best + ')');
+  check(L.top === 'Barbell Squat' && L.liftUp, 'Records and strength trends find the top lift going up');
+  check(L.recent >= 2, 'New bests this month are listed (' + L.recent + ')');
+  check(L.fav === 0, 'Favourite day is Monday');
+  check(/Legs/.test(L.muscles) && /Chest/.test(L.muscles), 'Muscle balance groups sets (' + L.muscles + ')');
+
+  await page.evaluate(() => { location.hash = '#history'; });
+  await page.waitForSelector('#open-stats');
+  check(/week streak/.test(await page.textContent('#open-stats')), 'Progress shows a stats summary');
+  await page.click('#open-stats');
+  await page.waitForSelector('#stat-card');
+  check(/#stats$/.test(page.url()), 'and opens the stats');
+  check(await page.locator('#chart-weeks .col').count() === 8 && await page.locator('#chart-volume .col').count() === 8, 'Eight weeks of workouts and volume');
+  await page.locator('#chart-weeks .col').nth(4).click();
+  check(/Week of .*: 3 workouts/.test(await page.textContent('#chart-weeks .chart-readout')), 'Tapping a week shows its number');
+  check(await page.locator('#stats-strength .spark polyline').count() >= 1, 'Strength shows a trend line');
+  check(await page.locator('#stats-records .item').count() === 2, 'Personal records list weighted lifts');
+  check(await page.locator('#stats-muscles .hbar').count() >= 2, 'Muscle balance bars');
+  check(/Nothing is shared yet/.test(await page.textContent('#stat-card')), 'The stats card says nothing is shared yet');
+  await page.waitForTimeout(400);
+  await shot('1');
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function engine(browser, base) {
   console.log('\nProgram rules');
   const ctx = await browser.newContext();
@@ -1227,6 +1298,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
+    if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
@@ -1237,6 +1309,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await programs(browser, base);
     await weekly(browser, base);
     await overlay(browser, base);
+    await stats(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {
