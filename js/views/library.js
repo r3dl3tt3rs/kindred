@@ -1,0 +1,128 @@
+/* Library: browse and filter exercises, open one, add it to a workout.
+ * #library?q=&muscle=&equipment=&level=&pick=1   list (pick = add to workout)
+ * #library/<key>                                  one exercise */
+(function () {
+  var KD = window.KD;
+  var h = KD.h;
+  var PAGE = 50;
+
+  function select(name, label, options, value, fmt, onchange) {
+    return h('label.filter', h('span', label),
+      h('select', { name: name, onchange: onchange },
+        h('option', { value: '' }, 'Any'),
+        options.map(function (o) { return h('option', { value: o, selected: o === value }, fmt ? fmt(o) : KD.cap(o)); })));
+  }
+
+  function thumb(ex) {
+    return ex.image_urls[0]
+      ? h('img.thumb', { src: ex.image_urls[0], alt: '', loading: 'lazy', decoding: 'async' })
+      : h('div.thumb');
+  }
+
+  function addToWorkout(key) {
+    var go = function () { return KD.workout.addExercise(key).then(function () { KD.nav.go('workout'); }); };
+    if (KD.workout.current) return go();
+    KD.feedback.unlock();
+    var ex = KD.library.get(key);
+    return KD.workout.start({ name: ex.name }).then(go);
+  }
+
+  function renderList(main, route) {
+    var q = route.query;
+    var pick = !!q.pick && !!KD.workout.current;
+    var f = { q: q.q || '', muscle: q.muscle || '', equipment: q.equipment || '', level: q.level || '' };
+    var shown = PAGE;
+    var list = h('div.list#exercise-list');
+    var count = h('p.sub.count');
+    var more = h('button.btn.wide', { onclick: function () { shown += PAGE; draw(); } }, 'Show more');
+
+    function sync() {
+      var query = Object.assign({}, f, { pick: pick ? 1 : null });
+      history.replaceState(null, '', KD.nav.href('library', null, query));
+    }
+
+    function draw() {
+      var res = KD.library.search(f);
+      count.textContent = res.length + ' exercise' + (res.length === 1 ? '' : 's');
+      list.textContent = '';
+      res.slice(0, shown).forEach(function (ex) {
+        list.appendChild(h('div.item',
+          h('a.tap', { href: KD.nav.href('library', ex.key, pick ? { pick: 1 } : null) },
+            thumb(ex),
+            h('div.body',
+              h('div.title', ex.name),
+              h('div.sub', ex.primary_muscles.map(KD.cap).join(', ') + ' · ' + ex.equipment.map(KD.equipLabel).join(', ') + ' · ' + KD.cap(ex.level)))),
+          pick ? h('button.btn.add', { 'aria-label': 'Add ' + ex.name, onclick: function () { addToWorkout(ex.key); } }, 'Add') : null));
+      });
+      more.hidden = res.length <= shown;
+    }
+
+    var change = function (e) { f[e.target.name] = e.target.value; shown = PAGE; sync(); draw(); };
+
+    main.appendChild(h('header.page',
+      pick ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout')) : h('h1', 'Library'),
+      h('input.search', { type: 'search', name: 'q', placeholder: 'Search ' + KD.library.list.length + ' exercises', value: f.q,
+        autocomplete: 'off', oninput: KD.util.debounce(change, 150) }),
+      h('div.filters',
+        select('muscle', 'Muscle', KD.config.muscles, f.muscle, null, change),
+        select('equipment', 'Equipment', KD.config.equipment, f.equipment, KD.equipLabel, change),
+        select('level', 'Level', KD.config.levels, f.level, null, change)),
+      count));
+    main.appendChild(list);
+    main.appendChild(more);
+    main.appendChild(h('p.attribution', KD.library.meta.attribution));
+    draw();
+  }
+
+  function renderOne(main, route) {
+    var ex = KD.library.get(route.arg);
+    if (!ex) {
+      main.appendChild(h('div.empty', h('p', 'That exercise is not in the library.'), h('a.btn', { href: '#library' }, 'Back to library')));
+      return;
+    }
+    main.appendChild(h('header.page',
+      h('button.back', { onclick: function () { history.length > 1 ? history.back() : KD.nav.go('library'); } }, 'Back'),
+      h('h1', ex.name),
+      h('div.tags',
+        ex.primary_muscles.map(function (m) { return h('span.tag', KD.cap(m)); }),
+        ex.equipment.map(function (e) { return h('span.tag.alt', KD.equipLabel(e)); }),
+        h('span.tag.alt', KD.cap(ex.level)),
+        h('span.tag.alt', KD.cap(ex.category)))));
+
+    if (ex.image_urls.length) {
+      main.appendChild(h('div.demo', ex.image_urls.map(function (u, i) {
+        return h('img', { src: u, alt: ex.name + ' position ' + (i + 1), loading: 'lazy' });
+      })));
+    }
+    main.appendChild(h('section',
+      h('button.btn.primary.big.wide#add-to-workout', { onclick: function () { addToWorkout(ex.key); } },
+        KD.workout.current ? 'Add to workout' : 'Start a workout with this')));
+    if (ex.instructions.length) {
+      main.appendChild(h('section', h('h3', 'How to do it'), h('ol.steps', ex.instructions.map(function (s) { return h('li', s); }))));
+    }
+    if (ex.secondary_muscles.length) {
+      main.appendChild(h('p.sub', 'Also works: ' + ex.secondary_muscles.map(KD.cap).join(', ')));
+    }
+    var hist = h('section');
+    main.appendChild(hist);
+    KD.workout.pastSets(ex.key).then(function (groups) {
+      if (!groups.length) return;
+      var units = KD.prefs.get('units');
+      hist.appendChild(h('h3', 'Your history'));
+      groups.slice(0, 5).forEach(function (g) {
+        hist.appendChild(h('div.histline', h('span', KD.util.date(g.at)), h('span', KD.stats.describeSets(g.sets, units))));
+      });
+    });
+    main.appendChild(h('p.attribution', KD.library.meta.attribution));
+  }
+
+  KD.views.library = {
+    render: function (main, route) {
+      main.appendChild(h('p.sub.loading', 'Loading library...'));
+      return Promise.all([KD.library.load(), KD.workout.current ? null : KD.workout.loadActive()]).then(function () {
+        main.textContent = '';
+        if (route.arg) renderOne(main, route); else renderList(main, route);
+      });
+    }
+  };
+})();

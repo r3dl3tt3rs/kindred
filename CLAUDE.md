@@ -1,0 +1,65 @@
+# Kindred: rules for building
+
+Kindred is a small, invite-only workout PWA: guided workouts, a live timer and
+logging, and later a shared timeline. Static site on GitHub Pages, plain JS,
+no build step. Supabase (free tier) will hold shared data once it is set up;
+until then everything is local on the device.
+
+## Hard rules
+
+1. **No personal info in this public repo.** No real names, emails, account
+   handles or personal data in code, commits, PR text or test fixtures. Use
+   generic placeholders ("Owner", "Test User A").
+2. **No LLM or Claude API calls in the app.** Recommendations are rule-based
+   (`js/logic/`), with weights in `js/core/config.js`.
+3. **Free or near free.** Prefer free tiers and static hosting. Flag anything
+   that could cost money before adding it.
+4. **Every Supabase table has row level security.** Schema changes are new
+   numbered files in `supabase/` (SQL first, then app code). Never put the
+   service role key in the repo or the browser.
+5. **No silent filters.** Any drop, skip or remap of data is counted and
+   reported (see `data/library-report.json`), never hidden.
+6. **Owner-facing text has no em dashes.**
+
+## Patterns
+
+- One namespace, `window.KD`. Classic `<script>` tags in `index.html`, in
+  dependency order. A new feature is a new file plus one script tag (and one
+  line in `sw.js` SHELL).
+- One file per concern:
+  - `js/core/` plumbing: namespace, config, IndexedDB store, prefs, navigation, updates
+  - `js/logic/` pure functions, no DOM: timer math, units, stats
+  - `js/features/` data and outside services: library, workout sessions, sync
+  - `js/features/library/` one adapter file per exercise source
+  - `js/views/` one file per screen
+  - `js/ui/` shared UI: element builder, sound, wake lock
+- Config over code: lists and defaults live in `js/core/config.js`.
+- Navigation lives in the URL hash (`#library/<key>?pick=1`). Views never keep
+  navigation in private state.
+- Local first: every write goes to IndexedDB at once. Synced tables
+  (`sessions`, `session_sets`) also append to the `outbox` store, which the
+  future Supabase sync will drain. Local stores use the Supabase column names.
+- The workout timer stores timestamps, never a running count.
+- Weights are stored in kilograms, converted for display.
+- Text is set with `textContent` (via `KD.h`), never `innerHTML`.
+- CSS animation names must be unique (prefix `kd-`).
+
+## Exercise library
+
+The app reads only `data/exercises.json`. To refresh it from the source:
+
+    node tools/import-library.js
+
+That runs the adapter in `js/features/library/free-exercise-db.js` and writes
+the data file plus `data/library-report.json`. A new source is a new adapter
+with the same `meta`, `fetchAll()`, `normalize()` contract.
+
+## Test and release
+
+1. `node tools/test.js` runs the headless suite at phone (400x860) and
+   desktop (1440x900) widths with fake images; it must pass with no script
+   errors. `--shots` saves screenshots to `screenshots/` (ignored by git).
+2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
+   `version.json` (with a one-line note), and `CACHE` in `sw.js`.
+3. Check `git status` for stray data or backup files before committing.
+4. Work on a branch and open a PR; GitHub Pages deploys from `main`.

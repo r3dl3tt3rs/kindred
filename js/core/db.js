@@ -1,0 +1,131 @@
+/* Local store on IndexedDB. Local first: every read and write hits the device.
+ *
+ * Stores mirror the Supabase tables in supabase/001_schema.sql, with the same
+ * column names, so sync can be added without reshaping data:
+ *   sessions       one workout actually done (or in progress)
+ *   session_sets   one logged set
+ *   settings       device and profile preferences (key/value)
+ *   outbox         pending writes for the future Supabase sync, in order
+ *
+ * Writes to synced tables stamp updated_at and append to the outbox in the
+ * same transaction, so nothing done offline can be lost before sync exists.
+ */
+(function () {
+  var KD = window.KD;
+  var NAME = 'kindred';
+  var VERSION = 1;
+  var SYNCED = { sessions: true, session_sets: true };
+  var dbp = null;
+
+  function req(r) {
+    return new Promise(function (res, rej) {
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+  }
+  function done(tx) {
+    return new Promise(function (res, rej) {
+      tx.oncomplete = function () { res(); };
+      tx.onerror = tx.onabort = function () { rej(tx.error); };
+    });
+  }
+
+  function open() {
+    if (dbp) return dbp;
+    dbp = new Promise(function (res, rej) {
+      var r = indexedDB.open(NAME, VERSION);
+      r.onupgradeneeded = function () {
+        var db = r.result;
+        // Additive only: new stores and indexes, never reshape old ones.
+        if (!db.objectStoreNames.contains('sessions')) {
+          var s = db.createObjectStore('sessions', { keyPath: 'id' });
+          s.createIndex('status', 'status');
+          s.createIndex('started_at', 'started_at');
+        }
+        if (!db.objectStoreNames.contains('session_sets')) {
+          var ss = db.createObjectStore('session_sets', { keyPath: 'id' });
+          ss.createIndex('session_id', 'session_id');
+          ss.createIndex('exercise_key', 'exercise_key');
+        }
+        if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+        if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
+      };
+      r.onsuccess = function () { res(r.result); };
+      r.onerror = function () { rej(r.error); };
+    });
+    return dbp;
+  }
+
+  function tx(stores, mode) {
+    return open().then(function (db) { return db.transaction(stores, mode || 'readonly'); });
+  }
+
+  KD.db = {
+    open: open,
+    synced: SYNCED,
+
+    get: function (store, id) {
+      return tx([store]).then(function (t) { return req(t.objectStore(store).get(id)); });
+    },
+    all: function (store) {
+      return tx([store]).then(function (t) { return req(t.objectStore(store).getAll()); });
+    },
+    byIndex: function (store, index, value) {
+      return tx([store]).then(function (t) { return req(t.objectStore(store).index(index).getAll(value)); });
+    },
+
+    /* Insert or replace rows. Synced tables get updated_at and an outbox entry. */
+    put: function (store, rows) {
+      rows = Array.isArray(rows) ? rows : [rows];
+      var synced = !!SYNCED[store];
+      var stores = synced ? [store, 'outbox'] : [store];
+      return tx(stores, 'readwrite').then(function (t) {
+        var now = KD.util.nowIso();
+        rows.forEach(function (row) {
+          if (synced) {
+            row.created_at = row.created_at || now;
+            row.updated_at = now;
+            t.objectStore('outbox').add({ table: store, op: 'upsert', row_id: row.id, at: now });
+          }
+          t.objectStore(store).put(row);
+        });
+        return done(t).then(function () { return rows.length === 1 ? rows[0] : rows; });
+      });
+    },
+
+    del: function (store, id) {
+      var synced = !!SYNCED[store];
+      var stores = synced ? [store, 'outbox'] : [store];
+      return tx(stores, 'readwrite').then(function (t) {
+        t.objectStore(store).delete(id);
+        if (synced) t.objectStore('outbox').add({ table: store, op: 'delete', row_id: id, at: KD.util.nowIso() });
+        return done(t);
+      });
+    },
+
+    /* Settings are simple key/value pairs. */
+    setting: function (key, fallback) {
+      return KD.db.get('settings', key).then(function (r) { return r ? r.value : fallback; });
+    },
+    setSetting: function (key, value) {
+      return KD.db.put('settings', { key: key, value: value });
+    },
+
+    /* Everything on the device, for backup. */
+    dump: function () {
+      var names = ['sessions', 'session_sets', 'settings', 'outbox'];
+      return Promise.all(names.map(KD.db.all)).then(function (lists) {
+        var out = { app: 'kindred', schema: VERSION, savedAt: KD.util.nowIso() };
+        names.forEach(function (n, i) { out[n] = lists[i]; });
+        return out;
+      });
+    },
+
+    erase: function () {
+      return open().then(function (db) {
+        db.close(); dbp = null;
+        return req(indexedDB.deleteDatabase(NAME));
+      });
+    }
+  };
+})();

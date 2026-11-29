@@ -1,0 +1,69 @@
+{
+  "note": "A few fixed starter workouts so the app is usable before the template recommender exists. Same shape as workout_templates + template_items. Replace or extend freely.",
+  "templates": [
+    {
+      "id": "starter-bodyweight",
+      "name": "Bodyweight basics",
+      "goal": "general",
+      "level": "beginner",
+      "est_minutes": 25,
+      "equipment": ["none"],
+      "origin": "library",
+      "items": [
+        { "exercise_key": "free-exercise-db:Bodyweight_Squat", "sets": 3, "reps": 12, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Pushups", "sets": 3, "reps": 10, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Inverted_Row", "sets": 3, "reps": 8, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Bodyweight_Walking_Lunge", "sets": 2, "reps": 10, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Plank", "sets": 3, "duration_s": 30, "rest_s": 45 }
+      ]
+    },
+    {
+      "id": "starter-dumbbell-full",
+      "name": "Dumbbell full body",
+      "goal": "hypertrophy",
+      "level": "beginner",
+      "est_minutes": 40,
+      "equipment": ["dumbbell"],
+      "origin": "library",
+      "items": [
+        { "exercise_key": "free-exercise-db:Goblet_Squat", "sets": 3, "reps": 10, "rest_s": 90 },
+        { "exercise_key": "free-exercise-db:Dumbbell_Bench_Press", "sets": 3, "reps": 10, "rest_s": 90 },
+        { "exercise_key": "free-exercise-db:One-Arm_Dumbbell_Row", "sets": 3, "reps": 10, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Dumbbell_Shoulder_Press", "sets": 3, "reps": 10, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Dumbbell_Lunges", "sets": 2, "reps": 10, "rest_s": 60 },
+        { "exercise_key": "free-exercise-db:Dumbbell_Bicep_Curl", "sets": 2, "reps": 12, "rest_s": 45 }
+      ]
+    },
+    {
+      "id": "starter-barbell-strength",
+      "name": "Barbell strength",
+      "goal": "strength",
+      "level": "intermediate",
+      "est_minutes": 50,
+      "equipment": ["barbell"],
+      "origin": "library",
+      "items": [
+        { "exercise_key": "free-exercise-db:Barbell_Squat", "sets": 5, "reps": 5, "rest_s": 150 },
+        { "exercise_key": "free-exercise-db:Barbell_Bench_Press_-_Medium_Grip", "sets": 5, "reps": 5, "rest_s": 150 },
+        { "exercise_key": "free-exercise-db:Bent_Over_Barbell_Row", "sets": 3, "reps": 8, "rest_s": 120 },
+        { "exercise_key": "free-exercise-db:Romanian_Deadlift", "sets": 3, "reps": 8, "rest_s": 120 }
+      ]
+    },
+    {
+      "id": "starter-gym-machines",
+      "name": "Gym machines and cables",
+      "goal": "general",
+      "level": "beginner",
+      "est_minutes": 40,
+      "equipment": ["machine", "cable"],
+      "origin": "library",
+      "items": [
+        { "exercise_key": "free-exercise-db:Leg_Press", "sets": 3, "reps": 12, "rest_s": 90 },
+        { "exercise_key": "free-exercise-db:Wide-Grip_Lat_Pulldown", "sets": 3, "reps": 10, "rest_s": 75 },
+        { "exercise_key": "free-exercise-db:Seated_Cable_Rows", "sets": 3, "reps": 10, "rest_s": 75 },
+        { "exercise_key": "free-exercise-db:Triceps_Pushdown", "sets": 2, "reps": 12, "rest_s": 45 },
+        { "exercise_key": "free-exercise-db:Crunches", "sets": 2, "reps": 15, "rest_s": 45 }
+      ]
+    }
+  ]
+}

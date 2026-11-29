@@ -1,0 +1,291 @@
+/* Workout player: the heart of the app.
+ *   #workout          the live player
+ *   #workout/finish   summary, effort, notes, save
+ * One exercise at a time, big buttons, rest countdown after each set,
+ * timer from timestamps so it survives the phone locking or a reload. */
+(function () {
+  var KD = window.KD;
+  var h = KD.h;
+  var U = KD.util;
+  var ticker = null;
+  var drafts = {};       // item id -> { reps, weight (display units), duration_s }
+  var showSteps = false;
+  var alerted = null;    // rest_until value we already beeped for
+
+  function units() { return KD.prefs.get('units'); }
+
+  function stepper(label, value, step, min, onchange, name) {
+    var input = h('input.num', { type: 'text', inputMode: 'decimal', name: name, value: value == null ? '' : value,
+      'aria-label': label, onchange: function () { onchange(parse(input.value)); } });
+    function parse(v) { var n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; }
+    function bump(d) {
+      var n = (parse(input.value) || 0) + d;
+      n = Math.max(min, Math.round(n * 100) / 100);
+      input.value = n;
+      onchange(n);
+    }
+    return h('div.stepper',
+      h('div.label', label),
+      h('div.controls',
+        h('button.step', { type: 'button', 'aria-label': 'Less ' + label, onclick: function () { bump(-step); } }, '−'),
+        input,
+        h('button.step', { type: 'button', 'aria-label': 'More ' + label, onclick: function () { bump(step); } }, '+')));
+  }
+
+  function draftFor(item, ex, setsForItem, last) {
+    if (drafts[item.id]) return drafts[item.id];
+    var prev = setsForItem[setsForItem.length - 1] || (last && last.sets[last.sets.length - 1]) || null;
+    var d = {
+      reps: prev && prev.reps != null ? prev.reps : item.reps,
+      weight: prev && prev.weight != null ? KD.units.toDisplay(prev.weight, units()) : null,
+      duration_s: prev && prev.duration_s != null ? prev.duration_s : item.duration_s
+    };
+    drafts[item.id] = d;
+    return d;
+  }
+
+  function stopTicker() { if (ticker) { clearInterval(ticker); ticker = null; } }
+
+  function tick() {
+    var s = KD.workout.current;
+    if (!s) return stopTicker();
+    var now = Date.now();
+    var clock = document.getElementById('clock');
+    if (clock) clock.textContent = U.clock(KD.timer.activeSeconds(s, now));
+    var rest = KD.timer.restRemaining(s, now);
+    var restEl = document.getElementById('rest-time');
+    if (rest != null) {
+      if (!restEl) return render();
+      restEl.textContent = U.clock(Math.max(0, Math.ceil(rest)));
+      if (rest <= 3.2 && rest > 0.2 && Math.abs(rest - Math.round(rest)) < 0.13 && !s.paused_at) KD.feedback.tick();
+      if (rest <= 0 && alerted !== s.rest_until) {
+        alerted = s.rest_until;
+        KD.feedback.restDone();
+        KD.workout.restSkip().then(render);
+      }
+    } else if (restEl) render();
+  }
+
+  var mainEl = null;
+  var gen = 0;
+  /* Build off screen, then swap in, so overlapping renders never double up. */
+  function render() {
+    if (!mainEl) return;
+    var route = KD.nav.route();
+    if (route.view !== 'workout') return;
+    var my = ++gen, box = document.createDocumentFragment(), target = mainEl;
+    return Promise.resolve((route.arg === 'finish' ? renderFinish : renderPlayer)(box)).then(function () {
+      if (my !== gen || target !== mainEl) return;
+      target.textContent = '';
+      target.appendChild(box);
+    });
+  }
+
+  function noWorkout(main) {
+    KD.feedback.keepAwake(false);
+    main.appendChild(h('div.empty',
+      h('h1', 'No workout in progress'),
+      h('p.sub', 'Start one from Today, or pick an exercise in the library.'),
+      h('a.btn.primary', { href: '#today' }, 'Go to Today')));
+  }
+
+  function renderPlayer(main) {
+    var s = KD.workout.current;
+    if (!s) return noWorkout(main);
+    KD.feedback.keepAwake(true);
+    return KD.workout.sets().then(function (sets) {
+      var now = Date.now();
+      var paused = KD.timer.isPaused(s);
+
+      // Header: name, clock, pause.
+      main.appendChild(h('header.player',
+        h('div.pname', s.name),
+        h('div#clock.clock' + (paused ? '.paused' : ''), U.clock(KD.timer.activeSeconds(s, now))),
+        h('button.btn' + (paused ? '.primary' : '') + '#pause', {
+          onclick: function () { KD.feedback.unlock(); (paused ? KD.workout.resume() : KD.workout.pause()).then(render); }
+        }, paused ? 'Resume' : 'Pause')));
+
+      var ageH = (now - Date.parse(s.started_at)) / 3600000;
+      if (ageH > KD.config.staleSessionHours) {
+        main.appendChild(h('div.notice', 'This workout started ' + Math.floor(ageH) + ' hours ago. Finish or discard it when you are done.'));
+      }
+
+      // Rest countdown.
+      var rest = KD.timer.restRemaining(s, now);
+      if (rest != null) {
+        main.appendChild(h('section.rest#rest',
+          h('div.resttime', h('div.label', paused ? 'Rest (paused)' : 'Rest'),
+            h('div#rest-time.big-time', U.clock(Math.max(0, Math.ceil(rest))))),
+          h('div.restbtns',
+            h('button.btn', { onclick: function () { KD.workout.restAdjust(-15).then(render); } }, '−15 s'),
+            h('button.btn', { onclick: function () { KD.workout.restAdjust(15).then(render); } }, '+15 s'),
+            h('button.btn.primary#skip-rest', { onclick: function () { KD.workout.restSkip().then(render); } }, 'Skip rest'))));
+      }
+
+      if (!s.items.length) {
+        main.appendChild(h('div.empty',
+          h('p', 'No exercises yet.'),
+          h('a.btn.primary.big#add-first', { href: KD.nav.href('library', null, { pick: 1 }) }, 'Add an exercise')));
+        main.appendChild(footer(sets));
+        return;
+      }
+
+      var byItem = {};
+      sets.forEach(function (r) { (byItem[r.item_id] = byItem[r.item_id] || []).push(r); });
+
+      // Exercise strip.
+      main.appendChild(h('nav.strip', s.items.map(function (it, i) {
+        var n = (byItem[it.id] || []).length;
+        return h('button.chip' + (i === s.cursor ? '.on' : '') + (n >= it.sets ? '.done' : ''), {
+          onclick: function () { showSteps = false; KD.workout.patch({ cursor: i }).then(render); }
+        }, h('span.cname', it.name), h('span.cnum', n + '/' + it.sets));
+      })));
+
+      var item = s.items[s.cursor] || s.items[0];
+      var ex = KD.library.get(item.exercise_key);
+      var mine = byItem[item.id] || [];
+      return KD.workout.pastSets(item.exercise_key, s.id).then(function (past) {
+        main.appendChild(exerciseCard(s, item, ex, mine, past[0]));
+        main.appendChild(footer(sets));
+      });
+    });
+  }
+
+  function exerciseCard(s, item, ex, mine, last) {
+    var u = units();
+    var timed = item.duration_s != null && item.reps == null;
+    var d = draftFor(item, ex, mine, last);
+    var target = item.sets + ' x ' + (timed ? item.duration_s + ' s' : item.reps + ' reps');
+    var idx = s.items.indexOf(item);
+
+    var card = h('section.card.exercise#current',
+      h('div.row',
+        h('button.nav' , { 'aria-label': 'Previous exercise', disabled: idx === 0,
+          onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx - 1 }).then(render); } }, '‹'),
+        h('div.grow',
+          h('h2', ex ? h('a', { href: KD.nav.href('library', item.exercise_key) }, item.name) : item.name),
+          h('div.sub', 'Target ' + target + ' · rest ' + item.rest_s + ' s')),
+        h('button.nav', { 'aria-label': 'Next exercise', disabled: idx === s.items.length - 1,
+          onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, '›')));
+
+    if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)));
+
+    // Logged sets.
+    card.appendChild(h('ol.sets#sets', mine.map(function (r, i) {
+      var what = r.duration_s ? r.duration_s + ' s' : (r.reps || 0) + ' reps' + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
+      return h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what),
+        h('button.x', { 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×'));
+    })));
+
+    // Inputs and Done set.
+    var inputs = timed
+      ? [stepper('Seconds', d.duration_s, 5, 0, function (v) { d.duration_s = v; }, 'duration')]
+      : [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'),
+         stepper('Weight (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight')];
+    card.appendChild(h('div.inputs', inputs));
+    card.appendChild(h('button.btn.primary.big.wide#done-set', {
+      onclick: function () {
+        KD.feedback.unlock();
+        var vals = timed
+          ? { duration_s: d.duration_s || 0 }
+          : { reps: d.reps || 0, weight: KD.units.fromDisplay(d.weight, u) };
+        KD.workout.logSet(item, vals, mine.length).then(function () {
+          if (navigator.vibrate && KD.prefs.get('vibrate')) navigator.vibrate(30);
+          render();
+        });
+      }
+    }, 'Done set ' + (mine.length + 1)));
+
+    card.appendChild(h('div.row.small-actions',
+      h('button.link', { onclick: function () { item.sets += 1; KD.workout.patch({}).then(render); } }, 'Add a set'),
+      mine.length < item.sets && idx < s.items.length - 1
+        ? h('button.link', { onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, 'Skip exercise')
+        : null,
+      h('button.link.danger', { onclick: function () { KD.workout.removeItem(item.id).then(render); } }, 'Remove')));
+
+    // Demo and steps below the controls, so Done set stays in reach.
+    if (ex && ex.image_urls.length) {
+      card.appendChild(h('div.flip' + (ex.image_urls.length > 1 ? '.anim' : ''),
+        ex.image_urls.slice(0, 2).map(function (src) { return h('img', { src: src, alt: '' }); })));
+    }
+    if (ex && ex.instructions.length) {
+      card.appendChild(h('button.link', { onclick: function () { showSteps = !showSteps; render(); } }, showSteps ? 'Hide steps' : 'How to do it'));
+      if (showSteps) card.appendChild(h('ol.steps', ex.instructions.map(function (t) { return h('li', t); })));
+    }
+    return card;
+  }
+
+  function footer(sets) {
+    return h('div.player-foot',
+      h('a.btn.wide#add-exercise', { href: KD.nav.href('library', null, { pick: 1 }) }, 'Add exercise'),
+      h('a.btn.wide.primary#finish', { href: '#workout/finish' }, sets.length ? 'Finish workout' : 'Finish or discard'));
+  }
+
+  function renderFinish(main) {
+    var s = KD.workout.current;
+    if (!s) return noWorkout(main);
+    stopTicker();
+    return KD.workout.sets().then(function (sets) {
+      var u = units();
+      var sum = KD.stats.summary(s, sets, Date.now());
+      var effort = s.effort;
+      var name = h('input.text', { type: 'text', name: 'name', value: s.name, maxLength: 80, 'aria-label': 'Workout name' });
+      var notes = h('textarea', { name: 'notes', rows: 3, maxLength: 1000, placeholder: 'How did it go?' }, s.notes || '');
+      var chips = h('div.effort');
+      function drawChips() {
+        chips.textContent = '';
+        for (var i = 1; i <= KD.config.effortMax; i++) (function (n) {
+          chips.appendChild(h('button.chip' + (effort === n ? '.on' : ''), { 'aria-label': 'Effort ' + n, onclick: function () { effort = n; drawChips(); } }, String(n)));
+        })(i);
+      }
+      drawChips();
+      var armed = false;
+      var discard = h('button.btn.danger.wide#discard', {
+        onclick: function () {
+          if (!armed) { armed = true; discard.textContent = 'Tap again to discard'; setTimeout(function () { armed = false; discard.textContent = 'Discard workout'; }, 4000); return; }
+          KD.workout.abandon().then(function () { KD.feedback.keepAwake(false); drafts = {}; KD.toast('Workout discarded'); KD.nav.go('today', null, null, true); });
+        }
+      }, 'Discard workout');
+
+      main.appendChild(h('header.page', h('a.back', { href: '#workout' }, 'Back to workout'), h('h1', 'Finish workout')));
+      main.appendChild(h('section.summary',
+        stat('Time', U.clock(sum.activeSeconds)),
+        stat('Exercises', sum.exercises),
+        stat('Sets', sum.sets),
+        stat('Volume', KD.units.formatVolume(sum.volume, u))));
+      main.appendChild(h('section.form',
+        h('label', 'Name', name),
+        h('div.label', 'Effort (1 easy, 10 all out)'), chips,
+        h('label', 'Notes', notes),
+        h('p.hint', 'Saved on this device. Sharing to the timeline comes once friends can join.'),
+        h('button.btn.primary.big.wide#save-workout', {
+          onclick: function () {
+            KD.workout.finish({ name: name.value.trim() || s.name, effort: effort || null, notes: notes.value.trim() }).then(function (done) {
+              KD.feedback.keepAwake(false);
+              drafts = {};
+              KD.toast('Workout saved');
+              KD.nav.go('history', done.id, null, true);
+            });
+          }
+        }, 'Save workout'),
+        discard));
+    });
+  }
+
+  function stat(label, value) { return h('div.stat', h('div.v', String(value)), h('div.k', label)); }
+
+  KD.views.workout = {
+    render: function (main) {
+      mainEl = main;
+      return Promise.all([KD.library.load(), KD.workout.current ? null : KD.workout.loadActive()]).then(function () {
+        stopTicker();
+        if (KD.nav.route().arg !== 'finish' && KD.workout.current) ticker = setInterval(tick, 250);
+        return render();
+      });
+    },
+    leave: function () { stopTicker(); mainEl = null; }
+  };
+
+  // Catch up the moment the app comes back to the front.
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') tick(); });
+})();

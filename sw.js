@@ -1,0 +1,92 @@
+/* Service worker: caches the app shell and library so Kindred opens offline.
+ * Bump CACHE with KD.VERSION (js/main.js) and version.json. */
+var CACHE = 'kindred-0.1.0';
+var IMAGES = 'kindred-images-v1';
+var MAX_IMAGES = 400;
+
+var SHELL = [
+  './',
+  'index.html',
+  'manifest.webmanifest',
+  'css/app.css',
+  'icons/icon.svg',
+  'icons/icon-192.png',
+  'icons/icon-512.png',
+  'icons/apple-touch-icon.png',
+  'data/exercises.json',
+  'data/starter-workouts.json',
+  'js/core/ns.js',
+  'js/core/config.js',
+  'js/core/db.js',
+  'js/core/prefs.js',
+  'js/core/nav.js',
+  'js/core/update.js',
+  'js/logic/timer.js',
+  'js/logic/units.js',
+  'js/logic/stats.js',
+  'js/ui/el.js',
+  'js/ui/feedback.js',
+  'js/features/library/free-exercise-db.js',
+  'js/features/library.js',
+  'js/features/workout.js',
+  'js/features/sync.js',
+  'js/views/today.js',
+  'js/views/library.js',
+  'js/views/workout.js',
+  'js/views/history.js',
+  'js/views/settings.js',
+  'js/main.js'
+];
+
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(SHELL); }).then(function () { return self.skipWaiting(); }));
+});
+
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== IMAGES; }).map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+
+function trim(cache) {
+  cache.keys().then(function (keys) {
+    if (keys.length > MAX_IMAGES) Promise.all(keys.slice(0, keys.length - MAX_IMAGES).map(function (k) { return cache.delete(k); }));
+  });
+}
+
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  var url = new URL(req.url);
+
+  // Exercise images: cache on first view, so recent ones work offline.
+  if (url.hostname === 'raw.githubusercontent.com' && /\.(jpe?g|png|gif|webp)$/i.test(url.pathname)) {
+    e.respondWith(caches.open(IMAGES).then(function (c) {
+      return c.match(req).then(function (hit) {
+        if (hit) return hit;
+        return fetch(req).then(function (res) {
+          if (res.ok || res.type === 'opaque') { c.put(req, res.clone()); trim(c); }
+          return res;
+        });
+      });
+    }));
+    return;
+  }
+
+  if (url.origin !== location.origin) return;
+
+  // version.json always goes to the network so updates are seen.
+  if (url.pathname.endsWith('/version.json')) return;
+
+  // App shell: cache first, then network (and keep a copy).
+  e.respondWith(caches.match(req, { ignoreSearch: true }).then(function (hit) {
+    if (hit) return hit;
+    return fetch(req).then(function (res) {
+      if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(req, copy); }); }
+      return res;
+    }).catch(function () {
+      if (req.mode === 'navigate') return caches.match('index.html');
+      throw new Error('offline');
+    });
+  }));
+});
