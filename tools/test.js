@@ -3,6 +3,7 @@
  * and desktop widths, and fails on any script error.
  *   node tools/test.js            run everything
  *   node tools/test.js --shots    also save screenshots to screenshots/
+ *   --accounts, --programs, --updates   run only that part (after the logic checks)
  * Exercise images are faked so tests never depend on the network. */
 const http = require('http');
 const fs = require('fs');
@@ -51,7 +52,16 @@ async function run(browser, base, name, viewport, touch) {
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
   check(await page.locator('.starter').count() === 4, 'Today lists 4 starter workouts');
-  check(await visible('#start-empty'), 'Start-now link shows');
+  check(await visible('#start-empty'), 'Custom workout link shows');
+  check(await visible('#get-plan'), 'Today offers a recommended plan');
+  await page.click('#start-empty');
+  await page.waitForSelector('#plan-add');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Custom workout opens the planner, clock not started');
+  check((await page.inputValue('input[name="plan-name"]')) === 'Custom workout', 'Custom workout is named');
+  check(await page.locator('#plan-start').isDisabled(), 'Start is off until an exercise is added');
+  await page.evaluate(async () => { const id = KD.nav.route().arg; const t = await KD.plans.find(id); await KD.plans.remove(t.id); });
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
   check(await page.locator('.weekcard .day').count() === 7, 'Today shows this week');
   await shot('1-today');
 
@@ -328,6 +338,14 @@ async function accounts(browser, base) {
     await KD.workout.logSet(it, { reps: 12 }, 0);
     await KD.workout.logSet(it, { reps: 10 }, 1);
     await KD.workout.finish({ effort: 6 });
+    await KD.athlete.save({ goal: 'muscle', experience: 'beginner', days_per_week: 3, session_minutes: 45,
+      equipment: KD.config.training.places[0].equipment, limits: [], weight_kg: 80, birth_year: 1990 });
+    const info = KD.athlete.info(await KD.athlete.get());
+    const prog = await KD.programs.create(info, await KD.programs.preview(info));
+    const w = await KD.programs.workout(prog, 0, 0);
+    await KD.plans.start(w);
+    await KD.workout.logSet(KD.workout.current.items[0], { reps: 10, weight: 40, rir: 2 }, 0);
+    await KD.workout.finish({});
   });
   await page.goto(base + '/#account');
   await page.waitForSelector('#send-code');
@@ -352,12 +370,40 @@ async function accounts(browser, base) {
   check(/not valid/.test(await page.textContent('.error')), 'Bad invite code is refused');
   await page.fill('input[name="invite"]', 'TEST-INVITE');
   await page.click('#join');
+  await page.waitForSelector('#save-profile');
+  check(/welcome=1/.test(page.url()) && /next=setup/.test(page.url()) === false, 'Joining opens profile setup (setup answers already done, so no setup step after)');
+  check(!/test\.user\.a@example\.com/.test(await page.textContent('body')), 'Profile setup never shows the email');
+  await page.fill('input[name="handle"]', 'Test User!');
+  check((await page.inputValue('input[name="handle"]')) === 'testuser', 'Handle keeps only lowercase letters, numbers and _');
+  await page.fill('textarea[name="bio"]', 'Lifting most mornings');
+  await page.click('.seg button[data-value="private"]');
+  await page.setInputFiles('input[type="file"]', { name: 'me.png', mimeType: 'image/png', buffer: PIXEL });
+  await page.waitForFunction(() => KD.cloud.state.profile.avatar_path, null, { timeout: 5000 }).catch(() => {});
+  check(/^[0-9a-f-]+\/avatar-\d+\.jpg$/.test(await page.evaluate(() => KD.cloud.state.profile.avatar_path) || ''), 'Photo uploads into the member\'s own folder');
+  await page.waitForSelector('#save-profile');
+  check((await page.inputValue('input[name="handle"]')) === 'testuser', 'Unsaved edits survive the photo upload');
+  await page.click('#save-profile');
+  await page.waitForURL(/#today/, { timeout: 4000 }).catch(() => {});
+  const prof = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.profiles[0]);
+  check(prof.handle === 'testuser' && prof.bio === 'Lifting most mornings' && prof.visibility === 'private', 'Profile name, handle, bio and visibility saved');
+  check(!('email' in prof), 'The profile row holds no email');
+  await page.goto(base + '/#account');
   await page.waitForSelector('#sync-now');
+  check((await page.textContent('#email-masked')) === 't\u2022\u2022\u2022@example.com', 'Account shows the email masked, to its owner only');
+  check(!/test\.user\.a@example\.com/.test(await page.textContent('body')), 'Full email never appears on screen');
   await page.waitForFunction(() => /Backed up/.test(document.querySelector('#sync-status').textContent), null, { timeout: 8000 }).catch(() => {});
   check(/Backed up/.test(await page.textContent('#sync-status')), 'Joining backs up right away');
-  check(await serverCount(page, 'sessions') === 1, 'Workout uploaded');
-  check(await serverCount(page, 'session_sets') === 2, 'Both sets uploaded');
+  check(await serverCount(page, 'sessions') === 2, 'Workouts uploaded');
+  check(await serverCount(page, 'session_sets') === 3, 'All sets uploaded');
   check(await serverCount(page, 'workout_templates') === 1, 'Plan uploaded');
+  check(await serverCount(page, 'athlete_profiles') === 1, 'Setup answers uploaded');
+  check(await serverCount(page, 'programs') === 1, 'Program uploaded');
+  const srvAth = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.athlete_profiles[0]);
+  check(srvAth.user_id && !('id' in srvAth) && srvAth.goal === 'muscle', 'Setup answers are keyed by the account on the server');
+  const progSess = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.sessions.filter((x) => x.program_id).length);
+  check(progSess === 1, 'Program workout uploads with its program link');
+  const rirSet = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.session_sets.filter((x) => x.rir === 2).length);
+  check(rirSet === 1, 'Set rating (reps in reserve) uploads');
   check(await page.evaluate(() => KD.sync.pending()) === 0, 'Outbox is empty after sync');
   const uploaded = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.sessions[0]);
   check(uploaded.user_id && !('cursor' in uploaded) && !('rest_until' in uploaded), 'Upload sets user_id and leaves device-only fields home');
@@ -408,13 +454,15 @@ async function accounts(browser, base) {
   check(/Made on Mac/.test(await page.textContent('#main')), 'Plan from another device shows on Today without navigating');
   await page.goto(base + '/#history');
   await page.waitForSelector('a.card.tap[href^="#history/"]', { timeout: 5000 }).catch(() => {});
-  check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'New device restores workout history');
+  check(await page.locator('a.card.tap[href^="#history/"]').count() === 2, 'New device restores workout history');
+  check(await page.evaluate(async () => { const a = await KD.athlete.get(); return a && a.goal === 'muscle' && a.id === 'me'; }), 'New device restores setup answers');
+  check(await page.evaluate(async () => !!(await KD.programs.active())), 'New device restores the program');
   check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join()) === 'Made on Mac,Push day v2', 'New device restores plans');
   check(await page.evaluate(() => KD.sync.pending()) === 0, 'Restored rows are not re-queued');
   await page.goto(base + '/#account');
   await page.click('#sign-out');
   await page.waitForSelector('#send-code');
-  check(await page.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing out keeps workouts on the phone');
+  check(await page.evaluate(async () => (await KD.workout.history()).length) === 2, 'Signing out keeps workouts on the phone');
   await B.ctx.close();
 
   // The real supabase-js loads.
@@ -429,6 +477,227 @@ async function accounts(browser, base) {
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
 
+
+async function programs(browser, base) {
+  console.log('\nPrograms (phone, local)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `program-${n}.png`), fullPage: true }); };
+
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.click('#get-plan');
+  await page.waitForSelector('#setup-about');
+  await page.fill('input[name="birth-year"]', '1990');
+  await page.dispatchEvent('input[name="birth-year"]', 'change');
+  await page.click('.seg button[data-value="male"]');
+  await page.fill('input[name="height"]', '180');
+  await page.dispatchEvent('input[name="height"]', 'change');
+  await page.fill('input[name="weight"]', '80');
+  await page.dispatchEvent('input[name="weight"]', 'change');
+  await shot('1-about');
+  await page.click('#setup-next');
+  await page.waitForSelector('#setup-goal');
+  check(await page.locator('#setup-next').isDisabled(), 'Goal step needs an answer');
+  await page.click('.choice[data-value="muscle"]');
+  await page.waitForSelector('#setup-experience');
+  await page.click('.choice[data-value="beginner"]');
+  await page.waitForSelector('#setup-schedule');
+  await page.click('.seg button[data-value="3"]');
+  await page.click('#setup-next');
+  await page.waitForSelector('#setup-equipment');
+  await page.click('.choice[data-value="gym"]');
+  await shot('2-equipment');
+  await page.click('#setup-next');
+  await page.waitForSelector('#setup-limits');
+  await page.click('#setup-next');
+  await page.waitForSelector('#accept-plan');
+  const a = await page.evaluate(() => KD.athlete.get());
+  check(a.weight_kg === 80 && a.birth_year === 1990 && a.height_cm === 180 && a.goal === 'muscle', 'Setup answers are saved');
+  check(await page.locator('.dayplan').count() === 3, 'Recommended plan has 3 days for 3 days a week');
+  check(/Full body/.test(await page.textContent('#main')) && /Find your weights/.test(await page.textContent('#main')), 'Preview shows the split and the week plan');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Preview does not start anything');
+  await shot('3-preview');
+  // Swap the first exercise.
+  const first = await page.locator('.dayitems li a').first().textContent();
+  const sel = page.locator('select.swap').first();
+  const opt = await sel.locator('option').nth(1).getAttribute('value');
+  await sel.selectOption(opt);
+  await page.waitForTimeout(300);
+  const swapped = await page.locator('.dayitems li a').first().textContent();
+  check(swapped !== first, 'Swap replaces an exercise (' + first + ' -> ' + swapped + ')');
+  // Adjust days: 4 days gives upper and lower.
+  await page.click('#adjust summary');
+  await page.click('#adjust .seg button[data-value="4"]');
+  await page.waitForFunction(() => document.querySelectorAll('.dayplan').length === 4);
+  check(/Upper and lower/.test(await page.textContent('#main')), 'Adjusting to 4 days switches to upper and lower');
+  await page.click('#adjust summary').catch(() => {});
+  await page.click('#adjust .seg button[data-value="3"]');
+  await page.waitForFunction(() => document.querySelectorAll('.dayplan').length === 3);
+  await page.click('#accept-plan');
+  await page.waitForURL(/#program$/);
+  check(await page.evaluate(async () => (await KD.programs.active()).status) === 'active', 'Accepting saves an active program');
+  await shot('4-program');
+
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#program-card');
+  check(/Week 1 of 5/.test(await page.textContent('#program-card')), 'Today shows the program week');
+  await page.click('#program-next');
+  await page.waitForSelector('#start-workout');
+  check(/#overview\/program:/.test(decodeURIComponent(page.url())), 'Up next opens the overview');
+  check(/in the tank/.test(await page.textContent('#week-note')), 'Overview explains this week\'s effort');
+  check(await page.locator('.why').count() > 0, 'Overview shows why each target was chosen');
+  check(/A cautious first guess/.test(await page.textContent('#main')), 'Barbell lifts get a cautious first weight from body weight');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Overview does not start the clock');
+  await shot('5-overview');
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  const tw = await page.inputValue('input[name="weight"]');
+  check(Number(tw) >= 20, 'Player fills in the target weight (' + tw + ' kg)');
+  check(await page.locator('#why').count() === 1, 'Player shows the reason for the target');
+  await page.click('#done-set');
+  await page.waitForSelector('#rate');
+  await shot('6-rate');
+  await page.click('#rate button[data-value="good"]');
+  await page.waitForSelector('#rate', { state: 'detached' });
+  check(await page.evaluate(async () => (await KD.workout.sets())[0].rir) === 2, 'Rating a set Good saves 2 reps in reserve');
+  check(/Good/.test(await page.textContent('#sets')), 'Rated set shows its rating');
+  await page.evaluate(() => KD.workout.finish({}));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#program-card');
+  check(/1 of 3 done/.test(await page.textContent('#program-card')), 'Finishing moves the program to the next day');
+
+  // Skip a day.
+  await page.click('#program-next');
+  await page.waitForSelector('#skip-day');
+  await page.click('#skip-day');
+  await page.waitForURL(/#program$/);
+  await page.waitForSelector('.weekdays .item');
+  check(/Skipped/.test(await page.textContent('.weekdays')), 'Skipping marks the day');
+
+  // Fast-forward a whole phase: every workout done, top of the range on every set.
+  const res = await page.evaluate(async () => {
+    const p = await KD.programs.active();
+    const ph = p.data.phase;
+    ph.skipped = [];
+    await KD.programs.save(p);
+    let t = Date.now() - 31 * 864e5;
+    for (let w = 0; w < ph.weeks.length; w++) {
+      for (let d = 0; d < ph.days.length; d++) {
+        const st = await KD.programs.state(p);
+        if (st.position.done[w + '/' + d]) continue;
+        KD.programs.now = () => t;
+        const plan = await KD.programs.workout(p, w, d);
+        await KD.plans.start(plan);
+        const s = KD.workout.current;
+        s.started_at = new Date(t).toISOString();
+        for (const it of s.items) {
+          for (let i = 0; i < it.sets; i++) {
+            const row = await KD.workout.logSet(it, it.duration_s ? { duration_s: it.duration_s } : { reps: it.reps_high || it.reps, weight: it.target_weight || 30 + w * 2.5, rir: 2 }, i);
+            row.done_at = new Date(t + i * 60000).toISOString();
+            await KD.workout.updateSet(row);
+          }
+        }
+        await KD.workout.finish({});
+        t += 2 * 864e5;
+      }
+    }
+    KD.programs.now = () => Date.now();
+    const st = await KD.programs.state(p);
+    return { complete: st.position.complete, done: st.sessions.length };
+  });
+  check(res.complete && res.done === 15, 'A finished phase is complete (' + res.done + ' workouts)');
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#program-card');
+  check(/Phase 1 complete/.test(await page.textContent('#program-card')), 'Today says the phase is complete');
+  await page.goto(base + '/#program/review');
+  await page.waitForSelector('#build-next');
+  const rtext = await page.textContent('#main');
+  if (!/Great phase/.test(rtext)) console.log(await page.evaluate(async () => JSON.stringify(await KD.programs.review(await KD.programs.active()))));
+  check(/Great phase/.test(rtext), 'A full phase with progress is reviewed as great');
+  check(/Volume/.test(rtext), 'Next phase for building muscle is Volume');
+  await shot('7-review');
+  const before = await page.evaluate(async () => { const p = await KD.programs.active(); return p.data.phase.days[0].items.filter((i) => i.role === 'main').map((i) => i.exercise_key).join(); });
+  await page.click('#build-next');
+  await page.waitForURL(/#program$/);
+  const after = await page.evaluate(async () => {
+    const p = await KD.programs.active();
+    const w = await KD.programs.workout(p, 0, 0);
+    return { no: p.data.phase.no, past: p.data.past.length, mains: p.data.phase.days[0].items.filter((i) => i.role === 'main').map((i) => i.exercise_key).join(),
+      why: w.items[0].why, weight: w.items[0].target_weight };
+  });
+  check(after.no === 2 && after.past === 1, 'Phase 2 starts and phase 1 is kept in the history');
+  check(after.mains === before, 'Main lifts carry over to the next phase');
+  check(after.weight > 0 && /Up|hit/.test(after.why), 'Phase 2 targets build on the last numbers (' + after.why + ')');
+  await shot('8-phase2');
+
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check(overflow <= 0, 'No horizontal scroll on the program screen (' + overflow + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function engine(browser, base) {
+  console.log('\nProgram rules');
+  const ctx = await browser.newContext();
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  await page.goto(base + '/#settings');
+  const r = await page.evaluate(async () => {
+    await KD.library.load();
+    const T = KD.config.training, P = KD.program, c = KD.programs.ctx();
+    const missing = [];
+    Object.values(T.slots).forEach((s) => s.candidates.forEach((id) => { if (!KD.library.get(P.key(id))) missing.push(id); }));
+    Object.keys(T.startRatios).concat(Object.keys(T.needs)).forEach((id) => { if (!KD.library.get(P.key(id))) missing.push(id); });
+    Object.values(T.limitRules).forEach((l) => l.exercises.forEach((id) => { if (!KD.library.get(P.key(id))) missing.push(id); }));
+    const base = { goal: 'muscle', experience: 'intermediate', session_minutes: 60, equipment: T.places[0].equipment, limits: [] };
+    const splits = [2, 3, 4, 5, 6].map((d) => P.buildPhase(Object.assign({}, base, { days_per_week: d }), c, {}).days.length);
+    const knees = P.buildPhase(Object.assign({}, base, { days_per_week: 4, limits: ['knees'] }), c, {});
+    const kneeBad = knees.days.some((d) => d.items.some((i) => i.slot === 'lunge' || T.limitRules.knees.exercises.includes(i.exercise_key.split(':')[1])));
+    const home = P.buildPhase(Object.assign({}, base, { days_per_week: 3, equipment: T.places[2].equipment }), c, {});
+    const homeOk = home.days.every((d) => d.items.length >= 3 && d.items.every((i) => KD.library.get(i.exercise_key).equipment.every((e) => e === 'none')));
+    const short = P.buildPhase(Object.assign({}, base, { days_per_week: 3, session_minutes: 30 }), c, {});
+    const fits = short.days.every((d) => d.items.length === 3 || P.daySeconds(d.items, short.weeks) <= 30 * 60);
+    const it = { slot: 'squat', exercise_key: P.key('Barbell_Squat'), role: 'main', sets: 3, reps_low: 6, reps_high: 10 };
+    const wk = T.weeks.intermediate, now = Date.now(), at = new Date(now - 3 * 864e5).toISOString(), old = new Date(now - 30 * 864e5).toISOString();
+    const S = (sets, week, when) => P.suggest(it, [{ at: when || at, sets }], { week: week || wk[1], now, roundKg: 2.5 }, c);
+    return {
+      missing, splits, kneeBad, homeOk, fits,
+      up: S([{ weight: 60, reps: 10, rir: 2 }, { weight: 60, reps: 10, rir: 2 }, { weight: 60, reps: 10, rir: 2 }]).weight,
+      hold: S([{ weight: 60, reps: 8 }, { weight: 60, reps: 7 }]).weight,
+      down: S([{ weight: 60, reps: 5, rir: 0 }, { weight: 60, reps: 4, rir: 0 }]).weight,
+      capped: S([{ weight: 40, reps: 12, rir: 4 }, { weight: 40, reps: 12, rir: 4 }]).weight,
+      brk: S([{ weight: 60, reps: 8 }], wk[1], old).weight,
+      deload: S([{ weight: 60, reps: 10 }], wk[4]).weight,
+      deloadSets: P.weekRx(it, wk[4]).sets, pushSets: P.weekRx(it, wk[3]).sets,
+      first: P.suggest(it, [], { week: wk[0], now, roundKg: 2.5, bodyKg: 80, experience: 'beginner' }, c).weight,
+      lbStep: P.suggest(it, [{ at, sets: [{ weight: 45.36, reps: 10 }, { weight: 45.36, reps: 10 }] }], { week: wk[1], now, roundKg: KD.units.fromDisplay(5, 'lb') }, c).weight
+    };
+  });
+  check(r.missing.length === 0, 'Every exercise named in the training rules exists' + (r.missing.length ? ': ' + r.missing.join(', ') : ''));
+  check(r.splits.join() === '2,3,4,5,6', 'Days a week sets the number of training days (' + r.splits.join() + ')');
+  check(!r.kneeBad, 'Knee limit leaves out lunges and hard-on-the-knee exercises');
+  check(r.homeOk, 'No-equipment plans use bodyweight exercises only, at least 3 a day');
+  check(r.fits, 'Short sessions are trimmed to fit 30 minutes');
+  check(r.up === 65, 'Top of the range on every set: +5 kg on a squat (' + r.up + ')');
+  check(r.hold === 60, 'Missed the range: same weight (' + r.hold + ')');
+  check(r.down === 57.5, 'A grind with sets at Max: about 5% lighter (' + r.down + ')');
+  check(r.capped === 42.5, 'Easy sets still increase by at most 7% (' + r.capped + ')');
+  check(r.brk === 55, 'After a break of a month: 10% lighter (' + r.brk + ')');
+  check(r.deload === 55 && r.deloadSets === 2, 'Recovery week: lighter and fewer sets (' + r.deload + ' kg, ' + r.deloadSets + ' sets)');
+  check(r.pushSets === 4, 'Push week adds a set to main lifts');
+  check(r.first === 30, 'First squat guess is cautious (' + r.first + ' kg for 80 kg body weight)');
+  const lbv = KD_round(r.lbStep * 2.20462262);
+  check(lbv > 100 && Math.abs(lbv / 5 - Math.round(lbv / 5)) < 0.02, 'In pounds, weights go up in 5 lb steps (100 -> ' + lbv + ' lb)');
+  await ctx.close();
+}
+function KD_round(n) { return Math.round(n * 10) / 10; }
+
 (async () => {
   fs.mkdirSync(path.join(root, 'screenshots'), { recursive: true });
   const srv = await serve();
@@ -436,10 +705,13 @@ async function accounts(browser, base) {
   const browser = await chromium.launch();
   try {
     await logic(browser, base);
+    await engine(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
+    if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
+    await programs(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

@@ -1,5 +1,6 @@
-/* Today: this week at a glance, then pick a workout to look over and start.
- * Nothing here starts the clock except the explicit "Start now" link. */
+/* Today: this week at a glance, your program's next workout, then other
+ * workouts to look over and start. Nothing here starts the clock: every path
+ * goes through a plan or an overview with an explicit Start button. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -19,11 +20,45 @@
         h('span.chev', '›')));
   }
 
+  /* The program card: phase, week, and the next workout. */
+  function programCard(p, st) {
+    var ph = p.data.phase, pos = st.position;
+    if (pos.complete) {
+      return h('a.card.tap.program#program-card', { href: KD.nav.href('program', 'review') },
+        h('div.label', 'Your program'),
+        h('div.title', 'Phase ' + ph.no + ' complete'),
+        h('div.sub', 'See how it went and build the next phase.'),
+        h('span.btn.primary', 'Review phase'));
+    }
+    var week = ph.weeks[pos.week], day = ph.days[pos.day];
+    var doneThisWeek = ph.days.filter(function (d, i) { return pos.done[pos.week + '/' + i]; }).length;
+    return h('section.card.program#program-card',
+      h('a.row.tap', { href: '#program' },
+        h('div.grow',
+          h('div.label', p.name + ' · ' + ph.name),
+          h('div.sub', 'Week ' + (pos.week + 1) + ' of ' + ph.weeks.length + ' · ' + week.label + ' · ' + doneThisWeek + ' of ' + ph.days.length + ' done')),
+        h('span.chev', '\u203a')),
+      h('div.weekdots', ph.days.map(function (d, i) {
+        var k = pos.week + '/' + i;
+        return h('span.dot' + (pos.done[k] ? '.done' : pos.skipped[k] ? '.skip' : i === pos.day ? '.next' : ''), { title: d.name });
+      })),
+      h('div.next',
+        h('div.label', 'Up next'),
+        h('div.title', day.name),
+        h('div.sub', day.focus + ' · ' + day.items.length + ' exercises')),
+      h('a.btn.primary.wide#program-next', { href: KD.nav.href('overview', 'program:' + p.id + ':' + pos.week + ':' + pos.day) }, 'Look over and start'));
+  }
+
   KD.views.today = {
     render: function (main) {
-      return Promise.all([KD.workout.loadActive(), KD.library.load(), KD.library.starters(), KD.workout.history(), KD.plans.list()])
+      return Promise.all([KD.workout.loadActive(), KD.library.load(), KD.library.starters(), KD.workout.history(), KD.plans.list(),
+        KD.programs.active(), KD.athlete.get()])
         .then(function (r) {
-          var active = r[0], past = r[3], plans = r[4];
+          var program = r[5];
+          return (program ? KD.programs.state(program) : Promise.resolve(null)).then(function (st) { return [r, st]; });
+        }).then(function (pair) {
+          var r = pair[0], pst = pair[1];
+          var active = r[0], past = r[3], plans = r[4], program = r[5], athlete = r[6];
           return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
             var hour = new Date().getHours();
             var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
@@ -39,6 +74,15 @@
 
             main.appendChild(h('a.card.tap.weekcard', { href: '#history' },
               KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past) })));
+
+            if (program && pst) main.appendChild(programCard(program, pst));
+            else {
+              main.appendChild(h('a.card.tap.getplan#get-plan', { href: '#setup' },
+                h('div.row', h('div.grow',
+                  h('div.title', KD.athlete.complete(athlete) ? 'Get your next program' : 'Get a plan made for you'),
+                  h('div.sub', 'Answer a few questions and Kindred builds a phased program that grows with you.')),
+                  h('span.chev', '\u203a'))));
+            }
 
             if (active) {
               main.appendChild(h('section.card.live',
@@ -73,12 +117,8 @@
             if (!active) {
               main.appendChild(h('p.hint.center',
                 'No plan? ',
-                h('button.link#start-empty', {
-                  onclick: function () {
-                    KD.feedback.unlock();
-                    KD.workout.start({ name: 'Workout' }).then(function () { KD.nav.go('library', null, { pick: 1 }); });
-                  }
-                }, 'Start now and add exercises as you go')));
+                h('a.link#start-empty', { href: KD.nav.href('plan', 'new', { name: 'Custom workout' }) }, 'Plan a custom workout'),
+                ', pick your exercises, then press Start.'));
             }
           });
         });

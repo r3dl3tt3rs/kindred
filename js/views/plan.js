@@ -50,7 +50,12 @@
       });
       drawMeta();
     }
-    function changed(redraw) { if (redraw) draw(); else drawMeta(); save(); }
+    function changed(redraw) {
+      if (redraw) draw(); else drawMeta();
+      var st = document.getElementById('plan-start');
+      if (st) st.disabled = !t.items.length || !!KD.workout.current;
+      save();
+    }
     function move(i, d) { var x = t.items[i]; t.items[i] = t.items[i + d]; t.items[i + d] = x; changed(true); }
 
     var name = h('input.text.titleinput', { type: 'text', name: 'plan-name', value: t.name, maxLength: 80, 'aria-label': 'Plan name',
@@ -68,10 +73,18 @@
     main.appendChild(list);
     main.appendChild(h('a.btn.wide#plan-add', { href: KD.nav.href('library', null, { plan: t.id }) }, '+ Add exercises'));
     main.appendChild(h('p.hint', 'Planning does not start the clock. Changes save as you go.'));
-    main.appendChild(h('div.startbar',
-      h('button.btn.primary.big.wide#plan-done', {
+    var active = KD.workout.current;
+    main.appendChild(h('div.startbar.two',
+      h('button.btn.big#plan-done', {
         onclick: function () { KD.plans.save(t).then(function () { KD.nav.go('overview', t.id, null, true); }); }
-      }, 'Done')));
+      }, 'Save'),
+      h('button.btn.primary.big#plan-start', {
+        disabled: !t.items.length || !!active,
+        onclick: function () {
+          KD.plans.save(t).then(function () { return KD.plans.start(t); }).then(function () { KD.nav.go('workout'); });
+        }
+      }, 'Start workout')));
+    if (active) main.appendChild(h('p.hint', 'Finish your current workout before starting another.'));
     main.appendChild(h('section', del));
     draw();
   }
@@ -80,7 +93,8 @@
     render: function (main, route) {
       return KD.library.load().then(function () {
         if (route.arg === 'new') {
-          return KD.plans.create({ name: 'My workout' }).then(function (t) { KD.nav.go('plan', t.id, null, true); });
+          var nm = (route.query.name || 'My workout').slice(0, 80);
+          return KD.plans.create({ name: nm }).then(function (t) { KD.nav.go('plan', t.id, null, true); });
         }
         return KD.plans.find(route.arg).then(function (t) {
           if (!t || t.readonly) {

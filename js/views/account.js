@@ -65,12 +65,16 @@
         C.redeem(invite.value.trim(), name.value.trim()).then(function () {
           KD.toast('Welcome to Kindred');
           return KD.sync.run();
-        }).then(function () { KD.nav.refresh(); },
+        }).then(function () { return KD.athlete.get(); }).then(function (a) {
+          // New members set up their profile, then answer the training questions.
+          KD.nav.go('profile', null, { welcome: 1, next: KD.athlete.complete(a) ? '' : 'setup' }, true);
+        },
           function (e) { busy(join, false, 'Join'); showError(err, e); });
       }
     }, 'Join');
     main.appendChild(h('section.form',
-      h('p', 'Signed in as ', h('strong', C.state.user.email || 'you'), '. Kindred is invite only: enter the code you were given.'),
+      h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only: enter the code you were given.'),
+      h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
       h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
       h('button.link', { onclick: function () { C.signOut().then(KD.nav.refresh); } }, 'Sign out')));
   }
@@ -88,13 +92,16 @@
     draw(st);
     KD.sync.onChange(function (s) { if (document.body.contains(line)) draw(s); });
 
-    var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, value: p.display_name, 'aria-label': 'Your name',
-      onchange: function () { var v = name.value.trim(); if (v) C.updateProfile({ display_name: v }).then(function () { KD.toast('Name saved'); }, function (e) { KD.toast(e.message); }); } });
-
-    main.appendChild(h('section.card',
-      h('div.row', h('div.avatar', (p.display_name || '?').charAt(0).toUpperCase()),
-        h('div.grow', h('div.title', p.display_name), h('div.sub', C.state.user.email || ''), p.role === 'admin' ? h('span.tag', 'Admin') : null))));
-    main.appendChild(h('section.form', h('label', 'Your name', name)));
+    main.appendChild(h('a.card.tap#profile-link', { href: '#profile' },
+      h('div.row', KD.avatar(p, 'avatar'),
+        h('div.grow', h('div.title', p.display_name),
+          h('div.sub', p.handle ? '@' + p.handle : 'Set up your profile'),
+          p.role === 'admin' ? h('span.tag', 'Admin') : null),
+        h('span.chev', '\u203a'))));
+    main.appendChild(h('section',
+      h('div.label', 'Sign-in email'),
+      h('p#email-masked', C.maskEmail(C.state.user.email)),
+      h('p.hint', 'Only used to sign you in. It never appears on your profile, and other members cannot see it.')));
     main.appendChild(h('section',
       h('h3', 'Backup'),
       line,

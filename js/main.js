@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.3.3';
+  KD.VERSION = '0.4.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -13,7 +13,7 @@
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
-          if (v === 'account' || v === 'settings') KD.nav.refresh();
+          if (v === 'account' || v === 'settings' || v === 'profile') KD.nav.refresh();
           if (KD.cloud.isMember()) KD.sync.run();
         });
         // Show rows that arrived from another device on screens that list them.

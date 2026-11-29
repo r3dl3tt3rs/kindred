@@ -8,7 +8,7 @@
     try { return JSON.parse(localStorage.getItem('fake-server')) || null; } catch (e) { return null; }
   }
   function server() {
-    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [] },
+    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [] },
       invites: { 'TEST-INVITE': { role: 'member', used_by: null } }, users: {} };
     return s;
   }
@@ -48,7 +48,8 @@
         if (q.mode === 'upsert') {
           var now = new Date().toISOString();
           q.rows.forEach(function (row) {
-            var i = t.findIndex(function (r) { return r.id === row.id; });
+            var rk = row.id != null ? 'id' : 'user_id';   // athlete_profiles is keyed by user_id
+            var i = t.findIndex(function (r) { return r[rk] === row[rk]; });
             var copy = JSON.parse(JSON.stringify(row));
             copy.updated_at = now;
             if (i >= 0) t[i] = copy; else t.push(copy);
@@ -57,6 +58,10 @@
           return { data: null, error: null };
         }
         if (q.mode === 'update') {
+          if (table === 'profiles' && q.fields.handle) {
+            var mine = t.filter(match)[0];
+            if (t.some(function (r) { return r !== mine && r.handle === q.fields.handle; })) return err('duplicate key value violates unique constraint', '23505');
+          }
           t.filter(match).forEach(function (r) { Object.assign(r, q.fields); });
           save(s);
           return { data: null, error: null };
@@ -99,6 +104,31 @@
         signOut: function () { setSession(null); return Promise.resolve({ error: null }); }
       },
       from: builder,
+      // Storage: files kept as data URLs in localStorage['fake-files'].
+      storage: {
+        from: function (bucket) {
+          function files() { try { return JSON.parse(localStorage.getItem('fake-files')) || {}; } catch (e) { return {}; } }
+          return {
+            upload: function (path, blob) {
+              if (window.KDFakeFail) return Promise.resolve(err('Network request failed'));
+              return new Promise(function (res) {
+                var fr = new FileReader();
+                fr.onload = function () { var f = files(); f[bucket + '/' + path] = fr.result; localStorage.setItem('fake-files', JSON.stringify(f)); res({ data: { path: path }, error: null }); };
+                fr.readAsDataURL(blob);
+              });
+            },
+            remove: function (paths) {
+              var f = files(); paths.forEach(function (p) { delete f[bucket + '/' + p]; });
+              localStorage.setItem('fake-files', JSON.stringify(f));
+              return Promise.resolve({ data: [], error: null });
+            },
+            createSignedUrl: function (path) {
+              var u = files()[bucket + '/' + path];
+              return Promise.resolve(u ? { data: { signedUrl: u }, error: null } : err('Object not found'));
+            }
+          };
+        }
+      },
       rpc: function (name, args) {
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();
@@ -108,7 +138,7 @@
         if (me) return Promise.resolve({ data: me, error: null });
         var inv = s.invites[String(args.invite_code).trim()];
         if (!inv || inv.used_by) return Promise.resolve(err('That invite code is not valid or was already used'));
-        me = { id: sess.user.id, display_name: args.name, role: inv.role, disabled: false, units: 'kg' };
+        me = { id: sess.user.id, display_name: args.name, role: inv.role, disabled: false, units: 'kg', visibility: 'members', handle: null, bio: null, avatar_path: null };
         s.tables.profiles.push(me);
         inv.used_by = sess.user.id;
         save(s);

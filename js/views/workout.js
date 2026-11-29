@@ -34,7 +34,17 @@
 
   function draftFor(item, ex, setsForItem, last) {
     if (drafts[item.id]) return drafts[item.id];
-    var prev = setsForItem[setsForItem.length - 1] || (last && last.sets[last.sets.length - 1]) || null;
+    var here = setsForItem[setsForItem.length - 1];
+    // Program targets come first, until a set is logged this session.
+    if (!here && (item.target_weight || item.reps_low)) {
+      drafts[item.id] = {
+        reps: item.reps,
+        weight: item.target_weight ? KD.units.toDisplay(item.target_weight, units()) : (last && last.sets[0] && last.sets[0].weight ? KD.units.toDisplay(last.sets[0].weight, units()) : null),
+        duration_s: item.duration_s
+      };
+      return drafts[item.id];
+    }
+    var prev = here || (last && last.sets[last.sets.length - 1]) || null;
     var d = {
       reps: prev && prev.reps != null ? prev.reps : item.reps,
       weight: prev && prev.weight != null ? KD.units.toDisplay(prev.weight, units()) : null,
@@ -165,7 +175,9 @@
     var u = units();
     var timed = item.duration_s != null && item.reps == null;
     var d = draftFor(item, ex, mine, last);
-    var target = item.sets + ' x ' + (timed ? item.duration_s + ' s' : item.reps + ' reps');
+    var target = item.sets + ' x ' + (timed ? item.duration_s + ' s'
+      : item.reps_low && item.reps_high ? item.reps_low + ' to ' + item.reps_high + ' reps' : item.reps + ' reps')
+      + (item.target_weight ? ' @ ' + KD.units.format(item.target_weight, u) : '');
     var idx = s.items.indexOf(item);
 
     var card = h('section.card.exercise#current',
@@ -178,14 +190,29 @@
         h('button.nav', { 'aria-label': 'Next exercise', disabled: idx === s.items.length - 1,
           onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, '›')));
 
+    if (item.why) card.appendChild(h('div.why#why', item.why));
     if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)));
 
     // Logged sets.
     card.appendChild(h('ol.sets#sets', mine.map(function (r, i) {
       var what = r.duration_s ? r.duration_s + ' s' : (r.reps || 0) + ' reps' + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
-      return h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what),
+      var rating = r.rir == null ? null : KD.config.training.ratings.filter(function (x) { return x.rir === r.rir; })[0];
+      return h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what), rating ? h('span.rated', rating.label) : null,
         h('button.x', { 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×'));
     })));
+
+    // How did the last set feel? Feeds the next targets (reps left in reserve).
+    var lastSet = mine[mine.length - 1];
+    if (lastSet && lastSet.rir == null && !timed) {
+      card.appendChild(h('div.rate#rate',
+        h('div.label', 'How did set ' + mine.length + ' feel?'),
+        h('div.ratechips', KD.config.training.ratings.map(function (rt) {
+          return h('button.chip', { type: 'button', dataset: { value: rt.id }, onclick: function () {
+            lastSet.rir = rt.rir;
+            KD.workout.updateSet(lastSet).then(render);
+          } }, rt.label);
+        }))));
+    }
 
     // Inputs and Done set.
     var inputs = timed
