@@ -270,6 +270,34 @@ async function logic(browser, base) {
   await ctx.close();
 }
 
+async function updates(browser, base) {
+  console.log('\nUpdates');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } });
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  // Pretend a newer version is out while the files stay old (a stale cache).
+  await ctx.route(/version\.json/, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: '{"version":"9.9.9"}' }));
+  const page = await ctx.newPage();
+  let loads = 0;
+  page.on('load', () => { loads++; });
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
+  await page.waitForTimeout(20000);
+  check(loads >= 2 && loads <= 2, 'A stale version reloads exactly once, never loops (' + loads + ' page loads)');
+  await page.evaluate(async () => {
+    const t = await KD.plans.find('starter-bodyweight');
+    await KD.plans.start(t);
+    sessionStorage.clear();
+    await KD.update.check(false);
+  });
+  await page.waitForSelector('#update-banner', { timeout: 15000 }).catch(() => {});
+  check(await page.locator('#update-banner').count() === 1, 'During a workout an update shows a banner instead of reloading');
+  await page.click('#update-banner .btn:not(.primary)');
+  await page.evaluate(() => KD.update.check(false));
+  check(await page.locator('#update-banner').count() === 0, 'Later dismisses the banner and it does not come back');
+  await ctx.close();
+}
+
 async function accounts(browser, base) {
   console.log('\nAccounts and sync (fake Supabase, phone)');
   const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
@@ -409,6 +437,8 @@ async function accounts(browser, base) {
   try {
     await logic(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
+    if (process.argv.includes('--updates')) { await updates(browser, base); return; }
+    await updates(browser, base);
     await accounts(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);

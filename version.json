@@ -1,4 +1,4 @@
 {
-  "version": "0.3.2",
-  "notes": "Plans and workouts synced from another device show up without leaving the screen."
+  "version": "0.3.3",
+  "notes": "Fix the update banner repeating after Reload."
 }
