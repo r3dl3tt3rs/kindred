@@ -366,10 +366,22 @@ async function accounts(browser, base) {
   await page.waitForSelector('#sync-now');
   check(true, 'Pasting the email link signs in');
   await page.waitForFunction(() => KD.sync.state.lastSync, null, { timeout: 8000 }).catch(() => {});
+  // A plan made on the other device appears on Today without leaving the screen.
+  await page.evaluate(() => { location.hash = '#today'; });
+  await page.waitForSelector('.plancard');
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    s.tables.workout_templates.push({ id: '22222222-2222-4222-8222-222222222222', owner_id: s.tables.profiles[0].id, name: 'Made on Mac',
+      items: [], equipment: [], est_minutes: 0, origin: 'user', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+    localStorage.setItem('fake-server', JSON.stringify(s));
+    return KD.sync.run();
+  });
+  await page.waitForFunction(() => /Made on Mac/.test(document.getElementById('main').textContent), null, { timeout: 4000 }).catch(() => {});
+  check(/Made on Mac/.test(await page.textContent('#main')), 'Plan from another device shows on Today without navigating');
   await page.goto(base + '/#history');
   await page.waitForSelector('a.card.tap[href^="#history/"]', { timeout: 5000 }).catch(() => {});
   check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'New device restores workout history');
-  check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).join()) === 'Push day v2', 'New device restores plans');
+  check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join()) === 'Made on Mac,Push day v2', 'New device restores plans');
   check(await page.evaluate(() => KD.sync.pending()) === 0, 'Restored rows are not re-queued');
   await page.goto(base + '/#account');
   await page.click('#sign-out');

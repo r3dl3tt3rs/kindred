@@ -189,7 +189,7 @@
         .then(function () { return opts.pull === false ? 0 : pull(); })
         .then(function (n) { result.got = n || 0; return S.pending(); })
         .then(function (left) {
-          status({ syncing: false, lastSync: new Date().toISOString(), error: null, pending: left });
+          status({ syncing: false, lastSync: new Date().toISOString(), error: null, pending: left, lastGot: result.got });
           return result;
         }, function (e) {
           console.warn('Sync failed', e);
@@ -203,7 +203,8 @@
   };
 
   window.addEventListener('online', function () { S.run({ pull: false }); });
+  // Coming back to the app also checks for changes made on other devices.
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'visible') S.run({ pull: false });
+    if (document.visibilityState === 'visible') S.run();
   });
 })();
