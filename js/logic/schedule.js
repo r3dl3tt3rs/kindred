@@ -134,6 +134,7 @@
     change: function (prev, next, logged) {
       if (!prev) return 'new';
       if (!logged) return 'assumed';
+      if (next.feel) return next.feel === 'heavier' ? 'up' : next.feel === 'lighter' ? 'down' : 'same';
       if (next.weight != null && prev.weight != null) {
         if (next.weight > prev.weight + 1e-6) return 'up';
         if (next.weight < prev.weight - 1e-6) return 'down';

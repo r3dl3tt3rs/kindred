@@ -13,7 +13,7 @@
   var KD = window.KD;
   var h = KD.h;
   var U = KD.util;
-  var sheet, body, mini, miniParts, openView = null, sets = null, setsFor = null, lastFetch = 0;
+  var sheet, scrim, body, mini, miniParts, openView = null, sets = null, setsFor = null, lastFetch = 0;
 
   function reduced() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
@@ -122,12 +122,15 @@
       if (now > d.lt) { d.v = d.v * 0.4 + 0.6 * (nd - d.ly) / (now - d.lt); d.lt = now; d.ly = nd; }
       d.dy = nd;
       sheet.style.transform = 'translateY(' + nd + 'px)';
+      scrim.style.transition = 'none';
+      scrim.style.opacity = String(Math.max(0, 1 - nd / (sheet.offsetHeight || 600)));
     }, { passive: false });
     function end() {
       if (!d) return;
       var x = d; d = null;
       if (x.lock !== 'y') return;
       sheet.classList.remove('dragging');
+      scrim.style.transition = ''; scrim.style.opacity = '';
       var v = Date.now() - x.lt > 120 ? 0 : x.v;
       if (x.dy > 110 || (v > 0.4 && x.dy > 30)) { KD.haptic(); collapse(); }
       else sheet.style.transform = '';
@@ -148,8 +151,10 @@
       body.appendChild(box);
       body.scrollTop = 0;
       sheet.hidden = false;
+      scrim.hidden = false;
       sheet.classList.remove('closing');
       sheet.style.transform = '';
+      void scrim.offsetWidth;   // start the fade from clear
       document.body.classList.add('player-open');
       if (first && !reduced()) { sheet.classList.remove('kd-sheet-in'); void sheet.offsetWidth; sheet.classList.add('kd-sheet-in'); }
       draw();
@@ -166,10 +171,11 @@
       setTimeout(function () {
         if (openView) return;
         sheet.hidden = true;
+        scrim.hidden = true;
         sheet.classList.remove('closing');
         sheet.style.transform = '';
         body.textContent = '';
-      }, reduced() ? 0 : 240);
+      }, reduced() ? 0 : 400);
       refreshSets(true);
       draw();
     },
@@ -179,6 +185,9 @@
 
     init: function () {
       document.body.appendChild(buildMini());
+      // Tapping the dimmed app behind the sheet tucks the sheet away.
+      scrim = h('div#player-scrim', { hidden: true, 'aria-hidden': 'true', onclick: collapse });
+      document.body.appendChild(scrim);
       document.body.appendChild(buildSheet());
       document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && openView && !document.querySelector('.sheet-wrap')) collapse();

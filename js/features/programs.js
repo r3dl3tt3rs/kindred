@@ -18,7 +18,7 @@
   var U = KD.util;
   var PG = KD.program;
 
-  function ctx() { return { get: KD.library.get, isTimed: KD.library.isTimed }; }
+  function ctx() { return { get: KD.library.get, isTimed: KD.library.isTimed, varies: KD.library.varies }; }
   function units() { return KD.prefs.get('units'); }
   function roundKg() {
     var u = units();
@@ -228,7 +228,7 @@
       return Promise.all(done.map(function (x) { return KD.workout.sets(x.done.id); })).then(function (lists) {
         var by = {};
         done.forEach(function (x, i) { by[x.done.id] = lists[i]; });
-        return KD.schedule.gaps(w, days, by, function (k) { var ex = KD.library.get(k); return !!ex && KD.library.isTimed(ex); });
+        return KD.schedule.gaps(w, days, by, function (k) { var ex = KD.library.get(k); return !!ex && (KD.library.isTimed(ex) || KD.library.isBodyweight(ex)); });
       });
     },
 

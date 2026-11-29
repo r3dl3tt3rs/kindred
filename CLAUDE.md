@@ -53,6 +53,15 @@ until then everything is local on the device.
   put (nav.js `OVERLAY`). A mini player shows above the tabs while a
   workout runs. The tabs are Today, Library, This week (`#week`), Progress,
   Settings.
+- Logging in the player: after an exercise's last set the player asks how it
+  felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
+  when every set is in it goes to `#workout/finish` ("Workout complete").
+  Tap a logged set to edit it. Bodyweight moves (`KD.library.isBodyweight`)
+  log weight only when something is added. Exercises whose weight varies
+  between machines (`KD.library.varies`, per exercise in prefs, Smith
+  machines on by default) get targets by feel (`program.byFeel`), not a number.
+- The workout sheet has its own surface tokens (`#player-sheet` redefines
+  `--bg`, `--surface`...), a dimmed scrim behind it and a gap at the top.
 - Gestures (`js/ui/gestures.js`): swipe back and pull to refresh run only in
   the installed app. Use `KD.gestures.longPress`, `doubleTap` and `swipe` and
   `KD.haptic`; mark anything that drags sideways `data-noswipe`. Menus and

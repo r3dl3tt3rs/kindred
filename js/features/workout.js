@@ -143,12 +143,24 @@
         rir: values.rir != null ? values.rir : null,
         done_at: U.nowIso()
       };
+      // Stays on this exercise: the player asks how the set felt, then moves on (W.next).
       return KD.db.put('session_sets', row).then(function () {
-        var patch = KD.timer.startRest(item.rest_s || KD.prefs.get('restSeconds'), Date.now());
-        // Move on to the next exercise once the target sets are done.
-        if (doneSets + 1 >= item.sets && s.cursor < s.items.length - 1) patch.cursor = s.cursor + 1;
-        return W.patch(patch);
+        return W.patch(KD.timer.startRest(item.rest_s || KD.prefs.get('restSeconds'), Date.now()));
       }).then(function () { return row; });
+    },
+
+    /* The next exercise with sets still to do after the current one (wrapping
+     * round), or -1 when every exercise has its target sets. */
+    nextOpen: function (sets) {
+      var s = W.current;
+      if (!s) return -1;
+      var n = s.items.length, count = {};
+      sets.forEach(function (r) { count[r.item_id] = (count[r.item_id] || 0) + 1; });
+      for (var k = 1; k <= n; k++) {
+        var i = (s.cursor + k) % n;
+        if ((count[s.items[i].id] || 0) < s.items[i].sets) return i;
+      }
+      return -1;
     },
 
     updateSet: function (row) { return KD.db.put('session_sets', row); },

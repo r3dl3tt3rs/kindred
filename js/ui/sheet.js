@@ -21,7 +21,7 @@
   /* Drag the panel down to dismiss. */
   function dragDown(panel) {
     var y0 = null, dy = 0;
-    panel.addEventListener('touchstart', function (e) { y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
+    panel.addEventListener('touchstart', function (e) { if (e.target.closest('input, .controls, .ratechips')) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
     panel.addEventListener('touchmove', function (e) {
       if (y0 == null) return;
       dy = Math.max(0, e.touches[0].clientY - y0);
@@ -50,6 +50,7 @@
       h('div.grabber'),
       opts.title ? h('div.sheet-title', opts.title) : null,
       opts.sub ? h('div.sheet-sub', opts.sub) : null,
+      opts.body ? h('div.sheet-body', opts.body) : null,
       h('div.sheet-actions', opts.actions.filter(Boolean).map(function (a) {
         return h('button.sheet-btn' + (a.danger ? '.danger' : ''), { type: 'button', dataset: { action: a.id || '' }, onclick: function () {
           close();
