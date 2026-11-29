@@ -138,11 +138,21 @@
           main.appendChild(h('h3', 'Week ' + (w + 1) + ': ' + ph.weeks[w].label));
           main.appendChild(h('div.list.weekdays', ph.days.map(function (d, i) {
             var k = w + '/' + i, done = pos.done[k], skipped = pos.skipped[k], next = i === pos.day;
-            return h('a.item.tap' + (next ? '.next' : ''), { href: KD.nav.href(done ? 'history' : 'overview', done ? done.id : 'program:' + p.id + ':' + w + ':' + i) },
+            var href = KD.nav.href(done ? 'history' : 'overview', done ? done.id : 'program:' + p.id + ':' + w + ':' + i);
+            var el = h('a.item.tap' + (next ? '.next' : ''), { href: href },
               h('span.idx' + (done ? '.ok' : ''), done ? '✓' : String(i + 1)),
               h('div.body', h('div.title', d.name),
                 h('div.sub', done ? 'Done ' + U.date(done.started_at) : skipped ? 'Skipped' : next ? 'Up next · ' + d.focus : d.focus)),
               h('span.chev', '›'));
+            if (done) return el;
+            return KD.gestures.longPress(el, function () {
+              KD.sheet({ title: d.name, sub: 'Week ' + (w + 1) + ' · ' + d.focus, actions: [
+                { id: 'look', label: 'Look over', fn: function () { location.hash = href; } },
+                skipped ? null : { id: 'skip', label: 'Skip this workout', fn: function () {
+                  KD.programs.skip(p, w, i).then(function () { KD.toast('Skipped'); KD.nav.refresh(); });
+                } }
+              ] });
+            });
           })));
           main.appendChild(h('button.btn.wide#skip-week', {
             onclick: function () { KD.programs.skipWeek(p, w).then(function () { KD.toast('Moved on to the next week'); KD.nav.refresh(); }); }

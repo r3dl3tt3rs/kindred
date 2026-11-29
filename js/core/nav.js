@@ -3,13 +3,29 @@
  *   #today  #library  #library/<exercise key>  #library?pick=1
  *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
  *   #workout  #workout/finish  #history  #history/<session id>?done=1  #settings
- *   #setup/<step>  #program  #program/preview  #program/review  #account[?invite=<code>]  #profile  #invites
+ *   #setup/<step>  #program  #program/preview  #program/review
+ *   #account[?invite=<code>]  #profile  #invites
+ *
+ * Like a native app, screens form a stack inside each tab:
+ *  - each history entry remembers its depth (history.state.kd), so the app
+ *    knows whether a change is a push, a back or a tab switch, and animates it;
+ *  - KD.nav.back() goes back in history, or to the screen's parent when the
+ *    app was opened straight onto a deep screen (nothing to go back to);
+ *  - scroll position is kept per screen and restored on back;
+ *  - tapping the current tab pops to its first screen, or scrolls to the top.
  */
 (function () {
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
   var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings' };
+  var depth = 0;            // depth of the entry on screen
+  var lastKey = null;       // depth|hash of the screen on screen, for scroll memory
+  var scrolls = {};         // depth|hash -> scrollY
+  var pending = null;       // 'push' | 'back' | 'tab' | 'none' for the next render
+  var skipAnim = false;     // a swipe already animated the change
+  var gen = 0;
+  var first = true;         // the screen the app opened on has nothing behind it
 
   function parse(hash) {
     var h = (hash || '').replace(/^#/, '');
@@ -34,40 +50,144 @@
     return h;
   }
 
+  /* The first screen of each tab. */
+  function isRoot(r) {
+    if (r.arg) return false;
+    if (r.view === 'library') return !r.query.pick && !r.query.plan;
+    return ['today', 'workout', 'history', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
+  }
+
+  /* Where back goes when there is no history to go back to. */
+  function parent(r) {
+    var a = r.arg || '';
+    switch (r.view) {
+      case 'overview': return a.indexOf('program:') === 0 ? ['program'] : ['today'];
+      case 'plan': return ['today'];
+      case 'program': return a === 'preview' ? ['setup', '6'] : a === 'review' ? ['program'] : ['today'];
+      case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
+      case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : ['library'];
+      case 'workout': return ['workout'];
+      case 'history': return ['history'];
+      case 'account': return ['settings'];
+      case 'profile': case 'invites': return ['account'];
+      default: return ['today'];
+    }
+  }
+
+  function tabOf(view) { return TAB_OF[view] || view; }
+
+  function reduced() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
+
   function render() {
     var route = parse(location.hash);
     var view = KD.views[route.view] ? route.view : 'today';
+    var st = history.state;
+    var how = pending;
+    pending = null;
+
+    // Work out what kind of move this is from the entry's remembered depth.
+    var newDepth;
+    if (how === 'none' || how === 'tab') newDepth = how === 'tab' ? 0 : depth;
+    else if (st && typeof st.kd === 'number') { newDepth = st.kd; how = how || (st.kd < depth ? 'back' : st.kd > depth ? 'push' : 'none'); }
+    else if (first) { newDepth = 0; how = 'none'; }
+    else { newDepth = isRoot(route) ? 0 : depth + 1; how = how || 'push'; }
+    first = false;
+    if (!st || st.kd !== newDepth) history.replaceState({ kd: newDepth }, '');
+    if (lastKey) scrolls[lastKey] = window.scrollY;
+    depth = newDepth;
+    var key = depth + '|' + location.hash;
+    var sameScreen = key === lastKey;
+    lastKey = key;
+
     if (current && current.leave) current.leave();
     current = KD.views[view];
     var main = document.getElementById('main');
     main.textContent = '';
-    main.scrollTop = 0;
-    var tab = TAB_OF[view] || view;
+    var tab = tabOf(view);
     document.querySelectorAll('#tabs a').forEach(function (a) {
       a.classList.toggle('on', a.dataset.view === tab);
     });
     document.body.dataset.view = view;
-    Promise.resolve(current.render(main, route)).catch(function (e) {
+    document.body.classList.toggle('kd-deep', !isRoot(route));
+
+    var anim = !skipAnim && !sameScreen && !reduced() ? (how === 'push' ? 'kd-in-push' : how === 'back' ? 'kd-in-pop' : how === 'tab' ? 'kd-in-tab' : '') : '';
+    skipAnim = false;
+    main.classList.remove('kd-in-push', 'kd-in-pop', 'kd-in-tab');
+    if (anim) { void main.offsetWidth; main.classList.add(anim); }
+
+    var my = ++gen;
+    var restore = how === 'back' || sameScreen ? (sameScreen ? window.scrollY : scrolls[key] || 0) : 0;
+    if (!sameScreen) window.scrollTo(0, 0);
+    Promise.resolve(current.render(main, route)).then(function () {
+      if (my === gen && restore) window.scrollTo(0, restore);
+    }).catch(function (e) {
       console.error(e);
       main.textContent = 'Something went wrong: ' + e.message;
     });
   }
 
-  KD.nav = {
+  var N = KD.nav = {
     parse: parse,
     href: build,
+    isRoot: isRoot,
+    parent: parent,
     route: function () { return parse(location.hash); },
+    depth: function () { return depth; },
+    /* Can this screen go back (swipe back, back links)? */
+    canBack: function () { return !isRoot(parse(location.hash)); },
+
     /* Push a new history entry, or replace the current one. */
     go: function (view, arg, query, replace) {
       var h = build(view, arg, query);
       if (h === location.hash) return render();
-      if (replace) { history.replaceState(null, '', h); render(); }
-      else location.hash = h;
+      if (replace) {
+        history.replaceState({ kd: isRoot(parse(h)) ? 0 : depth }, '', h);
+        pending = 'none';
+        render();
+      } else location.hash = h;
     },
-    /* Re-render the current screen in place. */
-    refresh: function () { render(); },
+
+    /* Back one screen: history when there is some, else the parent screen. */
+    back: function (opts) {
+      if (opts && opts.animated) skipAnim = true;
+      var r = parse(location.hash);
+      if (depth > 0 && history.state && history.state.kd > 0) { history.back(); return; }
+      var p = parent(r);
+      pending = 'back';
+      history.replaceState({ kd: 0 }, '', build(p[0], p[1] || null));
+      render();
+    },
+
+    /* Re-render the current screen in place, keeping the scroll position. */
+    refresh: function () { pending = 'none'; render(); },
+
     start: function () {
       window.addEventListener('hashchange', render);
+      // Back links go back (so history stays a stack) rather than pushing the parent.
+      document.addEventListener('click', function (e) {
+        var a = e.target.closest && e.target.closest('a.back');
+        if (!a || a.dataset.go || e.defaultPrevented || e.metaKey || e.ctrlKey) return;
+        if (isRoot(parse(location.hash))) return;
+        e.preventDefault();
+        N.back();
+      });
+      // Tabs: switch tabs as a fresh stack; tapping the current tab pops to
+      // its first screen, or scrolls to the top when already there.
+      document.getElementById('tabs').addEventListener('click', function (e) {
+        var a = e.target.closest('a[data-view]');
+        if (!a) return;
+        e.preventDefault();
+        var here = parse(location.hash);
+        if (a.dataset.view === tabOf(here.view)) {
+          if (isRoot(here)) window.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
+          else { pending = 'back'; history.replaceState({ kd: 0 }, '', '#' + a.dataset.view); render(); }
+          return;
+        }
+        if (location.hash === '#' + a.dataset.view) return;
+        pending = 'tab';
+        history.pushState({ kd: 0 }, '', '#' + a.dataset.view);
+        render();
+      });
       render();
     }
   };

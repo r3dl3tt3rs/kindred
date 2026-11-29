@@ -159,7 +159,7 @@
 
         main.appendChild(h('header.page',
           n > 1 ? h('a.back', { href: KD.nav.href('setup', String(n - 1), q.welcome ? { welcome: 1 } : null) }, 'Back')
-            : h('a.back', { href: '#today' }, q.welcome ? 'Skip for now' : 'Today'),
+            : h('a.back', { href: '#today', dataset: q.welcome ? { go: '1' } : null }, q.welcome ? 'Skip for now' : 'Today'),
           h('div.label', 'Step ' + n + ' of ' + STEPS.length),
           h('h1', TITLES[step])));
         main.appendChild(h('div.progress.steps', STEPS.map(function (s, i) {

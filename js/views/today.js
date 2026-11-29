@@ -6,9 +6,31 @@
   var h = KD.h;
   var U = KD.util;
 
+  /* Press and hold a workout card: the quick actions. */
+  function planMenu(t) {
+    var active = KD.workout.current;
+    KD.sheet({ title: t.name, sub: t.items.length + ' exercises · about ' + t.est_minutes + ' min', actions: [
+      { id: 'look', label: 'Look over', fn: function () { KD.nav.go('overview', t.id); } },
+      !active && t.items.length ? { id: 'start', label: 'Start workout now', fn: function () {
+        KD.plans.start(t).then(function () { KD.nav.go('workout'); });
+      } } : null,
+      t.readonly ? { id: 'copy', label: 'Save a copy to edit', fn: function () {
+        KD.plans.copy(t).then(function (c) { KD.toast('Saved to your plans'); KD.nav.go('plan', c.id); });
+      } } : { id: 'edit', label: 'Edit plan', fn: function () { KD.nav.go('plan', t.id); } },
+      t.readonly ? null : { id: 'duplicate', label: 'Duplicate', fn: function () {
+        KD.plans.copy(Object.assign({}, t, { name: t.name + ' copy' })).then(function () { KD.toast('Duplicated'); KD.nav.refresh(); });
+      } },
+      t.readonly ? null : { id: 'delete', label: 'Delete plan', danger: true, fn: function () {
+        KD.confirm('Delete "' + t.name + '"?', 'Delete plan', function () {
+          KD.plans.remove(t.id).then(function () { KD.toast('Plan deleted'); KD.nav.refresh(); });
+        });
+      } }
+    ] });
+  }
+
   function planCard(t, label) {
     var names = t.items.map(function (it) { return it.name; });
-    return h('a.card.tap.plancard' + (label === 'starter' ? '.starter' : ''), { href: KD.nav.href('overview', t.id) },
+    return KD.gestures.longPress(h('a.card.tap.plancard' + (label === 'starter' ? '.starter' : ''), { href: KD.nav.href('overview', t.id) },
       h('div.row',
         h('div.grow',
           h('div.title', t.name),
@@ -17,7 +39,7 @@
             t.items.length + ' exercise' + (t.items.length === 1 ? '' : 's'),
             t.equipment && t.equipment.length ? t.equipment.map(KD.equipLabel).join(', ') : null].filter(Boolean).join(' · ')),
           names.length ? h('div.small', names.join(', ')) : null),
-        h('span.chev', '›')));
+        h('span.chev', '›'))), function () { planMenu(t); });
   }
 
   /* The program card: phase, week, and the next workout. */

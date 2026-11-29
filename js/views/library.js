@@ -84,7 +84,7 @@
 
     main.appendChild(h('header.page',
       mode.kind === 'workout' ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout'))
-        : mode.kind === 'plan' ? h('div.row', h('h1', 'Add to plan'), h('a.btn.primary#plan-back', { href: KD.nav.href('plan', mode.id) }, 'Done'))
+        : mode.kind === 'plan' ? h('div.row', h('h1', 'Add to plan'), h('button.btn.primary#plan-back', { onclick: function () { KD.nav.back(); } }, 'Done'))
         : h('h1', 'Library'),
       h('input.search', { type: 'search', name: 'q', placeholder: 'Search ' + KD.library.list.length + ' exercises', value: f.q,
         autocomplete: 'off', oninput: KD.util.debounce(change, 150) }),
@@ -106,7 +106,7 @@
       return;
     }
     main.appendChild(h('header.page',
-      h('button.back', { onclick: function () { history.length > 1 ? history.back() : KD.nav.go('library'); } }, 'Back'),
+      h('button.back', { onclick: function () { KD.nav.back(); } }, 'Back'),
       h('h1', ex.name),
       h('div.tags',
         ex.primary_muscles.map(function (m) { return h('span.tag', KD.cap(m)); }),
@@ -116,7 +116,8 @@
 
     if (ex.image_urls.length) {
       main.appendChild(h('div.demo', ex.image_urls.map(function (u, i) {
-        return h('img', { src: u, alt: ex.name + ' position ' + (i + 1), loading: 'lazy' });
+        return h('img', { src: u, alt: ex.name + ' position ' + (i + 1), loading: 'lazy',
+          onclick: function () { KD.viewer(ex.image_urls, i); } });
       })));
     }
     var mode = modeOf(route);
