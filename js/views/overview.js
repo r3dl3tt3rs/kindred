@@ -37,7 +37,8 @@
         main.appendChild(h('section.hero',
           hero && hero.image_urls[0] ? h('img.heroimg', { src: hero.image_urls[0], alt: '' }) : null,
           h('div.herotext',
-            h('div.label', prog ? prog.phase_name + ' · Week ' + (prog.week + 1) + ' of ' + prog.weeks + ' · ' + prog.week_label
+            h('div.label', prog ? (prog.date ? KD.schedule.parse(prog.date).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' · ' : '')
+              + 'Week ' + (prog.week + 1) + ' of ' + prog.weeks + ' · ' + prog.week_label
               : t.readonly && KD.plans.isStarter(t.id) ? 'Starter workout' : t.from_session ? 'Repeat a workout' : 'Your plan'),
             h('h1#overview-name', t.name),
             h('div.herometa',
@@ -63,6 +64,7 @@
               thumb(it.exercise_key),
               h('div.body', h('div.title', it.name),
                 h('div.sub' + (prog ? '.wrap' : ''), prog ? targetLine(it) : KD.planMath.describeItem(it)),
+                prog ? KD.week.change(it) : null,
                 prog && it.why ? h('div.small.why', it.why) : null),
               h('span.mins', '~' + Math.max(1, Math.round(KD.planMath.itemSeconds(it) / 60)) + ' min'));
           })) : h('p.sub', 'No exercises yet.')));

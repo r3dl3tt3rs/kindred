@@ -22,8 +22,11 @@
   }
 
   function renderProgress(main) {
-    return Promise.all([KD.workout.history(), KD.db.all('session_sets')]).then(function (r) {
+    return Promise.all([KD.workout.history(), KD.db.all('session_sets'), KD.programs.active()]).then(function (r) {
+      return (r[2] ? KD.programs.state(r[2]) : Promise.resolve(null)).then(function (st) { r.push(st); return r; });
+    }).then(function (r) {
       var list = r[0];
+      var marks = r[2] && r[3] ? KD.programs.marks(KD.programs.calendar(r[2], r[3])) : {};
       var doneIds = {};
       list.forEach(function (s) { doneIds[s.id] = true; });
       var allSets = r[1].filter(function (x) { return doneIds[x.session_id]; });
@@ -34,8 +37,9 @@
 
       main.appendChild(h('section.card',
         h('h3.first', 'Workout consistency'),
-        KD.week.strip({ label: 'Last week', monday: KD.week.monday(new Date(), -1), active: active }),
-        KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: active })));
+        KD.week.strip({ label: 'Last week', monday: KD.week.monday(new Date(), -1), active: active, planned: marks }),
+        KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: active, planned: marks }),
+        h('p.hint.legend', r[2] ? 'Tap a day to see its workout. Ringed days have a program workout planned.' : 'Tap a day to see what you did.')));
 
       var now = Date.now();
       var cur = windowStats(list, now - 30 * DAY, now + DAY);
@@ -159,7 +163,7 @@
       }
 
       if (justDone) {
-        main.appendChild(h('a.card.tap.weekcard', { href: '#history' },
+        main.appendChild(h('div.card.weekcard',
           KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(r[3]) })));
       }
 
@@ -171,9 +175,14 @@
         return h('div.card',
           h('div.row', h('div.title', h('a', { href: KD.nav.href('library', it.exercise_key) }, it.name)),
             g.length ? h('span.sub', KD.units.formatVolume(KD.stats.volume(g), u)) : null),
+          it.target_weight || it.reps_low ? h('div.small.target', 'Suggested ' + it.sets + ' x '
+            + (it.duration_s ? it.duration_s + ' s' : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high : it.reps)
+            + (it.target_weight ? ' @ ' + KD.units.format(it.target_weight, u) : '')) : null,
           g.length ? h('ol.sets', g.map(function (x, i) {
+            var off = it.target_weight && x.weight && Math.abs(x.weight - it.target_weight) > 0.01;
             return h('li', h('span.setno', 'Set ' + (i + 1)),
-              h('span.what', x.duration_s ? x.duration_s + ' s' : (x.reps || 0) + ' reps' + (x.weight ? ' @ ' + KD.units.format(x.weight, u) : '')));
+              h('span.what', x.duration_s ? x.duration_s + ' s' : (x.reps || 0) + ' reps' + (x.weight ? ' @ ' + KD.units.format(x.weight, u) : '')),
+              off ? h('span.rated', 'your call') : null);
           })) : h('div.sub', 'Skipped'));
       })));
       if (s.notes) main.appendChild(h('section', h('h3', 'Notes'), h('p.notes', s.notes)));

@@ -59,6 +59,12 @@ until then everything is local on the device.
   `js/core/training.js`. Program workouts are worked out fresh from the plan
   plus logged sets (`js/features/programs.js`); weights progress only from
   what was logged and rated.
+- Program calendar (`js/logic/schedule.js`): each program day has a weekday
+  (`data.schedule`), each program week a calendar week (`phase.anchors`).
+  When a calendar week ends, unfinished days are marked missed (unless none
+  were done; then the week moves). A week's targets are made once when it
+  begins (`phase.plans`) and compared with the week before (up, down, same,
+  new, assumed). Unlogged exercises keep their target, marked as assumed.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
 - The workout timer stores timestamps, never a running count.
@@ -83,7 +89,8 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    errors. `--shots` saves screenshots to `screenshots/` (ignored by git).
    Accounts and sync run against `tools/fake-supabase.js`, never a real
    project; `--accounts` runs only those, `--programs` only the program flow,
-   `--gestures` only touch gestures and navigation.
+   `--gestures` only touch gestures and navigation, `--weekly` the program
+   calendar and week-to-week targets.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

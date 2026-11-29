@@ -1,4 +1,4 @@
 {
-  "version": "0.5.0",
-  "notes": "Feels like an app: swipe back, smooth transitions, press and hold menus, pull to refresh."
+  "version": "0.6.0",
+  "notes": "Workouts have days of the week, tap a day to see its workout, and each week's plan is built from the last, with increases marked."
 }

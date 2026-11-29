@@ -4,7 +4,7 @@
  *   #overview/<plan id>  #plan/new  #plan/<id>  #library?plan=<id>
  *   #workout  #workout/finish  #history  #history/<session id>?done=1  #settings
  *   #setup/<step>  #program  #program/preview  #program/review
- *   #account[?invite=<code>]  #profile  #invites
+ *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *
  * Like a native app, screens form a stack inside each tab:
  *  - each history entry remembers its depth (history.state.kd), so the app
@@ -18,7 +18,7 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', account: 'settings', profile: 'settings', invites: 'settings', day: 'history' };
   var depth = 0;            // depth of the entry on screen
   var lastKey = null;       // depth|hash of the screen on screen, for scroll memory
   var scrolls = {};         // depth|hash -> scrollY
@@ -67,7 +67,7 @@
       case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
       case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : ['library'];
       case 'workout': return ['workout'];
-      case 'history': return ['history'];
+      case 'history': case 'day': return ['history'];
       case 'account': return ['settings'];
       case 'profile': case 'invites': return ['account'];
       default: return ['today'];

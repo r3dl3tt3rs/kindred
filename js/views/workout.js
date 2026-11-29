@@ -9,6 +9,7 @@
   var U = KD.util;
   var ticker = null;
   var drafts = {};       // item id -> { reps, weight (display units), duration_s }
+  var nudged = {};       // session id -> the skip reminder was shown
   var showSteps = false;
   var alerted = null;    // rest_until value we already beeped for
 
@@ -186,7 +187,8 @@
           onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx - 1 }).then(render); } }, '‹'),
         h('div.grow',
           h('h2', ex ? h('a', { href: KD.nav.href('library', item.exercise_key) }, item.name) : item.name),
-          h('div.sub', 'Target ' + target + ' · rest ' + item.rest_s + ' s')),
+          h('div.sub', 'Target ' + target + ' · rest ' + item.rest_s + ' s'),
+          item.change ? KD.week.change(item) : null),
         h('button.nav', { 'aria-label': 'Next exercise', disabled: idx === s.items.length - 1,
           onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, '›')));
 
@@ -245,7 +247,12 @@
     card.appendChild(h('div.row.small-actions',
       h('button.link', { onclick: function () { item.sets += 1; KD.workout.patch({}).then(render); } }, 'Add a set'),
       mine.length < item.sets && idx < s.items.length - 1
-        ? h('button.link', { onclick: function () { showSteps = false; KD.workout.patch({ cursor: idx + 1 }).then(render); } }, 'Skip exercise')
+        ? h('button.link#skip-exercise', { onclick: function () {
+          showSteps = false;
+          // A gentle nudge, once a workout: what is logged shapes next week.
+          if (s.program_id && !nudged[s.id] && !mine.length) { nudged[s.id] = true; KD.toast('Skipped. Kindred builds next week from what you log, so this one keeps its target.'); }
+          KD.workout.patch({ cursor: idx + 1 }).then(render);
+        } }, 'Skip exercise')
         : null,
       h('button.link.danger', { onclick: function () { KD.workout.removeItem(item.id).then(render); } }, 'Remove')));
 
@@ -304,6 +311,16 @@
         stat('Exercises', sum.exercises),
         stat('Sets', sum.sets),
         stat('Volume', KD.units.formatVolume(sum.volume, u))));
+      if (s.program_id) {
+        var empty = s.items.filter(function (it) { return !sets.some(function (x) { return x.item_id === it.id; }); }).length;
+        var unrated = sets.filter(function (x) { return x.rir == null && !x.duration_s; }).length;
+        if (empty || unrated) {
+          main.appendChild(h('p.notice.soft.reminder#finish-reminder',
+            [empty ? empty + ' exercise' + (empty === 1 ? ' has' : 's have') + ' no sets logged, so next week keeps ' + (empty === 1 ? 'its' : 'their') + ' targets.' : null,
+             unrated ? unrated + ' set' + (unrated === 1 ? ' is' : 's are') + ' not rated. Ratings help Kindred decide when to add weight.' : null].filter(Boolean).join(' ') +
+            ' Go back to log them, or save as is.'));
+        }
+      }
       main.appendChild(h('section.form',
         h('label', 'Name', name),
         h('div.label', 'Effort (1 easy, 10 all out)'), chips,
