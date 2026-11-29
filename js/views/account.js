@@ -96,7 +96,7 @@
     function draw(s) {
       line.textContent = s.syncing ? 'Syncing...'
         : s.error ? s.error
-        : s.lastSync ? 'Backed up ' + KD.util.time(s.lastSync) + (s.pending ? ', ' + s.pending + ' change' + (s.pending === 1 ? '' : 's') + ' waiting' : '')
+        : s.lastSync ? 'Backed up ' + KD.util.time(s.lastSync) + (s.pending ? ', ' + s.pending + ' change' + (s.pending === 1 ? '' : 's') + ' waiting' : '') + (s.lastRemoved ? '. Removed ' + s.lastRemoved + ' deleted on another device' : '')
         : 'Not synced yet on this device.';
     }
     draw(st);

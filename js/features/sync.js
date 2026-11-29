@@ -8,6 +8,9 @@
  * pull: brings the member's own setup answers, plans, programs, sessions and sets down, so a new
  *       device or a reinstall gets its history back. Rows with changes still
  *       queued, and the workout in progress, are never overwritten.
+ *       Plans, programs and workouts that are gone from the server (deleted
+ *       on another device) are removed here too, unless they still have
+ *       changes queued. The count is kept in state.lastRemoved.
  *
  * Runs only for signed-in members, a few seconds after each change, when the
  * app opens or comes back online, and from Settings.
@@ -168,22 +171,52 @@
         });
       }
 
+      // Supabase returns at most 1000 rows a request; a full page may not be
+      // everything, so nothing is removed from a table that hit the cap.
+      var CAP = 1000;
+      var removed = 0;
+      function prune(table, rows) {
+        if (rows.length >= CAP) return Promise.resolve([]);
+        var have = {};
+        rows.forEach(function (r) { have[r.id] = true; });
+        return KD.db.all(table).then(function (locals) {
+          var gone = locals.filter(function (l) {
+            return !have[l.id] && !queued[table + '/' + l.id] && l.id !== activeId && (table !== 'athlete_profiles');
+          }).map(function (l) { return l.id; });
+          removed += gone.length;
+          return KD.db.delRaw(table, gone).then(function () { return gone; });
+        });
+      }
+
       var got = 0;
-      function table(name, col) {
+      function table(name, col, removeGone) {
         return function () {
           return sb.from(name).select('*').eq(col, uid).then(check)
-            .then(function (rows) { return merge(name, rows || []); }).then(function (n) { got += n; });
+            .then(function (rows) {
+              rows = rows || [];
+              return merge(name, rows).then(function (n) { got += n; return removeGone ? prune(name, rows) : null; });
+            });
         };
       }
       return Promise.resolve()
         .then(table('athlete_profiles', 'user_id'))
-        .then(table('workout_templates', 'owner_id'))
-        .then(table('programs', 'owner_id'))
+        .then(table('workout_templates', 'owner_id', true))
+        .then(table('programs', 'owner_id', true))
         .then(function () { return sb.from('sessions').select('*').eq('user_id', uid).then(check); })
         .then(function (sessions) {
           sessions = sessions || [];
           return merge('sessions', sessions).then(function (n) {
             got += n;
+            // A workout deleted elsewhere takes its sets with it.
+            return prune('sessions', sessions).then(function (gone) {
+              if (!gone.length) return;
+              var g = {};
+              gone.forEach(function (id) { g[id] = true; });
+              return KD.db.all('session_sets').then(function (all) {
+                return KD.db.delRaw('session_sets', all.filter(function (x) { return g[x.session_id] && !queued['session_sets/' + x.id]; }).map(function (x) { return x.id; }));
+              });
+            });
+          }).then(function () {
             var ids = sessions.map(function (s) { return s.id; });
             return chunk(ids, 100).reduce(function (p, part) {
               return p.then(function () {
@@ -192,7 +225,7 @@
               });
             }, Promise.resolve());
           });
-        }).then(function () { return got; });
+        }).then(function () { S.state.lastRemoved = removed; return got + removed; });
     });
   }
 
@@ -226,7 +259,7 @@
         .then(function () { return opts.pull === false ? 0 : pull(); })
         .then(function (n) { result.got = n || 0; return S.pending(); })
         .then(function (left) {
-          status({ syncing: false, lastSync: new Date().toISOString(), error: null, pending: left, lastGot: result.got });
+          status({ syncing: false, lastSync: new Date().toISOString(), error: null, pending: left, lastGot: result.got, lastRemoved: opts.pull === false ? 0 : S.state.lastRemoved });
           return result;
         }, function (e) {
           console.warn('Sync failed', e);

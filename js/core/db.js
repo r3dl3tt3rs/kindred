@@ -113,6 +113,16 @@
       });
     },
 
+    /* Remove rows without queueing a delete. Used by sync when a row was
+     * deleted on another device. */
+    delRaw: function (store, ids) {
+      if (!ids.length) return Promise.resolve();
+      return tx([store], 'readwrite').then(function (t) {
+        ids.forEach(function (id) { t.objectStore(store).delete(id); });
+        return done(t);
+      });
+    },
+
     /* Remove handled outbox entries by their seq numbers. */
     outboxDone: function (seqs) {
       if (!seqs.length) return Promise.resolve();
