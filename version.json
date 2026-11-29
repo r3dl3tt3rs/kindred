@@ -1,4 +1,4 @@
 {
-  "version": "0.7.0",
-  "notes": "Workouts open as a sheet over the app with a mini player you can pull up, and a new This week tab."
+  "version": "0.8.0",
+  "notes": "Workout statistics (beta): streaks, records, strength trends, weekly charts and muscle balance."
 }
