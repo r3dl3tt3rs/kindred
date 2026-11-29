@@ -160,16 +160,35 @@
     },
 
     /* The few numbers a friend would see on your profile later. share (from
-     * prefs) switches parts off; a part switched off is left out, not zeroed. */
-    card: function (st, share) {
+     * prefs) switches parts off; a part switched off is left out, not zeroed.
+     * st may be null (no workouts yet). athlete (setup answers) gives the body
+     * stats, which are shared only when switched on (off by default). */
+    card: function (st, share, athlete, now) {
       share = share || {};
-      var on = function (k) { return share[k] !== false; };
+      var on = function (k) { return share[k] !== false && share[k] != null; };
+      var dflt = function (k) { return share[k] !== false; };
+      var a = athlete || {};
+      var year = new Date(now || Date.now()).getFullYear();
       return {
-        workouts: on('workouts') ? st.totals.workouts : null,
-        streak: on('streak') ? st.streak.current : null,
-        perWeek: on('perWeek') ? st.perWeek : null,
-        top: on('lifts') ? st.records.slice(0, 3).map(function (r) { return { name: r.name, weight: r.weight, reps: r.reps }; }) : []
+        workouts: st && dflt('workouts') ? st.totals.workouts : null,
+        streak: st && dflt('streak') ? st.streak.current : null,
+        perWeek: st && dflt('perWeek') ? st.perWeek : null,
+        top: st && dflt('lifts') ? st.records.slice(0, 3).map(function (r) { return { name: r.name, weight: r.weight, reps: r.reps }; }) : [],
+        height_cm: on('height') && a.height_cm ? a.height_cm : null,
+        weight_kg: on('weight') && a.weight_kg ? a.weight_kg : null,
+        age: on('age') && a.birth_year ? year - a.birth_year : null
       };
+    },
+
+    /* Keep only the lifts you track (KD.library.tracked) in the parts of the
+     * stats that are about lifts: records, new bests and strength trends.
+     * Totals, volume and streaks still count every exercise. */
+    trackedOnly: function (st, isTracked) {
+      return Object.assign({}, st, {
+        records: st.records.filter(function (r) { return isTracked(r.key); }),
+        recent: st.recent.filter(function (r) { return isTracked(r.key); }),
+        lifts: st.lifts.filter(function (l) { return isTracked(l.key); })
+      });
     },
 
     /* Lift progress over a range. For each weighted exercise logged in the

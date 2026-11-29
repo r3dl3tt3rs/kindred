@@ -2,8 +2,9 @@
  *   #me
  * The editor for name, handle, bio and photo is #profile. What friends see is
  * your stats card (KD.insights.card) with each part switchable here (prefs
- * 'share'). Nothing is shared until the timeline exists; the switches are
- * ready for it. */
+ * 'share'). Height, weight and age come from the setup answers and are off
+ * until switched on. Nothing is shared until the timeline exists; the
+ * switches are ready for it. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -18,23 +19,38 @@
   }
 
   /* The card a friend would see. */
-  function friendCard(prof, st, sh) {
-    var c = st ? KD.insights.card(st, sh) : null;
+  function friendCard(prof, st, sh, athlete) {
+    var c = KD.insights.card(st, sh, athlete);
     var u = KD.prefs.get('units');
     var nums = [];
     if (c && c.workouts != null) nums.push(h('div', h('div.v', String(c.workouts)), h('div.k', 'workouts')));
     if (c && c.streak != null) nums.push(h('div', h('div.v', String(c.streak)), h('div.k', 'week streak')));
     if (c && c.perWeek != null) nums.push(h('div', h('div.v', String(c.perWeek)), h('div.k', 'a week')));
+    var body = [];
+    if (c.height_cm) body.push(h('span.chip#fc-height', KD.units.formatHeight(c.height_cm, u)));
+    if (c.weight_kg) body.push(h('span.chip#fc-weight', KD.units.format(c.weight_kg, u)));
+    if (c.age) body.push(h('span.chip#fc-age', c.age + ' years old'));
     var priv = prof && prof.visibility === 'private';
     return h('div.card.statcard.friendcard#friend-card',
       h('div.row', KD.avatar(prof),
         h('div.grow', h('div.sc-name', (prof && prof.display_name) || 'You'), prof && prof.handle ? h('div.sub', '@' + prof.handle) : null),
         h('span.badge' + (priv ? '' : '.best'), priv ? 'Only you' : prof ? 'Members' : 'Preview')),
       prof && prof.bio ? h('p.small.bio', prof.bio) : null,
+      body.length ? h('div.chips.fc-body', body) : null,
       nums.length ? h('div.sc-big', nums) : h('p.small.muted', st ? 'No stats shown.' : 'Your stats appear here after your first workout.'),
-      c && c.top.length ? h('div.sc-lifts', c.top.map(function (t) {
+      c.top.length ? h('div.sc-lifts', c.top.map(function (t) {
         return h('div.sc-lift', h('span', t.name), h('strong', KD.units.format(t.weight, u) + ' x ' + t.reps));
       })) : null);
+  }
+
+  function shareList(items, sh, redraw) {
+    return h('div.switches', items.map(function (it) {
+      var on = it.body ? sh[it.id] === true : sh[it.id] !== false;
+      return switchRow(it, on, function (v) {
+        sh[it.id] = v;
+        KD.prefs.set('share', Object.assign({}, sh)).then(redraw);
+      });
+    }));
   }
 
   KD.views.me = {
@@ -43,7 +59,7 @@
         var sessions = r[1], sets = r[2], athlete = r[3];
         var member = C.isMember && C.isMember();
         var prof = member ? C.state.profile : null;
-        var st = sessions.length ? KD.insights.compute(sessions, sets, KD.library.get, Date.now()) : null;
+        var st = sessions.length ? KD.insights.trackedOnly(KD.insights.compute(sessions, sets, KD.library.get, Date.now()), KD.library.tracked) : null;
         var sh = share();
 
         // Who you are.
@@ -63,30 +79,32 @@
         }
 
         // What friends will see, and the switches.
-        var cardBox = h('div', friendCard(prof, st, sh));
+        var a = athlete || {};
+        var cardBox = h('div', friendCard(prof, st, sh, a));
+        function redraw() {
+          cardBox.textContent = '';
+          cardBox.appendChild(friendCard(prof, st, sh, a));
+        }
         main.appendChild(h('section#share',
           h('h3', 'What friends will see'),
           h('p.sub', 'Friends are not on Kindred yet, so nothing is shared. When they join, this card is what they see. Switch off anything you want to keep to yourself.'),
           cardBox,
-          h('div.switches', KD.config.shareItems.map(function (it) {
-            return switchRow(it, sh[it.id] !== false, function (on) {
-              sh[it.id] = on;
-              KD.prefs.set('share', Object.assign({}, sh)).then(function () {
-                cardBox.textContent = '';
-                cardBox.appendChild(friendCard(prof, st, sh));
-              });
-            });
-          })),
+          shareList(KD.config.shareItems.filter(function (it) { return !it.body; }), sh, redraw),
+          h('h4.sw-head', 'Body stats'),
+          h('p.small', 'Off unless you turn them on. Change the numbers in your setup answers.'),
+          shareList(KD.config.shareItems.filter(function (it) { return it.body; }).map(function (it) {
+            var have = it.id === 'height' ? a.height_cm : it.id === 'weight' ? a.weight_kg : a.birth_year;
+            return have ? it : Object.assign({}, it, { sub: 'Not in your setup answers yet' });
+          }), sh, redraw),
           member ? h('a.link#visibility-link', { href: '#profile' }, prof.visibility === 'private' ? 'Your profile is hidden from other members. Change' : 'Every Kindred member can find your profile. Change') : null));
 
         // Private to you.
-        var a = athlete || {};
         main.appendChild(h('section#private',
           h('h3', 'Only you see this'),
           h('a.card.tap#answers-link', { href: '#answers' }, h('div.row', h('div.grow', h('div.title', 'Setup answers'),
             h('div.sub', KD.athlete.complete(a) ? 'Goal, schedule, equipment and body stats. Tap to see or change them.' : 'Not finished yet. Tap to answer the rest.')),
             h('span.chev', '›'))),
-          h('p.hint', 'Never shown to anyone: your email, age, height, weight and other setup answers.')));
+          h('p.hint', 'Never shown to anyone: your email, goal, schedule, equipment and limits. Height, weight and age only if you switch them on above.')));
 
         if (C.configured && C.configured()) {
           main.appendChild(h('a.card.tap#me-account', { href: '#account' }, h('div.row', h('div.grow', h('div.title', 'Account'),
