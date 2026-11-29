@@ -32,6 +32,31 @@
     return !!ex && (KD.config.timedCategories.indexOf(ex.category) >= 0 || KD.config.timedForces.indexOf(ex.force) >= 0);
   };
 
+  /* Bodyweight moves (pull-ups, dips, push-ups): no equipment and counted in reps. */
+  lib.isBodyweight = function (ex) {
+    return !!ex && ex.equipment.length === 1 && ex.equipment[0] === 'none' && !lib.isTimed(ex);
+  };
+
+  /* Exercises whose weight means different things on different machines
+   * (Smith machines, cable stacks, plate-loaded machines). The owner sets
+   * this per exercise; Smith machines start switched on. Kept in prefs
+   * ('varies': { key: true|false }). */
+  lib.canVary = function (ex) {
+    return !!ex && !lib.isTimed(ex) && !lib.isBodyweight(ex) &&
+      (/smith/i.test(ex.name) || ex.equipment.some(function (e) { return ['machine', 'cable', 'other'].indexOf(e) >= 0; }));
+  };
+  lib.varies = function (key) {
+    var m = KD.prefs.get('varies') || {};
+    if (m[key] != null) return !!m[key];
+    var ex = lib.get(key);
+    return !!ex && /smith/i.test(ex.name);
+  };
+  lib.setVaries = function (key, on) {
+    var m = Object.assign({}, KD.prefs.get('varies') || {});
+    m[key] = !!on;
+    return KD.prefs.set('varies', m);
+  };
+
   /* filters: { q, muscle, equipment, level, category } */
   lib.search = function (f) {
     f = f || {};

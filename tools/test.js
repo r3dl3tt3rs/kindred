@@ -43,8 +43,8 @@ async function run(browser, base, name, viewport, touch) {
   await ctx.route(/supabase\.co/, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  page.on('pageerror', (e) => errors.push(e.message + ' ' + (e.stack || '').split('\n').slice(1, 3).join(' ')));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text() + ' @' + JSON.stringify(m.location())); });
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `${name}-${n}.png`), fullPage: false }); };
   const visible = (sel) => page.locator(sel).first().isVisible();
 
@@ -179,8 +179,32 @@ async function run(browser, base, name, viewport, touch) {
     await page.click('#skip-rest');
     await page.waitForSelector('#rest', { state: 'detached' });
   }
-  const cursor = await page.evaluate(() => KD.workout.current.cursor);
-  check(cursor === 1, 'After 3 sets the player moves to the next exercise');
+  check(await page.evaluate(() => KD.workout.current.cursor) === 0, 'After the last set the player stays to ask how it felt');
+  check(await page.locator('#rate.final').count() === 1 && await page.locator('#done-set').count() === 0, 'The last set gets a rating, and no "Done set 4"');
+  check(/Next: /.test(await page.textContent('#next-exercise')), 'and a button to the next exercise');
+  await page.click('#rate.final button[data-value="good"]');
+  await page.waitForFunction(() => KD.workout.current.cursor === 1);
+  check(await page.evaluate(async () => (await KD.workout.sets())[2].rir) === 2, 'Rating the last set saves it and moves to the next exercise');
+
+  // Tap a logged set to fix it.
+  await page.evaluate(() => KD.workout.patch({ cursor: 0 }));
+  await page.locator('#done-set, #next-exercise').first().waitFor();
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('#sets li');
+  await page.locator('#sets li').nth(1).click();
+  await page.waitForSelector('.sheet input[name="edit-weight"]');
+  await page.fill('.sheet input[name="edit-weight"]', '22.5');
+  await page.click('.sheet button[aria-label="More Reps"]');
+  await page.click('.sheet .ratechips button[data-value="hard"]');
+  await page.click('.sheet-btn[data-action="save"]');
+  await page.waitForFunction(async () => (await KD.workout.sets())[1].weight === 22.5);
+  const edited = await page.evaluate(async () => (await KD.workout.sets())[1]);
+  check(edited.weight === 22.5 && edited.reps === 12 && edited.rir === 1, 'Editing a set changes its weight, reps and rating (' + [edited.reps, edited.weight, edited.rir] + ')');
+  await page.waitForFunction(() => /12 reps @ 22.5 kg/.test(document.querySelector('#sets').textContent));
+  check(true, 'The edited set shows its new numbers');
+  await page.evaluate(() => KD.workout.patch({ cursor: 1 }));
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('#done-set');
 
   // Add an exercise from the library
   await page.click('#add-exercise');
@@ -772,12 +796,12 @@ async function gestures(browser, base) {
   await page.click('#skip-rest').catch(() => {});
   await page.waitForSelector('#rest', { state: 'detached' }).catch(() => {});
   await page.waitForTimeout(500);
-  const [lx, ly] = await center('#sets li');
-  await hold(lx, ly);
-  await page.waitForSelector('.sheet');
-  await page.click('.sheet-btn[data-action="hard"]');
+  await page.locator('#sets li .what').first().click();
+  await page.waitForSelector('.sheet .ratechips');
+  await page.click('.sheet .ratechips button[data-value="hard"]');
+  await page.click('.sheet-btn[data-action="save"]');
   await page.waitForFunction(async () => (await KD.workout.sets())[0].rir === 1);
-  check(true, 'Holding a logged set lets you rate it');
+  check(true, 'Tapping a logged set lets you rate it');
   await page.evaluate(() => KD.workout.abandon());
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -1209,15 +1233,23 @@ async function overlay(browser, base) {
   await page.waitForSelector('#start-workout');
   await page.click('#start-workout');
   await page.waitForSelector('#player-sheet #done-set');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(650);
   check(await visible('#player-sheet'), 'Starting a workout slides the player up over the app');
+  const look = await page.evaluate(() => {
+    const sh = document.getElementById('player-sheet'), cs = getComputedStyle(sh), sc = getComputedStyle(document.getElementById('player-scrim'));
+    return { top: sh.getBoundingClientRect().top, radius: parseFloat(cs.borderTopLeftRadius), bg: cs.backgroundColor, app: getComputedStyle(document.body).backgroundColor, scrim: Number(sc.opacity), blur: cs.backdropFilter || cs.webkitBackdropFilter };
+  });
+  check(look.top >= 30 && look.radius >= 20, 'The sheet stops short of the top with rounded corners (' + look.top + ' px, ' + look.radius + ' px)');
+  check(look.bg !== look.app && /rgba/.test(look.bg) && /blur/.test(look.blur), 'It has its own see-through, blurred surface (' + look.bg + ' over ' + look.app + ')');
+  check(look.scrim > 0.9, 'and the app behind it is dimmed');
   check(await page.locator('#main #overview-name').count() === 1, 'The screen underneath stays as it was');
   check(await page.locator('#player-sheet .flip.hero').count() === 1 && await page.locator('#player-sheet .progress').count() === 1, 'Full player shows the demo and the workout progress bar');
   await shot('1-full');
+  if (SHOTS) { await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(100); await shot('1-full-dark'); await page.emulateMedia({ colorScheme: 'light' }); }
 
   await page.click('#player-down');
   await page.waitForFunction(() => !KD.overlay.isOpen());
-  await page.waitForTimeout(350);
+  await page.waitForTimeout(550);
   check(!(await visible('#player-sheet')), 'Minimize tucks the player away');
   check(/#overview\//.test(page.url()), 'and goes back to the screen underneath');
   check(await visible('#mini-player'), 'A mini player stays above the tabs');
@@ -1238,16 +1270,16 @@ async function overlay(browser, base) {
   // Tap the mini player to open; drag the sheet down to close.
   await page.click('#mini-player');
   await page.waitForSelector('#player-sheet #done-set');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(650);
   check(/#workout$/.test(page.url()), 'Tapping the mini player opens the workout');
-  await drag(200, 30, 200, 420);
+  await drag(200, 50, 200, 420);
   await page.waitForFunction(() => !KD.overlay.isOpen(), null, { timeout: 2000 }).catch(() => {});
   check(/#week$/.test(page.url()) && !(await page.evaluate(() => KD.overlay.isOpen())), 'Dragging the sheet down tucks it away');
   const mb = await page.locator('#mini-player').boundingBox();
   await drag(200, mb.y + 30, 200, mb.y - 80, 8, 14);
   await page.waitForFunction(() => KD.overlay.isOpen(), null, { timeout: 2000 }).catch(() => {});
   check(await page.evaluate(() => KD.overlay.isOpen()), 'Flicking the mini player up opens it');
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(650);
 
   // Log a set, then finish.
   await page.click('#done-set');
@@ -1270,6 +1302,31 @@ async function overlay(browser, base) {
   await p2.click('#player-down');
   await p2.waitForFunction(() => !KD.overlay.isOpen());
   check(/#today$/.test(p2.url()), 'and minimizing lands on Today');
+  await p2.click('#mini-player');
+  await p2.waitForSelector('#player-sheet #done-set');
+  await p2.waitForTimeout(650);
+  // Push-ups: bodyweight by default, weight only if added.
+  check(await p2.locator('#add-weight').count() === 1 && await p2.locator('input[name="weight"]').count() === 0, 'Push-ups start at bodyweight, with no weight to type');
+  await p2.click('#done-set');
+  await p2.waitForSelector('#sets li');
+  check(/10 reps · bodyweight/.test(await p2.textContent('#sets')), 'A bodyweight set reads "10 reps · bodyweight"');
+  await p2.click('#skip-rest');
+  await p2.click('#add-weight');
+  await p2.waitForSelector('input[name="weight"]');
+  await p2.fill('input[name="weight"]', '10');
+  await p2.dispatchEvent('input[name="weight"]', 'change');
+  await p2.click('#done-set');
+  await p2.waitForFunction(() => document.querySelectorAll('#sets li').length === 2);
+  check(/10 reps \+ 10 kg/.test(await p2.textContent('#sets')), 'Added weight is logged on top of bodyweight (10 reps + 10 kg)');
+  // The last planned set: rate it, then the workout is complete.
+  check(await p2.locator('#done-set').count() === 0 && await p2.locator('#all-done').count() === 1, 'After the last planned set it stops asking for more');
+  await p2.click('#rate button[data-value="hard"]');
+  await p2.waitForSelector('#workout-complete');
+  check(/#workout\/finish$/.test(p2.url()) && /Workout complete/.test(await p2.textContent('#player-sheet h1')), 'Rating the last set goes to Workout complete');
+  check(!(await p2.evaluate(() => KD.workout.current.rest_until)), 'with no rest timer left running');
+  await p2.click('#save-workout');
+  await p2.waitForSelector('#summary-done');
+  check(/#history\//.test(p2.url()), 'then saving shows the summary');
   await p2.close();
 
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -1383,7 +1440,14 @@ async function engine(browser, base) {
       deload: S([{ weight: 60, reps: 10 }], wk[4]).weight,
       deloadSets: P.weekRx(it, wk[4]).sets, pushSets: P.weekRx(it, wk[3]).sets,
       first: P.suggest(it, [], { week: wk[0], now, roundKg: 2.5, bodyKg: 80, experience: 'beginner' }, c).weight,
-      lbStep: P.suggest(it, [{ at, sets: [{ weight: 45.36, reps: 10 }, { weight: 45.36, reps: 10 }] }], { week: wk[1], now, roundKg: KD.units.fromDisplay(5, 'lb') }, c).weight
+      lbStep: P.suggest(it, [{ at, sets: [{ weight: 45.36, reps: 10 }, { weight: 45.36, reps: 10 }] }], { week: wk[1], now, roundKg: KD.units.fromDisplay(5, 'lb') }, c).weight,
+      feel: (() => {
+        const cv = Object.assign({}, c, { varies: () => true });
+        const top = P.suggest(it, [{ at, sets: [{ weight: 60, reps: 10, rir: 2 }, { weight: 60, reps: 10, rir: 2 }] }], { week: wk[1], now, roundKg: 2.5 }, cv);
+        const grind = P.suggest(it, [{ at, sets: [{ weight: 60, reps: 4, rir: 0 }] }], { week: wk[1], now, roundKg: 2.5 }, cv);
+        return [top.weight, top.feel, grind.feel, KD.schedule.change({ weight: 60 }, top, true), KD.schedule.change({ weight: 60 }, grind, true)].join(',');
+      })(),
+      smith: [KD.library.varies(P.key('Smith_Machine_Bench_Press')), KD.library.varies(P.key('Barbell_Squat')), KD.library.canVary(KD.library.get(P.key('Pullups'))), KD.library.isBodyweight(KD.library.get(P.key('Pullups')))].join(',')
     };
   });
   check(r.missing.length === 0, 'Every exercise named in the training rules exists' + (r.missing.length ? ': ' + r.missing.join(', ') : ''));
@@ -1392,6 +1456,8 @@ async function engine(browser, base) {
   check(r.homeOk, 'No-equipment plans use bodyweight exercises only, at least 3 a day');
   check(r.fits, 'Short sessions are trimmed to fit 30 minutes');
   check(r.up === 65, 'Top of the range on every set: +5 kg on a squat (' + r.up + ')');
+  check(r.feel === ',heavier,lighter,up,down', 'When weight varies between machines, targets go by feel, not a number (' + r.feel + ')');
+  check(r.smith === 'true,false,false,true', 'Smith machines start as varying; pull-ups are bodyweight (' + r.smith + ')');
   check(r.hold === 60, 'Missed the range: same weight (' + r.hold + ')');
   check(r.down === 57.5, 'A grind with sets at Max: about 5% lighter (' + r.down + ')');
   check(r.capped === 42.5, 'Easy sets still increase by at most 7% (' + r.capped + ')');

@@ -276,6 +276,8 @@
         return out;
       }
 
+      if (ctx && ctx.varies && ctx.varies(item.exercise_key)) return P.byFeel(out, last, weighted, lo, hi, opts.week);
+
       var w = Math.max.apply(null, weighted.map(function (s) { return s.weight; }));
       var atW = weighted.filter(function (s) { return s.weight === w; });
       var repsAtW = atW.map(function (s) { return s.reps || 0; });
@@ -317,6 +319,21 @@
       out.reps = opts.week.deload ? lo : (minReps >= hi ? lo : clamp(Math.max.apply(null, repsAtW) + 1, lo, hi));
       out.why = why;
       out.from = w;
+      return out;
+    },
+
+    /* For an exercise whose weight varies between machines: numbers from one
+     * machine say little about the next, so the target is a feel, not a weight.
+     * out.feel: 'heavier' | 'same' | 'lighter'; out.weight stays null. */
+    byFeel: function (out, last, weighted, lo, hi, week) {
+      var reps = weighted.map(function (s) { return s.reps || 0; });
+      var minR = Math.min.apply(null, reps);
+      var rated = weighted.filter(function (s) { return s.rir != null; });
+      var anyMax = rated.some(function (s) { return s.rir === 0; });
+      if (week.deload) { out.feel = 'lighter'; out.reps = lo; out.why = 'Recovery week: go a bit lighter than last time, with fewer sets.'; return out; }
+      if (minR >= hi && !anyMax) { out.feel = 'heavier'; out.reps = lo; out.why = 'Weight varies between machines, so go by feel: you hit ' + hi + ' reps on every set, so pick a little heavier than last time.'; }
+      else if (minR < lo && anyMax) { out.feel = 'lighter'; out.reps = lo; out.why = 'Weight varies between machines, so go by feel: last time was a grind, so pick a little lighter.'; }
+      else { out.feel = 'same'; out.reps = clamp(Math.max.apply(null, reps) + 1, lo, hi); out.why = 'Weight varies between machines, so go by feel: about the same effort as last time, for one more rep (' + reps.join(', ') + ').'; }
       return out;
     },
 

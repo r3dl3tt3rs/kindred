@@ -171,19 +171,77 @@
       var ex = KD.library.get(item.exercise_key);
       var mine = byItem[item.id] || [];
       return KD.workout.pastSets(item.exercise_key, s.id).then(function (past) {
-        main.appendChild(exerciseCard(s, item, ex, mine, past[0]));
+        main.appendChild(exerciseCard(s, item, ex, mine, past[0], sets));
         main.appendChild(footer(sets));
       });
     });
   }
 
-  function exerciseCard(s, item, ex, mine, last) {
+  /* How a logged set reads: "8 reps @ 60 kg", "8 reps + 10 kg" (bodyweight), "45 s". */
+  function describe(r, bw, u) {
+    if (r.duration_s) return r.duration_s + ' s';
+    var reps = (r.reps || 0) + ' reps';
+    if (bw) return reps + (r.weight ? ' + ' + KD.units.format(r.weight, u) : ' · bodyweight');
+    return reps + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
+  }
+  function ratingOf(r) { return r.rir == null ? null : KD.config.training.ratings.filter(function (x) { return x.rir === r.rir; })[0]; }
+
+  /* After the last set of an exercise: on to the next one with sets left, or,
+   * when every set is in, to the finish screen. */
+  function moveOn() {
+    showSteps = false;
+    return KD.workout.sets().then(function (sets) {
+      if (!KD.workout.current) return;
+      var i = KD.workout.nextOpen(sets);
+      if (i < 0) return KD.workout.restSkip().then(function () { KD.nav.go('workout', 'finish'); });
+      return KD.workout.patch({ cursor: i }).then(render);
+    });
+  }
+
+  /* Change a logged set: reps (or seconds), weight and how it felt. */
+  function editSet(r, n, item, ex) {
+    var u = units();
+    var bw = KD.library.isBodyweight(ex);
+    var v = { reps: r.reps, duration_s: r.duration_s, weight: r.weight != null ? KD.units.toDisplay(r.weight, u) : null, rir: r.rir };
+    var chips = h('div.ratechips');
+    function drawChips() {
+      chips.textContent = '';
+      KD.config.training.ratings.forEach(function (rt) {
+        chips.appendChild(h('button.chip' + (v.rir === rt.rir ? '.on' : ''), { type: 'button', dataset: { value: rt.id },
+          onclick: function () { v.rir = v.rir === rt.rir ? null : rt.rir; drawChips(); } }, rt.label));
+      });
+    }
+    drawChips();
+    var body = r.duration_s != null && r.reps == null
+      ? h('div.inputs', stepper('Seconds', v.duration_s, 5, 0, function (x) { v.duration_s = x; }, 'edit-duration'))
+      : h('div',
+        h('div.inputs',
+          stepper('Reps', v.reps, 1, 0, function (x) { v.reps = x; }, 'edit-reps'),
+          stepper((bw ? 'Added' : 'Weight') + ' (' + KD.units.label(u) + ')', v.weight, KD.prefs.get('weightStep')[u], 0, function (x) { v.weight = x; }, 'edit-weight')),
+        h('div.label.feel-label', 'How did it feel?'), chips);
+    KD.sheet({ title: 'Edit set ' + n, sub: item.name, body: body, actions: [
+      { id: 'save', label: 'Save changes', fn: function () {
+        // Read what is typed even if the field was not left.
+        body.querySelectorAll('input.num').forEach(function (inp) { inp.dispatchEvent(new Event('change')); });
+        if (r.duration_s != null && r.reps == null) r.duration_s = v.duration_s || 0;
+        else { r.reps = v.reps || 0; r.weight = v.weight ? KD.units.fromDisplay(v.weight, u) : null; r.rir = v.rir; }
+        KD.workout.updateSet(r).then(render);
+      } },
+      { id: 'delete', label: 'Delete set', danger: true, fn: function () { KD.workout.deleteSet(r.id).then(render); } }
+    ] });
+  }
+
+  function exerciseCard(s, item, ex, mine, last, allSets) {
     var u = units();
     var timed = item.duration_s != null && item.reps == null;
+    var bw = KD.library.isBodyweight(ex);
+    var varies = !timed && !bw && KD.library.varies(item.exercise_key);
     var d = draftFor(item, ex, mine, last);
+    if (bw && d.added == null) d.added = !!d.weight;
+    var complete = mine.length >= item.sets;
     var target = item.sets + ' x ' + (timed ? item.duration_s + ' s'
       : item.reps_low && item.reps_high ? item.reps_low + ' to ' + item.reps_high + ' reps' : item.reps + ' reps')
-      + (item.target_weight ? ' @ ' + KD.units.format(item.target_weight, u) : '');
+      + (item.target_weight ? (bw ? ' + ' : ' @ ') + KD.units.format(item.target_weight, u) : bw ? ' · bodyweight' : '');
     var idx = s.items.indexOf(item);
 
     var card = h('section.card.exercise#current',
@@ -205,57 +263,87 @@
     if (item.why) card.appendChild(h('div.why#why', item.why));
     if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)));
 
-    // Logged sets.
+    // Logged sets. Tap one to change it; the x deletes it.
     card.appendChild(h('ol.sets#sets', mine.map(function (r, i) {
-      var what = r.duration_s ? r.duration_s + ' s' : (r.reps || 0) + ' reps' + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
-      var rating = r.rir == null ? null : KD.config.training.ratings.filter(function (x) { return x.rir === r.rir; })[0];
-      return KD.gestures.longPress(h('li', h('span.setno', 'Set ' + (i + 1)), h('span.what', what), rating ? h('span.rated', rating.label) : null,
-        h('button.x', { 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×')),
-      function () {
-        KD.sheet({ title: 'Set ' + (i + 1) + ': ' + what, sub: 'How did it feel?', actions: KD.config.training.ratings.map(function (rt) {
-          return { id: rt.id, label: rt.label + (r.rir === rt.rir ? ' ✓' : ''), fn: function () { r.rir = rt.rir; KD.workout.updateSet(r).then(render); } };
-        }).concat([{ id: 'delete', label: 'Delete set', danger: true, fn: function () { KD.workout.deleteSet(r.id).then(render); } }]) });
-      });
+      var rating = ratingOf(r);
+      return h('li.tap', { role: 'button', tabIndex: 0, 'aria-label': 'Edit set ' + (i + 1),
+          onclick: function (e) { if (!e.target.closest('.x')) editSet(r, i + 1, item, ex); },
+          onkeydown: function (e) { if (e.key === 'Enter') editSet(r, i + 1, item, ex); } },
+        h('span.setno', 'Set ' + (i + 1)), h('span.what', describe(r, bw, u)), rating ? h('span.rated', rating.label) : null,
+        h('span.edit', { 'aria-hidden': 'true' }, 'Edit'),
+        h('button.x', { type: 'button', 'aria-label': 'Delete set ' + (i + 1), onclick: function () { KD.workout.deleteSet(r.id).then(render); } }, '×'));
     })));
 
     // How did the last set feel? Feeds the next targets (reps left in reserve).
+    // After an exercise's last set this comes first, then it moves on.
     var lastSet = mine[mine.length - 1];
     if (lastSet && lastSet.rir == null && !timed) {
-      card.appendChild(h('div.rate#rate',
+      card.appendChild(h('div.rate#rate' + (complete ? '.final' : ''),
         h('div.label', 'How did set ' + mine.length + ' feel?'),
         h('div.ratechips', KD.config.training.ratings.map(function (rt) {
           return h('button.chip', { type: 'button', dataset: { value: rt.id }, onclick: function () {
             lastSet.rir = rt.rir;
-            KD.workout.updateSet(lastSet).then(render);
+            KD.haptic();
+            KD.workout.updateSet(lastSet).then(function () { return complete ? moveOn() : render(); });
           } }, rt.label);
         }))));
     }
 
-    // Inputs and Done set.
-    var inputs = timed
-      ? [stepper('Seconds', d.duration_s, 5, 0, function (v) { d.duration_s = v; }, 'duration')]
-      : [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'),
-         stepper('Weight (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight')];
-    card.appendChild(h('div.inputs', inputs));
-    card.appendChild(h('button.btn.primary.big.wide#done-set', {
-      onclick: function (e) {
-        // One tap, one set: a quick double tap never logs two.
-        if (e.currentTarget.disabled) return;
-        e.currentTarget.disabled = true;
-        KD.feedback.unlock();
-        KD.haptic('success');
-        var vals = timed
-          ? { duration_s: d.duration_s || 0 }
-          : { reps: d.reps || 0, weight: KD.units.fromDisplay(d.weight, u) };
-        KD.workout.logSet(item, vals, mine.length).then(function () {
-          if (navigator.vibrate && KD.prefs.get('vibrate')) navigator.vibrate(30);
-          render();
-        });
+    var nextIdx = KD.workout.nextOpen(allSets);
+    if (complete) {
+      // Every target set is in: no more "Done set", just the way forward.
+      card.appendChild(h('div.exdone#exercise-done', h('span.tick', { 'aria-hidden': 'true' }, '✓'),
+        nextIdx < 0 ? 'That is every set in this workout.' : 'All ' + item.sets + ' sets done.'));
+      card.appendChild(nextIdx < 0
+        ? h('button.btn.primary.big.wide#all-done', { onclick: function () { KD.workout.restSkip().then(function () { KD.nav.go('workout', 'finish'); }); } }, 'Finish workout')
+        : h('button.btn.primary.big.wide#next-exercise', { onclick: moveOn }, 'Next: ' + s.items[nextIdx].name));
+    } else {
+      // Inputs and Done set.
+      var weightIn;
+      if (timed) weightIn = null;
+      else if (bw && !d.added) {
+        weightIn = h('div.stepper.bwbox',
+          h('div.label', 'Weight'),
+          h('button.bw#add-weight', { type: 'button', onclick: function () { d.added = true; render(); } },
+            h('span.bw-main', 'Bodyweight'), h('span.bw-add', '+ Added weight')));
+      } else {
+        weightIn = stepper((bw ? 'Added' : 'Weight') + ' (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight');
+        if (bw) weightIn.appendChild(h('button.link.bw-off#bodyweight-only', { type: 'button', onclick: function () { d.added = false; d.weight = null; render(); } }, 'Bodyweight only'));
       }
-    }, 'Done set ' + (mine.length + 1)));
+      var inputs = timed
+        ? [stepper('Seconds', d.duration_s, 5, 0, function (v) { d.duration_s = v; }, 'duration')]
+        : [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'), weightIn];
+      card.appendChild(h('div.inputs', inputs));
+      card.appendChild(h('button.btn.primary.big.wide#done-set', {
+        onclick: function (e) {
+          // One tap, one set: a quick double tap never logs two.
+          if (e.currentTarget.disabled) return;
+          e.currentTarget.disabled = true;
+          KD.feedback.unlock();
+          KD.haptic('success');
+          var vals = timed
+            ? { duration_s: d.duration_s || 0 }
+            : { reps: d.reps || 0, weight: bw && !d.added ? null : KD.units.fromDisplay(d.weight, u) };
+          KD.workout.logSet(item, vals, mine.length).then(function () {
+            if (navigator.vibrate && KD.prefs.get('vibrate')) navigator.vibrate(30);
+            // Timed sets are not rated: move on as soon as the last one is in.
+            if (timed && mine.length + 1 >= item.sets) return moveOn();
+            render();
+          });
+        }
+      }, 'Done set ' + (mine.length + 1)));
+    }
+
+    // Machines differ: track this one by feel instead of by the number.
+    if (KD.library.canVary(ex)) {
+      card.appendChild(h('label.vary#vary',
+        h('input', { type: 'checkbox', checked: varies, onchange: function (e) { KD.library.setVaries(item.exercise_key, e.target.checked).then(render); } }),
+        h('span.vary-text', h('span.vary-title', 'Weight varies between machines'),
+          h('span.vary-sub', varies ? 'Log what the machine says. Kindred adjusts this one by how sets feel, not by the number.' : 'Turn on if the numbers differ from machine to machine.'))));
+    }
 
     card.appendChild(h('div.row.small-actions',
-      h('button.link', { onclick: function () { item.sets += 1; KD.workout.patch({}).then(render); } }, 'Add a set'),
+      h('button.link#add-set', { onclick: function () { item.sets += 1; KD.workout.patch({}).then(render); } }, 'Add a set'),
       mine.length < item.sets && idx < s.items.length - 1
         ? h('button.link#skip-exercise', { onclick: function () {
           showSteps = false;
@@ -310,7 +398,11 @@
         }
       }, 'Discard workout');
 
-      main.appendChild(h('header.page', h('a.back', { href: '#workout' }, 'Back to workout'), h('h1', 'Finish workout')));
+      var allIn = s.items.length && s.items.every(function (it) { return sets.filter(function (x) { return x.item_id === it.id; }).length >= it.sets; });
+      main.appendChild(h('header.page', h('a.back', { href: '#workout' }, 'Back to workout'),
+        allIn ? h('div.complete-badge#workout-complete', { 'aria-hidden': 'true' }, '✓') : null,
+        h('h1', allIn ? 'Workout complete' : 'Finish workout'),
+        allIn ? h('p.sub', 'Every set is in. Look it over, then save it.') : null));
       main.appendChild(h('section.summary',
         stat('Time', U.clock(sum.activeSeconds)),
         stat('Exercises', sum.exercises),
