@@ -188,6 +188,54 @@
       }, function () { return null; });
     },
 
+    isAdmin: function () { return C.isMember() && C.state.profile.role === 'admin'; },
+
+    /* Invites (admins only; the database refuses everyone else). */
+    inviteLink: function (code) {
+      return location.origin + location.pathname + '#account?invite=' + encodeURIComponent(code);
+    },
+
+    /* A new single-use code that lasts 30 days. note: who it is for. */
+    createInvite: function (note) {
+      if (!C.isAdmin()) return Promise.reject(new Error('Only admins can invite.'));
+      var ABC = 'abcdefghjkmnpqrstuvwxyz23456789';   // no look-alike letters
+      var bytes = new Uint8Array(8);
+      crypto.getRandomValues(bytes);
+      var code = 'kindred-' + Array.prototype.map.call(bytes, function (b) { return ABC[b % ABC.length]; }).join('');
+      var row = { code: code, role: 'member', created_by: C.state.user.id,
+        expires_at: new Date(Date.now() + KD.config.inviteDays * 86400000).toISOString() };
+      if (note) row.note = String(note).trim().slice(0, 60);
+      var invites = function (r) { return C.client().from('invites').insert(r); };
+      return invites(row).then(function (res) {
+        // Before 005_invite_notes.sql has run there is no note column: invite anyway.
+        if (res && res.error && row.note && /note|schema cache|PGRST204|42703/.test(res.error.message + res.error.code)) {
+          delete row.note;
+          return invites(row);
+        }
+        return res;
+      }).then(fail).then(function () { return row; });
+    },
+
+    /* Invites with who used them: [{ code, note, created_at, expires_at, used_at, used_by, joined_name }] */
+    listInvites: function () {
+      if (!C.isAdmin()) return Promise.resolve([]);
+      var sb = C.client();
+      return sb.from('invites').select('*').then(fail).then(function (rows) {
+        rows = rows || [];
+        var ids = rows.map(function (r) { return r.used_by; }).filter(Boolean);
+        return (ids.length ? sb.from('profiles').select('id,display_name').in('id', ids).then(fail) : Promise.resolve([])).then(function (people) {
+          var names = {};
+          (people || []).forEach(function (p) { names[p.id] = p.display_name; });
+          return rows.map(function (r) { return Object.assign({}, r, { joined_name: r.used_by ? (names[r.used_by] || 'A member') : null }); })
+            .sort(function (a, b) { return (a.created_at || '') < (b.created_at || '') ? 1 : -1; });
+        });
+      });
+    },
+
+    cancelInvite: function (code) {
+      return C.client().from('invites').delete().eq('code', code).then(fail);
+    },
+
     signOut: function () {
       var sb = C.client();
       return (sb ? sb.auth.signOut() : Promise.resolve()).then(function () {

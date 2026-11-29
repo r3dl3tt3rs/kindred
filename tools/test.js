@@ -338,7 +338,7 @@ async function accounts(browser, base) {
     await KD.workout.logSet(it, { reps: 12 }, 0);
     await KD.workout.logSet(it, { reps: 10 }, 1);
     await KD.workout.finish({ effort: 6 });
-    await KD.athlete.save({ goal: 'muscle', experience: 'beginner', days_per_week: 3, session_minutes: 45,
+    await KD.athlete.save({ sex: 'male', goal: 'muscle', experience: 'beginner', days_per_week: 3, session_minutes: 45,
       equipment: KD.config.training.places[0].equipment, limits: [], weight_kg: 80, birth_year: 1990 });
     const info = KD.athlete.info(await KD.athlete.get());
     const prog = await KD.programs.create(info, await KD.programs.preview(info));
@@ -478,6 +478,104 @@ async function accounts(browser, base) {
 }
 
 
+async function invites(browser, base) {
+  console.log('\nInvites (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  async function device(serverState) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    if (serverState) await ctx.addInitScript((s) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', s); }, serverState);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  async function signIn(page, email) {
+    await page.waitForSelector('#send-code');
+    await page.fill('input[name="email"]', email);
+    await page.click('#send-code');
+    await page.waitForSelector('#verify-code');
+    await page.fill('[name="code"]', '123456');
+    await page.click('#verify-code');
+    await page.waitForSelector('#join');
+  }
+
+  // The owner joins as admin and makes an invite.
+  const A = await device();
+  let page = A.page;
+  await page.goto(base + '/#account');
+  await signIn(page, 'owner@example.com');
+  await page.fill('input[name="invite"]', 'TEST-ADMIN');
+  await page.fill('input[name="display-name"]', 'Owner');
+  await page.click('#join');
+  await page.waitForSelector('#save-profile');
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#invites-link');
+  check(true, 'Admins see Invite friends on Account');
+  await page.click('#invites-link');
+  await page.waitForSelector('#make-invite');
+  await page.evaluate(() => { navigator.share = undefined; window.__copied = ''; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+  await page.fill('input[name="invite-note"]', 'Test User B');
+  await page.click('#make-invite');
+  await page.waitForSelector('.invite.waiting');
+  const copied = await page.evaluate(() => window.__copied);
+  const code = await page.locator('.invite .code').first().textContent();
+  check(/^kindred-[a-z0-9]{8}$/.test(code), 'Invite code is made (' + code + ')');
+  check(copied.includes('#account?invite=' + code) && copied.includes(code), 'Share text holds the join link and the code');
+  check(/Test User B/.test(await page.textContent('#invite-list')) && /Waiting/.test(await page.textContent('#invite-list')), 'Invite shows who it is for, waiting');
+  await page.screenshot({ path: path.join(root, 'screenshots', 'invites.png') }).catch(() => {});
+  const serverState = await page.evaluate(() => localStorage.getItem('fake-server'));
+  const link = copied.slice(copied.indexOf('http'));
+  await A.ctx.close();
+
+  // A friend opens the link on their phone.
+  const B = await device(serverState);
+  page = B.page;
+  await page.goto(link.replace(/^https?:\/\/[^/]+/, base));
+  await page.waitForSelector('#invited');
+  check(true, 'Invite link says you were invited');
+  await signIn(page, 'friend@example.com');
+  check((await page.inputValue('input[name="invite"]')) === code, 'Join form has the invite code filled in');
+  await page.fill('input[name="display-name"]', 'Test User B');
+  await page.click('#join');
+  await page.waitForSelector('#save-profile');
+  check(await page.evaluate(() => KD.cloud.isMember() && !KD.cloud.isAdmin()), 'Friend joins as a member, not an admin');
+  check(await page.evaluate(() => localStorage.getItem('kindred-invite')) === null, 'Used invite code is forgotten');
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#sync-now');
+  check(await page.locator('#invites-link').count() === 0, 'Members do not see Invite friends');
+  const used = await page.evaluate(() => localStorage.getItem('fake-server'));
+  await B.ctx.close();
+
+  // The owner sees who joined; the code cannot be used twice.
+  const A2 = await device(used);
+  page = A2.page;
+  await page.goto(base + '/#account');
+  await signIn(page, 'owner@example.com').catch(() => {});
+  await page.goto(base + '/#invites');
+  await page.waitForSelector('.invite');
+  check(/Joined: Test User B/.test(await page.textContent('#invite-list')), 'Owner sees the friend joined');
+  check(await page.locator('.invite .share').count() === 0, 'A used invite cannot be shared again');
+  const reuse = await page.evaluate(async (c) => {
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    return s.tables.invites.filter((r) => r.code === c)[0].used_by ? 'used' : 'open';
+  }, code);
+  check(reuse === 'used', 'Invite is marked used on the server');
+  // Cancel an unused invite.
+  await page.evaluate(() => { navigator.share = undefined; navigator.clipboard.writeText = () => Promise.resolve(); });
+  await page.click('#make-invite');
+  await page.waitForSelector('.invite.waiting');
+  await page.locator('.invite.waiting .link.danger').click();
+  await page.locator('.invite.waiting .link.danger').click();
+  await page.waitForFunction(() => !document.querySelector('.invite.waiting'));
+  check(true, 'Cancelling removes an unused invite');
+  await A2.ctx.close();
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
+
 async function programs(browser, base) {
   console.log('\nPrograms (phone, local)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -495,7 +593,10 @@ async function programs(browser, base) {
   await page.waitForSelector('#setup-about');
   await page.fill('input[name="birth-year"]', '1990');
   await page.dispatchEvent('input[name="birth-year"]', 'change');
+  check(await page.locator('#setup-about .seg button').count() === 2, 'Sex offers only Male and Female');
+  check(await page.locator('#setup-next').isDisabled(), 'About step needs Male or Female picked');
   await page.click('.seg button[data-value="male"]');
+  await page.waitForFunction(() => !document.querySelector('#setup-next').disabled);
   await page.fill('input[name="height"]', '180');
   await page.dispatchEvent('input[name="height"]', 'change');
   await page.fill('input[name="weight"]', '80');
@@ -708,9 +809,11 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await engine(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
+    if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
+    await invites(browser, base);
     await programs(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);

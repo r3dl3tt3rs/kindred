@@ -405,6 +405,13 @@ details.adjust summary { font-weight: 700; cursor: pointer; }
 .prefixed span { font-weight: 700; color: var(--muted); }
 .preview .small { margin-top: 4px; }
 
+/* Invites */
+.invite .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 17px; font-weight: 700; margin-top: 8px; letter-spacing: .02em; }
+.invite .linktext { word-break: break-all; color: var(--muted); margin-top: 4px; }
+.invite.joined .sub { color: var(--good); }
+.invite.expired { opacity: .6; }
+.invite .share { flex: none; margin-top: 0; }
+
 /* Toast and update banner */
 .toast {
   position: fixed; left: 50%; bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom) + 16px); transform: translateX(-50%);

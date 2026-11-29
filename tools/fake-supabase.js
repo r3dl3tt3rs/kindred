@@ -8,8 +8,8 @@
     try { return JSON.parse(localStorage.getItem('fake-server')) || null; } catch (e) { return null; }
   }
   function server() {
-    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [] },
-      invites: { 'TEST-INVITE': { role: 'member', used_by: null } }, users: {} };
+    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], invites: [] },
+      invites: { 'TEST-INVITE': { role: 'member', used_by: null }, 'TEST-ADMIN': { role: 'admin', used_by: null } }, users: {} };
     return s;
   }
   function save(s) { localStorage.setItem('fake-server', JSON.stringify(s)); }
@@ -37,6 +37,7 @@
         in: function (c, list) { q.filters.push(function (r) { return list.indexOf(r[c]) >= 0; }); return b; },
         maybeSingle: function () { q.single = true; return b; },
         upsert: function (rows) { q.mode = 'upsert'; q.rows = rows; return b; },
+        insert: function (row) { q.mode = 'insert'; q.rows = Array.isArray(row) ? row : [row]; return b; },
         update: function (f) { q.mode = 'update'; q.fields = f; return b; },
         delete: function () { q.mode = 'delete'; return b; },
         then: function (ok, bad) { return Promise.resolve().then(run).then(ok, bad); }
@@ -54,6 +55,11 @@
             copy.updated_at = now;
             if (i >= 0) t[i] = copy; else t.push(copy);
           });
+          save(s);
+          return { data: null, error: null };
+        }
+        if (q.mode === 'insert') {
+          q.rows.forEach(function (row) { t.push(Object.assign({ created_at: new Date().toISOString(), used_by: null, used_at: null }, row)); });
           save(s);
           return { data: null, error: null };
         }
@@ -136,11 +142,13 @@
         var s = server();
         var me = s.tables.profiles.filter(function (p) { return p.id === sess.user.id; })[0];
         if (me) return Promise.resolve({ data: me, error: null });
-        var inv = s.invites[String(args.invite_code).trim()];
-        if (!inv || inv.used_by) return Promise.resolve(err('That invite code is not valid or was already used'));
+        var code = String(args.invite_code).trim();
+        var inv = s.invites[code] || (s.tables.invites || []).filter(function (r) { return r.code === code; })[0];
+        if (!inv || inv.used_by || (inv.expires_at && Date.parse(inv.expires_at) < Date.now())) return Promise.resolve(err('That invite code is not valid or was already used'));
         me = { id: sess.user.id, display_name: args.name, role: inv.role, disabled: false, units: 'kg', visibility: 'members', handle: null, bio: null, avatar_path: null };
         s.tables.profiles.push(me);
         inv.used_by = sess.user.id;
+        inv.used_at = new Date().toISOString();
         save(s);
         return Promise.resolve({ data: me, error: null });
       }

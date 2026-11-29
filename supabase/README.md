@@ -19,7 +19,11 @@ Do these in the Supabase dashboard, in order.
    programs, the private setup answers, profile visibility and the private
    `avatars` storage bucket for profile photos.
 
-Already set up before version 0.4.0? Only run step 5. Until it has run, the
+6. New query again, paste `005_invite_notes.sql`, **Run** (a note on each
+   invite saying who it is for).
+
+Already set up before version 0.4.0? Run steps 5 and 6. Already on 0.4.0?
+Only step 6. Until it has run, the
 app keeps everything on the phone and Account shows "needs a database update".
 
 ### 2. Create the owner's invite
@@ -28,9 +32,9 @@ In a new query, run this with a code you make up (keep it private):
 
     insert into invites (code, role) values ('choose-a-private-code', 'admin');
 
-Invites for friends later use `role` `'member'` (the default):
-
-    insert into invites (code) values ('another-code');
+After that, invite friends from the app: **Settings > Account > Invite
+friends** makes a single-use code and a join link to text. (By hand, an invite
+for a member is `insert into invites (code) values ('another-code');`.)
 
 ### 3. Point sign-in at the app
 
@@ -70,6 +74,7 @@ members, and so is its photo.
 
 - `001_schema.sql` tables, `002_policies.sql` access rules, `003_accounts.sql`
   invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
-  programs, setup answers, set ratings, profile visibility and photos.
+  programs, setup answers, set ratings, profile visibility and photos,
+  `005_invite_notes.sql` a note on invites.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

@@ -5,6 +5,11 @@
   var h = KD.h;
   var C = KD.cloud;
   var pendingEmail = '';   // email a code was sent to (kept across re-renders)
+  var INVITE_KEY = 'kindred-invite';
+
+  /* An invite code from a join link, kept until it is used. */
+  function savedInvite() { try { return localStorage.getItem(INVITE_KEY) || ''; } catch (e) { return ''; } }
+  function keepInvite(code) { try { if (code) localStorage.setItem(INVITE_KEY, code); else localStorage.removeItem(INVITE_KEY); } catch (e) {} }
 
   function errorBox() { return h('p.error', { role: 'alert', hidden: true }); }
   function showError(box, e) { box.hidden = false; box.textContent = (e && e.message) || String(e); }
@@ -28,6 +33,7 @@
         }
       }, 'Email me a code');
       main.appendChild(h('section.form',
+        savedInvite() ? h('p.notice#invited', 'You have been invited to Kindred. Sign in with your email first; your invite code is saved for the next step.') : null,
         h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a sign-in link. No password.'),
         h('label', 'Email', email), err, send));
       return;
@@ -55,7 +61,7 @@
 
   function joinForm(main) {
     var err = errorBox();
-    var invite = h('input.text', { type: 'text', name: 'invite', autocapitalize: 'off', autocomplete: 'off', placeholder: 'Invite code', 'aria-label': 'Invite code' });
+    var invite = h('input.text', { type: 'text', name: 'invite', autocapitalize: 'off', autocomplete: 'off', placeholder: 'Invite code', 'aria-label': 'Invite code', value: savedInvite() });
     var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, autocomplete: 'nickname', placeholder: 'What friends call you', 'aria-label': 'Your name' });
     var join = h('button.btn.primary.big.wide#join', {
       onclick: function () {
@@ -63,6 +69,7 @@
         if (!name.value.trim()) return showError(err, 'Enter your name.');
         busy(join, true, 'Joining...');
         C.redeem(invite.value.trim(), name.value.trim()).then(function () {
+          keepInvite('');
           KD.toast('Welcome to Kindred');
           return KD.sync.run();
         }).then(function () { return KD.athlete.get(); }).then(function (a) {
@@ -73,7 +80,7 @@
       }
     }, 'Join');
     main.appendChild(h('section.form',
-      h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only: enter the code you were given.'),
+      h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only: enter the invite code a member gave you (it is not the code from the sign-in email).'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
       h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
       h('button.link', { onclick: function () { C.signOut().then(KD.nav.refresh); } }, 'Sign out')));
@@ -98,6 +105,10 @@
           h('div.sub', p.handle ? '@' + p.handle : 'Set up your profile'),
           p.role === 'admin' ? h('span.tag', 'Admin') : null),
         h('span.chev', '\u203a'))));
+    if (C.isAdmin()) {
+      main.appendChild(h('a.card.tap#invites-link', { href: '#invites' },
+        h('div.row', h('div.grow', h('div.title', 'Invite friends'), h('div.sub', 'Make a code and text a join link')), h('span.chev', '\u203a'))));
+    }
     main.appendChild(h('section',
       h('div.label', 'Sign-in email'),
       h('p#email-masked', C.maskEmail(C.state.user.email)),
@@ -112,7 +123,10 @@
   }
 
   KD.views.account = {
-    render: function (main) {
+    render: function (main, route) {
+      // Arrived from an invite link: keep the code for the join step.
+      var q = (route && route.query) || {};
+      if (q.invite) keepInvite(String(q.invite).trim().slice(0, 60));
       main.appendChild(h('header.page', h('a.back', { href: '#settings' }, 'Settings'), h('h1', 'Account')));
       if (!C.configured()) {
         main.appendChild(h('p.sub', 'Accounts are not set up in this copy of Kindred.'));

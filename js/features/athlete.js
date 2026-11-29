@@ -17,7 +17,7 @@
 
     /* Has the person answered enough to make a program? */
     complete: function (row) {
-      return !!(row && row.goal && row.experience && row.days_per_week && row.session_minutes && row.equipment && row.equipment.length);
+      return !!(row && (row.sex === 'male' || row.sex === 'female') && row.goal && row.experience && row.days_per_week && row.session_minutes && row.equipment && row.equipment.length);
     },
 
     save: function (fields) {

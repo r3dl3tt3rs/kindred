@@ -62,10 +62,10 @@
       }), h('span', 'cm'));
     }
     box.appendChild(h('section.form',
-      h('p.sub', 'These set safe starting points. They are private: only you can see them, and you can skip any.'),
+      h('p.sub', 'These set safe starting points. They are private: only you can see them. Sex is required; the rest you can skip.'),
       h('label', 'Birth year', year),
-      h('div.label', 'Sex (used for starting weights only)'),
-      seg([['female', 'Female'], ['male', 'Male'], ['other', 'Other'], ['', 'Skip']], a.sex || '', function (v) { save({ sex: v || null }); }),
+      h('div.label', 'Sex'),
+      seg([['male', 'Male'], ['female', 'Female']], a.sex === 'male' || a.sex === 'female' ? a.sex : null, function (v) { save({ sex: v }); }),
       h('div.label', 'Height'), height,
       h('label', 'Weight (' + KD.units.label(u) + ')', h('div.pair', weight, h('span', KD.units.label(u))))));
   }
@@ -146,6 +146,7 @@
           return KD.athlete.save(fields);
         }
         function ready() {
+          if (step === 'about') return a.sex === 'male' || a.sex === 'female';
           if (step === 'goal') return !!a.goal;
           if (step === 'experience') return !!a.experience;
           if (step === 'equipment') return !!(a.equipment && a.equipment.length);
