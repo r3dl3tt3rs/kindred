@@ -1,0 +1,95 @@
+/* One calendar day: the program workout planned for it and what was done.
+ *   #day/<YYYY-MM-DD>
+ * Opened from a day in the week strips (Today and Progress). */
+(function () {
+  var KD = window.KD;
+  var h = KD.h;
+  var U = KD.util;
+  var S = function () { return KD.schedule; };
+
+  var STATUS = {
+    done: 'Done', missed: 'Missed: the week ended first', skipped: 'Skipped', planned: 'Planned'
+  };
+
+  function relative(k) {
+    var today = S().key(new Date());
+    if (k === today) return 'Today';
+    if (k === S().addDays(today, 1)) return 'Tomorrow';
+    if (k === S().addDays(today, -1)) return 'Yesterday';
+    return null;
+  }
+
+  function targetLine(it) {
+    var u = KD.prefs.get('units');
+    var work = it.duration_s ? it.duration_s + ' s' : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high + ' reps' : (it.reps || 0) + ' reps';
+    return it.sets + ' x ' + work + (it.target_weight ? ' · ' + KD.units.format(it.target_weight, u) : '');
+  }
+
+  function plannedCard(p, entry, t, st, activeSession) {
+    var status = entry.status;
+    var cur = !st.position.complete && entry.week === st.position.week;
+    var card = h('section.card.dayplan.' + status,
+      h('div.label', 'Week ' + (entry.week + 1) + ' · ' + p.data.phase.weeks[entry.week].label),
+      h('div.title', entry.name),
+      h('div.sub', entry.focus),
+      h('div.status.' + status, entry.session ? 'Done ' + U.date(entry.session.started_at) : STATUS[status]));
+    if (t) {
+      card.appendChild(h('ol.dayitems', t.items.map(function (it) {
+        return h('li' + (it.role === 'main' ? '.main' : ''),
+          h('div.grow', h('a', { href: KD.nav.href('library', it.exercise_key) }, it.name),
+            h('div.small', targetLine(it), ' ', KD.week.change(it))));
+      })));
+    }
+    if (entry.session) {
+      card.appendChild(h('a.btn.wide', { href: KD.nav.href('history', entry.session.id) }, 'See what you did'));
+    } else if (status === 'planned' && cur) {
+      card.appendChild(activeSession ? h('a.btn.primary.wide', { href: '#workout' }, 'Resume ' + activeSession.name)
+        : h('a.btn.primary.wide.day-start', { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) }, 'Look over and start'));
+    }
+    return card;
+  }
+
+  KD.views.day = {
+    render: function (main, route) {
+      var k = /^\d{4}-\d{2}-\d{2}$/.test(route.arg || '') ? route.arg : S().key(new Date());
+      var date = S().parse(k);
+      return Promise.all([KD.library.load(), KD.programs.active(), KD.workout.history(), KD.workout.loadActive()]).then(function (r) {
+        var p = r[1], sessions = r[2], activeSession = r[3];
+        var rel = relative(k);
+        main.appendChild(h('header.page', h('a.back', { href: '#history' }, 'Progress'),
+          h('div.label', rel || S().LONG[S().weekday(date)]),
+          h('h1#day-title', date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
+
+        var done = sessions.filter(function (s) { return KD.week.dayKey(new Date(s.started_at)) === k; });
+        return (p ? KD.programs.state(p) : Promise.resolve(null)).then(function (st) {
+          var planned = p && st ? (KD.programs.calendar(p, st)[k] || []) : [];
+          return Promise.all(planned.map(function (e) { return KD.programs.workout(p, e.week, e.day); })).then(function (ts) {
+            if (planned.length) {
+              main.appendChild(h('h3', 'Planned'));
+              planned.forEach(function (e, i) { main.appendChild(plannedCard(p, e, ts[i], st, activeSession)); });
+            }
+            var extra = done.filter(function (s) { return !planned.some(function (e) { return e.session && e.session.id === s.id; }); });
+            if (extra.length) {
+              main.appendChild(h('h3', planned.length ? 'Also done' : 'Done'));
+              main.appendChild(h('div.list', extra.map(function (s) {
+                return h('a.item.tap', { href: KD.nav.href('history', s.id) },
+                  h('div.body', h('div.title', s.name),
+                    h('div.sub', U.time(s.started_at) + ' · ' + U.duration(s.active_seconds) + ' · ' + s.items.length + ' exercise' + (s.items.length === 1 ? '' : 's'))),
+                  h('span.chev', '›'));
+              })));
+            }
+            if (!planned.length && !extra.length) {
+              main.appendChild(h('div.empty.small#rest-day',
+                h('p', p ? 'Rest day. Nothing is planned.' : 'Nothing logged on this day.'),
+                p ? h('a.btn', { href: '#program' }, 'See your program') : h('a.btn', { href: '#setup' }, 'Get a plan')));
+            }
+            if (p && st) {
+              main.appendChild(h('p.hint', 'Your training days: ' + S().label(st.schedule) + '. ',
+                h('a.link', { href: '#program' }, 'Change them')));
+            }
+          });
+        });
+      });
+    }
+  };
+})();

@@ -43,7 +43,7 @@
   }
 
   /* The program card: phase, week, and the next workout. */
-  function programCard(p, st) {
+  function programCard(p, st, gaps) {
     var ph = p.data.phase, pos = st.position;
     if (pos.complete) {
       return h('a.card.tap.program#program-card', { href: KD.nav.href('program', 'review') },
@@ -53,6 +53,10 @@
         h('span.btn.primary', 'Review phase'));
     }
     var week = ph.weeks[pos.week], day = ph.days[pos.day];
+    var when = KD.schedule.dateOf(ph, st.schedule, pos.week, pos.day);
+    var today = KD.schedule.key(new Date());
+    var whenLabel = !when ? 'Up next' : when === today ? 'Up next · today' : when < today ? 'Up next · planned ' + KD.schedule.NAMES[KD.schedule.weekday(KD.schedule.parse(when))]
+      : 'Up next · ' + KD.schedule.LONG[KD.schedule.weekday(KD.schedule.parse(when))];
     var doneThisWeek = ph.days.filter(function (d, i) { return pos.done[pos.week + '/' + i]; }).length;
     return h('section.card.program#program-card',
       h('a.row.tap', { href: '#program' },
@@ -65,9 +69,10 @@
         return h('span.dot' + (pos.done[k] ? '.done' : pos.skipped[k] ? '.skip' : i === pos.day ? '.next' : ''), { title: d.name });
       })),
       h('div.next',
-        h('div.label', 'Up next'),
+        h('div.label', whenLabel),
         h('div.title', day.name),
         h('div.sub', day.focus + ' · ' + day.items.length + ' exercises')),
+      KD.week.reminder(p, st, gaps, Date.now()),
       h('a.btn.primary.wide#program-next', { href: KD.nav.href('overview', 'program:' + p.id + ':' + pos.week + ':' + pos.day) }, 'Look over and start'));
   }
 
@@ -77,9 +82,11 @@
         KD.programs.active(), KD.athlete.get()])
         .then(function (r) {
           var program = r[5];
-          return (program ? KD.programs.state(program) : Promise.resolve(null)).then(function (st) { return [r, st]; });
+          return (program ? KD.programs.state(program) : Promise.resolve(null)).then(function (st) {
+            return (st ? KD.programs.gaps(program, st) : Promise.resolve(null)).then(function (g) { return [r, st, g]; });
+          });
         }).then(function (pair) {
-          var r = pair[0], pst = pair[1];
+          var r = pair[0], pst = pair[1], gaps = pair[2];
           var active = r[0], past = r[3], plans = r[4], program = r[5], athlete = r[6];
           return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
             var hour = new Date().getHours();
@@ -94,10 +101,11 @@
                   h('span.chev', '\u203a'))));
             }
 
-            main.appendChild(h('a.card.tap.weekcard', { href: '#history' },
-              KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past) })));
+            main.appendChild(h('div.card.weekcard',
+              KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past),
+                planned: program && pst ? KD.programs.marks(KD.programs.calendar(program, pst)) : {} })));
 
-            if (program && pst) main.appendChild(programCard(program, pst));
+            if (program && pst) main.appendChild(programCard(program, pst, gaps));
             else {
               main.appendChild(h('a.card.tap.getplan#get-plan', { href: '#setup' },
                 h('div.row', h('div.grow',

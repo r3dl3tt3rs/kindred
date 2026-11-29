@@ -8,7 +8,8 @@
  *                   effort, notes
  * items[] entry:    id, exercise_key, name, sets, reps, duration_s, rest_s, and
  *                   for program workouts: role, reps_low, reps_high, rir,
- *                   target_weight (kg), why
+ *                   target_weight (kg), why, change (vs last week: up, down,
+ *                   same, new, assumed), prev_weight (last week's target, kg)
  *                   program_id, program_phase, program_week, program_day: set
  *                   when the session is a program workout
  * session_sets row: id, session_id, item_id, exercise_key, exercise_name,
@@ -35,7 +36,7 @@
       rest_s: spec.rest_s != null ? spec.rest_s : d.restSeconds
     };
     // Program targets ride along so the player can show them.
-    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why'].forEach(function (k) {
+    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why', 'change', 'prev_weight'].forEach(function (k) {
       if (spec[k] != null) it[k] = spec[k];
     });
     return it;

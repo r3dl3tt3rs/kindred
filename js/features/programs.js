@@ -4,7 +4,11 @@
  * reflect the latest numbers.
  *
  * programs row: id, owner_id, name, status ('active', 'done', 'ended'),
- *   data { version, inputs (setup answers used), phase (current), past[] (reviews) },
+ *   data { version, inputs (setup answers used), phase (current), past[] (reviews),
+ *          schedule (weekday per program day, Mon 0 to Sun 6) },
+ *   phase.anchors { week: Monday key }, phase.plans { week: { made_at, days: [[target]] } }
+ *   (the targets each week was given when it began, worked out from the week before),
+ *   phase.missed ['w/d'] (days the calendar moved past), phase.notice (the last wrap-up).
  *   started_at, ended_at, created_at, updated_at
  * A program workout's plan id is "program:<program id>:<week>:<day>".
  */
@@ -43,8 +47,15 @@
       return KD.library.load().then(function () { return PG.buildPhase(info, ctx(), { no: 1, stage: 0 }); });
     },
 
+    /* Weekday for each program day. */
+    schedule: function (p) { return KD.schedule.fit(p.data.schedule, p.data.phase.days.length); },
+    setSchedule: function (p, days) {
+      p.data.schedule = KD.schedule.fit(days, p.data.phase.days.length);
+      return R.save(p);
+    },
+
     /* Save a new active program; any other active one ends. */
-    create: function (info, phase) {
+    create: function (info, phase, schedule) {
       return R.list().then(function (all) {
         var ending = all.filter(function (p) { return p.status === 'active'; }).map(function (p) {
           p.status = 'ended'; p.ended_at = U.nowIso(); return p;
@@ -53,7 +64,7 @@
           id: U.uuid(), owner_id: null,
           name: KD.config.training.goals.filter(function (g) { return g.id === info.goal; }).map(function (g) { return g.label; })[0] || 'My program',
           status: 'active',
-          data: { version: 1, inputs: info, phase: phase, past: [] },
+          data: { version: 1, inputs: info, phase: phase, past: [], schedule: KD.schedule.fit(schedule, phase.days.length) },
           started_at: U.nowIso(), ended_at: null
         };
         return (ending.length ? KD.db.put('programs', ending) : Promise.resolve()).then(function () {
@@ -76,11 +87,126 @@
       });
     },
 
-    /* Where the person is now: { position, sessions, week, day } */
+    /* Where the person is now: { position, sessions, schedule, calendar }.
+     * Also brings the calendar up to date (a week that has ended wraps up)
+     * and makes the targets for a week the first time it comes up. */
     state: function (p) {
       return R.sessions(p).then(function (sessions) {
-        var pos = PG.position(p.data.phase, sessions);
-        return { position: pos, sessions: sessions };
+        var phase = p.data.phase;
+        var pos = PG.position(phase, sessions);
+        var cal = KD.schedule.sync(phase, pos, Date.parse(p.started_at || p.created_at) || R.now(), R.now());
+        if (cal.rolled) {
+          pos = PG.position(phase, sessions);
+          phase.notice = { week: cal.rolled.week, missed: cal.rolled.missed.length, at: U.nowIso(R.now()) };
+          KD.schedule.sync(phase, pos, 0, R.now());
+        }
+        var need = !pos.complete && !(phase.plans && phase.plans[pos.week]);
+        return (need ? R.buildWeek(p, pos.week) : Promise.resolve()).then(function () {
+          return cal.changed || need ? R.save(p) : null;
+        }).then(function () {
+          return { position: pos, sessions: sessions, schedule: R.schedule(p), calendar: cal };
+        });
+      });
+    },
+
+    /* The targets for a program week, worked out once from everything logged
+     * so far and compared with the week before. An exercise not logged since
+     * last week's targets were made keeps them (an assumption, marked). */
+    buildWeek: function (p, w) {
+      var phase = p.data.phase, week = phase.weeks[w];
+      var info = p.data.inputs || {};
+      var now = R.now();
+      var prev = phase.plans && phase.plans[w - 1];
+      var keys = [];
+      phase.days.forEach(function (d) { d.items.forEach(function (it) { if (keys.indexOf(it.exercise_key) < 0) keys.push(it.exercise_key); }); });
+      return KD.library.load().then(function () {
+        return Promise.all(keys.map(function (k) { return KD.workout.pastSets(k); }));
+      }).then(function (pasts) {
+        var past = {};
+        keys.forEach(function (k, i) { past[k] = pasts[i]; });
+        var days = phase.days.map(function (day, d) {
+          return day.items.map(function (it) {
+            var before = prev ? R.prevTarget(prev, d, it) : null;
+            var mine = past[it.exercise_key] || [];
+            var logged = !before || (mine.length > 0 && mine[0].at >= prev.made_at);
+            var sg;
+            if (before && !logged && !week.deload) {
+              sg = { weight: before.weight, reps: before.reps, duration_s: before.duration_s,
+                why: 'Not logged last week, so this keeps last week\'s target. Log your sets and Kindred can move you up.' };
+            } else {
+              sg = PG.suggest(it, mine, { week: week, now: now, bodyKg: info.weight_kg, experience: info.experience,
+                age: PG.age(info, now), roundKg: roundKg(), fmt: fmtKg }, ctx());
+            }
+            return {
+              id: it.id, exercise_key: it.exercise_key, weight: sg.weight == null ? null : sg.weight,
+              reps: sg.reps == null ? null : sg.reps, duration_s: sg.duration_s == null ? null : sg.duration_s, why: sg.why,
+              change: KD.schedule.change(before, sg, logged),
+              prev: before ? { weight: before.weight, reps: before.reps, duration_s: before.duration_s } : null
+            };
+          });
+        });
+        phase.plans = phase.plans || {};
+        phase.plans[w] = { made_at: U.nowIso(now), days: days };
+        return phase.plans[w];
+      });
+    },
+
+    /* Last week's target for the same item, or the same exercise on any day. */
+    prevTarget: function (plan, d, it) {
+      var same = (plan.days[d] || []).filter(function (x) { return x.id === it.id && x.exercise_key === it.exercise_key; })[0];
+      if (same) return same;
+      for (var i = 0; i < plan.days.length; i++) {
+        var m = plan.days[i].filter(function (x) { return x.exercise_key === it.exercise_key; })[0];
+        if (m) return m;
+      }
+      return null;
+    },
+
+    /* Planned program days by date: { day key: [{ week, day, name, focus, status, session }] }
+     * status: 'done', 'missed' (the week ended first), 'skipped' or 'planned'. */
+    calendar: function (p, st) {
+      var phase = p.data.phase, sched = R.schedule(p), out = {};
+      var missed = {};
+      (phase.missed || []).forEach(function (k) { missed[k] = true; });
+      Object.keys(phase.anchors || {}).forEach(function (w) {
+        w = Number(w);
+        if (w >= phase.weeks.length) return;
+        phase.days.forEach(function (day, d) {
+          var k = w + '/' + d;
+          var date = KD.schedule.dateOf(phase, sched, w, d);
+          var done = st.position.done[k];
+          (out[date] = out[date] || []).push({ week: w, day: d, name: day.name, focus: day.focus, session: done || null,
+            status: done ? 'done' : missed[k] ? 'missed' : st.position.skipped[k] ? 'skipped' : 'planned' });
+        });
+      });
+      return out;
+    },
+
+    /* The calendar as week strip marks: { day key: class } */
+    marks: function (cal) {
+      var m = {};
+      Object.keys(cal).forEach(function (date) {
+        var list = cal[date];
+        var st = list.some(function (x) { return x.status === 'planned'; }) ? 'planned'
+          : list.some(function (x) { return x.status === 'missed'; }) ? 'missed'
+          : list.some(function (x) { return x.status === 'skipped'; }) ? 'skipped' : 'covered';
+        m[date] = st;
+      });
+      return m;
+    },
+
+    /* What is still open this week, for reminders: { left, unlogged, noWeight, unrated } */
+    gaps: function (p, st) {
+      var w = st.position.week;
+      var days = p.data.phase.days.map(function (d, i) {
+        var k = w + '/' + i;
+        return { k: k, done: st.position.done[k] || null, skipped: !!st.position.skipped[k] };
+      });
+      var done = days.filter(function (x) { return x.done; });
+      return Promise.all(done.map(function (x) { return KD.workout.sets(x.done.id); })).then(function (lists) {
+        var by = {};
+        done.forEach(function (x, i) { by[x.done.id] = lists[i]; });
+        return KD.schedule.gaps(w, days, by, function (k) { var ex = KD.library.get(k); return !!ex && KD.library.isTimed(ex); });
       });
     },
 
@@ -94,21 +220,26 @@
       return KD.library.load().then(function () {
         return Promise.all(day.items.map(function (it) { return KD.workout.pastSets(it.exercise_key); }));
       }).then(function (pasts) {
+        var plan = phase.plans && phase.plans[w];
         var items = day.items.map(function (it, i) {
           var rx = PG.weekRx(it, week);
-          var sg = PG.suggest(it, pasts[i], { week: week, now: now, bodyKg: info.weight_kg, experience: info.experience,
+          // The week's targets, set when the week began; live for weeks not reached yet.
+          var made = plan && (plan.days[d] || []).filter(function (x) { return x.id === it.id && x.exercise_key === it.exercise_key; })[0];
+          var sg = made || PG.suggest(it, pasts[i], { week: week, now: now, bodyKg: info.weight_kg, experience: info.experience,
             age: PG.age(info, now), roundKg: roundKg(), fmt: fmtKg }, ctx());
           return {
             exercise_key: it.exercise_key, name: it.name, role: it.role, slot: it.slot,
             sets: rx.sets, reps: rx.duration_s ? null : sg.reps, duration_s: rx.duration_s ? sg.duration_s : null,
             rest_s: it.rest_s, reps_low: rx.reps_low, reps_high: rx.reps_high, rir: rx.rir,
-            target_weight: sg.weight, why: sg.why
+            target_weight: sg.weight, why: sg.why,
+            change: made ? made.change : null, prev_weight: made && made.prev ? made.prev.weight : null
           };
         });
         var t = {
           id: 'program:' + p.id + ':' + w + ':' + d,
           name: day.name, focus: day.focus, readonly: true, origin: 'program',
           program: { id: p.id, name: p.name, phase: phase.no, phase_name: phase.name, week: w, day: d,
+            date: KD.schedule.dateOf(phase, R.schedule(p), w, d),
             weeks: phase.weeks.length, week_label: week.label, deload: !!week.deload, rir: week.rir },
           items: items
         };

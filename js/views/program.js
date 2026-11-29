@@ -8,7 +8,8 @@
   var h = KD.h;
   var U = KD.util;
   var T = function () { return KD.config.training; };
-  var draft = null;   // { sig, phase } the preview being adjusted
+  var draft = null;   // { sig, phase, schedule } the preview being adjusted
+  var picking = null; // weekdays being picked, until there are enough to save
 
   function goalLabel(id) { return (T().goals.filter(function (g) { return g.id === id; })[0] || {}).label || 'My program'; }
   function units() { return KD.prefs.get('units'); }
@@ -22,6 +23,60 @@
   function rxText(it) {
     if (it.duration_s) return it.sets + ' x ' + (it.duration_s >= 120 ? Math.round(it.duration_s / 60) + ' min' : it.duration_s + ' s');
     return it.sets + ' x ' + it.reps_low + ' to ' + it.reps_high;
+  }
+
+  /* Pick which weekdays the workouts fall on. Saves once n days are picked. */
+  function daysPicker(n, current, onSave) {
+    var sel = (picking && picking.n === n ? picking.days : current).slice();
+    var box = h('div.daypick#day-picker', { role: 'group', 'aria-label': 'Training days' });
+    var note = h('div.small');
+    function draw() {
+      box.textContent = '';
+      KD.schedule.NAMES.forEach(function (name, wd) {
+        box.appendChild(h('button.chip' + (sel.indexOf(wd) >= 0 ? '.on' : ''), { type: 'button', dataset: { wd: String(wd) }, 'aria-pressed': String(sel.indexOf(wd) >= 0),
+          onclick: function () {
+            var i = sel.indexOf(wd);
+            if (i >= 0) sel.splice(i, 1);
+            else if (sel.length < n) sel.push(wd);
+            else { sel.shift(); sel.push(wd); }
+            sel.sort();
+            if (sel.length === n) { picking = null; onSave(sel.slice()); return; }
+            picking = { n: n, days: sel.slice() };
+            draw();
+          } }, name));
+      });
+      note.textContent = sel.length === n ? 'Workouts on ' + KD.schedule.label(sel) + '.' : 'Pick ' + (n - sel.length) + ' more day' + (n - sel.length === 1 ? '' : 's') + '.';
+    }
+    draw();
+    return h('div', box, note);
+  }
+
+  /* Last week's targets against this week's: what went up or down, and what
+   * was kept because nothing was logged. */
+  function changesCard(p, w) {
+    var plans = p.data.phase.plans || {};
+    if (!w || !plans[w]) return null;
+    var u = units(), seen = {}, rows = [], kept = [];
+    function name(k) { var ex = KD.library.get(k); return ex ? ex.name : k; }
+    plans[w].days.forEach(function (day) {
+      day.forEach(function (x) {
+        if (seen[x.exercise_key] || !x.prev || x.change === 'new' || x.change === 'same') return;
+        seen[x.exercise_key] = true;
+        if (x.change === 'assumed') { kept.push(name(x.exercise_key)); return; }
+        var from = x.prev.weight != null ? KD.units.format(x.prev.weight, u) : x.prev.duration_s != null ? x.prev.duration_s + ' s' : x.prev.reps + ' reps';
+        var to = x.weight != null ? KD.units.format(x.weight, u) : x.duration_s != null ? x.duration_s + ' s' : x.reps + ' reps';
+        rows.push(h('li.' + x.change, h('span.grow', name(x.exercise_key)),
+          h('span.small', from + ' → ' + to), KD.week.change({ change: x.change, target_weight: x.weight, prev_weight: x.prev.weight })));
+      });
+    });
+    var ups = rows.filter(function (r) { return r.classList.contains('up'); }).length;
+    return h('section.card.changes#week-changes',
+      h('h3.first', 'What changed from week ' + w),
+      h('p.sub', (ups ? ups + ' exercise' + (ups === 1 ? '' : 's') + ' went up because you hit your targets. '
+        : rows.length ? '' : 'No weights went up this week. Hit the top of the rep range on every set and the weight goes up next week. ')
+        + 'You can change any weight during the workout: Kindred uses what you actually do.'),
+      rows.length ? h('ul.changelist', rows) : null,
+      kept.length ? h('p.small.kept', h('strong', kept.length + ' kept the same target'), ' because nothing was logged last week: ' + kept.join(', ') + '.') : null);
   }
 
   function weeksList(phase, pos) {
@@ -41,7 +96,8 @@
         h('li', 'Week 1 is for finding your weights. Pick weights that leave about 3 reps in the tank.'),
         h('li', 'Rate each set Easy, Good, Hard or Max. Kindred uses that, and your reps, to set the next target.'),
         h('li', 'Weight goes up only after you hit the top of the rep range on every set, by a small step.'),
-        h('li', 'The plan moves when you finish a week, not by the calendar. After a long break, weights ease back 10%.'),
+        h('li', 'Each workout has a day of the week. When a week ends, the next one is built from what you logged, with any increases marked.'),
+        h('li', 'Not logged? That exercise keeps its target. Missed a whole week? The plan waits. After a long break, weights ease back 10%.'),
         h('li', 'The last week of each phase is lighter so you recover, then the next phase is built from your numbers.')));
   }
 
@@ -54,6 +110,7 @@
       var sig = JSON.stringify(info);
       if (!draft || draft.sig !== sig) draft = { sig: sig, phase: KD.program.buildPhase(info, KD.programs.ctx(), { no: 1, stage: 0 }) };
       var phase = draft.phase;
+      draft.schedule = KD.schedule.fit(draft.schedule, phase.days.length);
       var mins = Math.max.apply(null, phase.days.map(function (d) { return Math.round(KD.program.daySeconds(d.items, phase.weeks) / 60); }));
 
       main.appendChild(h('header.page', h('a.back', { href: KD.nav.href('setup', '6') }, 'Back'),
@@ -69,9 +126,11 @@
       main.appendChild(howItWorks());
 
       main.appendChild(h('h3', 'Your week'));
+      main.appendChild(h('section.card.daysbox', h('div.label', 'Training days'),
+        daysPicker(phase.days.length, draft.schedule, function (days) { draft.schedule = days; KD.nav.refresh(); })));
       phase.days.forEach(function (d, di) {
         main.appendChild(h('section.card.dayplan',
-          h('div.title', 'Day ' + (di + 1) + ': ' + d.name), h('div.sub', d.focus),
+          h('div.title', KD.schedule.LONG[draft.schedule[di]] + ': ' + d.name), h('div.sub', d.focus),
           h('ol.dayitems', d.items.map(function (it) {
             var alts = (it.alternatives || []).filter(function (k) { return KD.library.get(k); });
             var sel = alts.length ? h('select.swap', { 'aria-label': 'Swap ' + it.name, onchange: function () {
@@ -102,7 +161,7 @@
       main.appendChild(h('div.startbar',
         h('button.btn.primary.big.wide#accept-plan', {
           onclick: function () {
-            KD.programs.create(info, phase).then(function () {
+            KD.programs.create(info, phase, draft.schedule).then(function () {
               draft = null;
               KD.toast('Plan started');
               KD.nav.go('program', null, null, true);
@@ -123,7 +182,10 @@
         return;
       }
       return KD.programs.state(p).then(function (st) {
-        var ph = p.data.phase, pos = st.position;
+        return KD.programs.gaps(p, st).then(function (g) { return [st, g]; });
+      }).then(function (pair) {
+        var st = pair[0], gaps = pair[1];
+        var ph = p.data.phase, pos = st.position, sched = st.schedule;
         main.appendChild(h('section.card.summarycard',
           h('h3', 'Phase ' + ph.no + ': ' + ph.name),
           h('p.sub', ph.about),
@@ -135,14 +197,23 @@
           main.appendChild(h('a.btn.primary.big.wide#review-phase', { href: KD.nav.href('program', 'review') }, 'Review phase and build the next'));
         } else {
           var w = pos.week;
-          main.appendChild(h('h3', 'Week ' + (w + 1) + ': ' + ph.weeks[w].label));
+          var plan = (ph.plans || {})[w];
+          var rem = KD.week.reminder(p, st, gaps, Date.now());
+          if (rem) main.appendChild(rem);
+          var anchor = ph.anchors && ph.anchors[w];
+          main.appendChild(h('h3', 'Week ' + (w + 1) + ': ' + ph.weeks[w].label,
+            anchor ? h('span.sub.weekof', ' · from ' + KD.schedule.parse(anchor).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })) : null));
           main.appendChild(h('div.list.weekdays', ph.days.map(function (d, i) {
             var k = w + '/' + i, done = pos.done[k], skipped = pos.skipped[k], next = i === pos.day;
+            var date = KD.schedule.dateOf(ph, sched, w, i);
+            var ups = plan && plan.days[i] ? plan.days[i].filter(function (x) { return x.change === 'up'; }).length : 0;
+            var kept = plan && plan.days[i] ? plan.days[i].filter(function (x) { return x.change === 'assumed'; }).length : 0;
             var href = KD.nav.href(done ? 'history' : 'overview', done ? done.id : 'program:' + p.id + ':' + w + ':' + i);
             var el = h('a.item.tap' + (next ? '.next' : ''), { href: href },
               h('span.idx' + (done ? '.ok' : ''), done ? '✓' : String(i + 1)),
-              h('div.body', h('div.title', d.name),
-                h('div.sub', done ? 'Done ' + U.date(done.started_at) : skipped ? 'Skipped' : next ? 'Up next · ' + d.focus : d.focus)),
+              h('div.body', h('div.title', h('span.wd', KD.schedule.NAMES[sched[i]]), ' ', d.name),
+                h('div.sub', done ? 'Done ' + U.date(done.started_at) : skipped ? ((ph.missed || []).indexOf(k) >= 0 ? 'Missed' : 'Skipped') : (next ? 'Up next · ' : '') + d.focus),
+                !done && !skipped && (ups || kept) ? h('div.small.ups', [ups ? '\u2191 ' + ups + ' heavier' : null, kept ? kept + ' kept (not logged)' : null].filter(Boolean).join(' · ')) : null),
               h('span.chev', '›'));
             if (done) return el;
             return KD.gestures.longPress(el, function () {
@@ -154,10 +225,16 @@
               ] });
             });
           })));
+          var ch = changesCard(p, w);
+          if (ch) main.appendChild(ch);
+          main.appendChild(h('section.card.daysbox', h('div.label', 'Training days'),
+            daysPicker(ph.days.length, sched, function (days) {
+              KD.programs.setSchedule(p, days).then(function () { KD.toast('Training days saved'); KD.nav.refresh(); });
+            })));
           main.appendChild(h('button.btn.wide#skip-week', {
             onclick: function () { KD.programs.skipWeek(p, w).then(function () { KD.toast('Moved on to the next week'); KD.nav.refresh(); }); }
           }, 'Skip the rest of this week'));
-          main.appendChild(h('p.hint', 'Missed a few days? That is fine: the plan waits for you. Skip ahead only if you want to move on.'));
+          main.appendChild(h('p.hint', 'Missed a day? Do it later in the week. When the week ends, anything not done counts as missed and the next week starts from what you logged.'));
         }
 
         if ((p.data.past || []).length) {

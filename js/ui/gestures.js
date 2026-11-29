@@ -130,21 +130,30 @@
     if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap')) return;
     if (e.target.closest(NO_START)) return;
     var t = e.touches[0];
-    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0 };
+    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0 };
   }
   function backMove(e) {
     if (!drag) return;
     var t = e.touches[0];
     var dx = t.clientX - drag.x, dy = t.clientY - drag.y;
     if (!drag.lock) {
-      if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) return;
-      drag.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2 ? 'x' : 'y';
+      if (Math.abs(dx) < LOCK && Math.abs(dy) < LOCK) {
+        // iPhone decides early whether a touch scrolls the page. Claim a
+        // clearly sideways start before it does, or the swipe never follows.
+        if (dx >= 3 && dx > Math.abs(dy) * 2 && e.cancelable) e.preventDefault();
+        return;
+      }
+      drag.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (drag.lock === 'y') { drag = null; return; }
       main.classList.add('dragging');
       shade.hidden = false;
     }
-    e.preventDefault();
-    drag.dx = Math.max(0, dx);
+    if (e.cancelable) e.preventDefault();
+    var now = Date.now();
+    var nd = Math.max(0, dx);
+    // Speed over the last moments, not the whole drag, so a flick at the end counts.
+    if (now > drag.lt) { drag.v = drag.v * 0.4 + 0.6 * (nd - drag.ldx) / (now - drag.lt); drag.lt = now; drag.ldx = nd; }
+    drag.dx = nd;
     main.style.transform = 'translateX(' + drag.dx + 'px)';
     shade.style.opacity = String(0.25 * (1 - drag.dx / window.innerWidth));
   }
@@ -155,8 +164,8 @@
     if (d.lock !== 'x') return;
     eatNextClick();
     var w = window.innerWidth;
-    var v = d.dx / Math.max(1, Date.now() - d.t);
-    var go = d.dx > w * 0.33 || (v > 0.45 && d.dx > 40);
+    var v = Date.now() - d.lt > 120 ? 0 : d.v;
+    var go = d.dx > w * 0.25 || (v > 0.3 && d.dx > 30);
     main.classList.remove('dragging');
     main.classList.add('settling');
     main.style.transform = go ? 'translateX(' + w + 'px)' : '';
