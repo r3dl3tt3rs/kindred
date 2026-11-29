@@ -18,7 +18,10 @@
       if (v == null || v === false) return;
       if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
       else if (k === 'dataset') Object.assign(el.dataset, v);
-      else if (k === 'style' && typeof v === 'object') Object.assign(el.style, v);
+      else if (k === 'style' && typeof v === 'object') {
+        // Custom properties (--name) need setProperty; the rest assign directly.
+        Object.keys(v).forEach(function (p) { if (p.indexOf('--') === 0) el.style.setProperty(p, v[p]); else el.style[p] = v[p]; });
+      }
       else if (k in el && k !== 'list' && k !== 'type') el[k] = v;
       else el.setAttribute(k, v === true ? '' : v);
     });

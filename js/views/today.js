@@ -28,6 +28,16 @@
     ] });
   }
 
+  function searchIcon() {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg'), path = document.createElementNS(NS, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    path.setAttribute('d', 'M10.5 3a7.5 7.5 0 0 1 5.96 12.06l4.24 4.24-1.4 1.4-4.24-4.24A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z');
+    svg.appendChild(path);
+    return svg;
+  }
+
   function planCard(t, label) {
     var names = t.items.map(function (it) { return it.name; });
     return KD.gestures.longPress(h('a.card.tap.plancard' + (label === 'starter' ? '.starter' : ''), { href: KD.nav.href('overview', t.id) },
@@ -91,8 +101,11 @@
           return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
             var hour = new Date().getHours();
             var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-            main.appendChild(h('header.page', h('h1', greet),
-              h('p.sub', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
+            main.appendChild(h('header.page.todayhead',
+              h('div.grow', h('h1', greet),
+                h('p.sub', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
+              // The exercise library lives one tap from Today.
+              h('a.iconbtn#open-library', { href: '#library', 'aria-label': 'Exercise library', title: 'Exercise library' }, searchIcon())));
 
             if (KD.cloud.configured() && KD.cloud.state.ready && !KD.cloud.isMember()) {
               main.appendChild(h('a.card.tap.signin#signin-card', { href: '#account' },

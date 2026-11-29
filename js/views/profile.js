@@ -24,7 +24,7 @@
   KD.views.profile = {
     render: function (main, route) {
       var q = route.query || {};
-      main.appendChild(h('header.page', q.welcome ? null : h('a.back', { href: '#account' }, 'Account'),
+      main.appendChild(h('header.page', q.welcome ? null : h('a.back', { href: '#me' }, 'Profile'),
         h('h1', q.welcome ? 'Set up your profile' : 'Profile')));
       if (!C.isMember()) {
         main.appendChild(h('p.sub', 'Sign in and join Kindred to set up a profile.'));
@@ -38,7 +38,7 @@
       var err = h('p.error', { role: 'alert', hidden: true });
       function showErr(e) { err.hidden = false; err.textContent = (e && e.message) || String(e); }
 
-      if (q.welcome) main.appendChild(h('p.sub', 'This is what friends will see. You can change it any time in Settings.'));
+      if (q.welcome) main.appendChild(h('p.sub', 'This is what friends will see. You can change it any time from the Profile tab.'));
 
       // Photo.
       var photoBox = h('div.photo', KD.avatar(p, 'big'));

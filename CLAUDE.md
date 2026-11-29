@@ -51,8 +51,10 @@ until then everything is local on the device.
 - The workout is an overlay (`js/ui/player.js`), not a tab: `#workout` and
   `#workout/finish` open as a sheet over the screen in `#main`, which stays
   put (nav.js `OVERLAY`). A mini player shows above the tabs while a
-  workout runs. The tabs are Today, Library, This week (`#week`), Progress,
-  Settings.
+  workout runs. The tabs are Today, Profile (`#me`), This week (`#week`),
+  Dashboard (`#dashboard`), Settings. The exercise library sits under Today
+  (search button) and Settings; Progress (`#history`) and the workout
+  visualized (`#viz/<id>`) sit under Dashboard.
 - Logging in the player: after an exercise's last set the player asks how it
   felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
   when every set is in it goes to `#workout/finish` ("Workout complete").
@@ -94,9 +96,17 @@ until then everything is local on the device.
   `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
   `data.schedule` from that week on (`moveEvery`). On This week you hold and
   drag a card; the day screen and a sheet (`KD.moveWorkout`) are the fallback.
-- Statistics (`js/logic/insights.js`, `#stats` under Progress, beta): worked
-  out on the device from sessions and sets. `KD.insights.card()` is the small
-  summary friends will see later; nothing is shared until the timeline exists.
+- Dashboard (`js/views/dashboard.js`): worked out on the device from sessions
+  and sets (`js/logic/insights.js`: `compute`, `progress` over a range,
+  `relative` to body weight; `standards` is the slot for sourced percentile
+  tables, never invented numbers). The statistics sections live in
+  `js/views/stats.js` (`KD.statsView.sections`). `#viz/<id>` (`js/views/viz.js`)
+  draws one workout: session flow, a timeline lane per exercise, set by set.
+  Exercise colors are the validated categorical order in `--v1..--v8`; every
+  series is labelled. `KD.insights.card(st, share)` is what friends will see;
+  the Profile tab's switches (prefs `share`) decide its parts. Nothing is
+  shared until the timeline exists.
+- Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
 - The workout timer stores timestamps, never a running count.

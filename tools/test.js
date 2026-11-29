@@ -98,8 +98,8 @@ async function run(browser, base, name, viewport, touch) {
   await page.waitForSelector('.plancard');
   check(await page.locator('.plancard:not(.starter)').count() === 1, 'Today lists the saved plan');
 
-  // Library list, search and filters
-  await page.click('#tabs a[data-view="library"]');
+  // Library list, search and filters (one tap from Today)
+  await page.click('#open-library');
   await page.waitForSelector('#exercise-list .item');
   const all = await page.locator('.count').textContent();
   check(/876 exercises/.test(all), 'Library shows all 876 exercises (' + all + ')');
@@ -235,7 +235,8 @@ async function run(browser, base, name, viewport, touch) {
   await shot('6-history-detail');
 
   // History list, units
-  await page.click('#tabs a[data-view="history"]');
+  await page.click('#tabs a[data-view="dashboard"]');
+  await page.click('#open-progress');
   await page.waitForSelector('a.card.tap[href^="#history/"]');
   check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'Progress lists the workout');
   check(await page.locator('.day.done').count() >= 1, 'Progress marks today as a workout day');
@@ -243,7 +244,7 @@ async function run(browser, base, name, viewport, touch) {
   check(await page.evaluate(() => KD.workout.current) === null, 'No workout left in progress');
   await page.click('#tabs a[data-view="settings"]');
   await page.click('.seg button[data-value="lb"]');
-  await page.click('#tabs a[data-view="history"]');
+  await page.evaluate(() => { location.hash = '#history'; });
   await page.locator('a.card.tap[href^="#history/"]').first().click();
   await page.waitForSelector('.sets li');
   check(/44.1 lb/.test(await page.textContent('#main')), 'Switching to pounds converts the display (20 kg = 44.1 lb)');
@@ -722,12 +723,13 @@ async function gestures(browser, base) {
   // Tapping the current tab: pops to its first screen, then scrolls to the top.
   await page.locator('#exercise-list .item a').first().click();
   await page.waitForSelector('#add-to-workout');
-  await page.click('#tabs a[data-view="library"]');
-  await page.waitForFunction(() => location.hash === '#library');
+  await page.click('#tabs a[data-view="today"]');
+  await page.waitForFunction(() => location.hash === '#today');
   check(true, 'Tapping the current tab pops back to its first screen');
-  await page.waitForSelector('#exercise-list .item');
-  await page.evaluate(() => window.scrollTo(0, 2000));
-  await page.click('#tabs a[data-view="library"]');
+  await page.waitForSelector('.starter');
+  await page.evaluate(() => window.scrollTo(0, 300));
+  await page.waitForTimeout(100);
+  await page.click('#tabs a[data-view="today"]');
   await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 }).catch(() => {});
   check(await page.evaluate(() => window.scrollY) === 0, 'Tapping it again scrolls to the top');
 
@@ -1226,7 +1228,7 @@ async function overlay(browser, base) {
 
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Library,This week,Progress,Settings', 'Tabs: Today, Library, This week, Progress, Settings');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Profile,This week,Dashboard,Settings', 'Tabs: Today, Profile, This week, Dashboard, Settings');
   check(!(await visible('#mini-player')), 'No mini player without a workout');
 
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
@@ -1336,7 +1338,7 @@ async function overlay(browser, base) {
 }
 
 async function stats(browser, base) {
-  console.log('\nWorkout statistics (phone)');
+  console.log('\nDashboard, workout visualized and Profile (phone)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
   await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
   await ctx.route(/supabase\.co/, (r) => r.abort());
@@ -1347,8 +1349,9 @@ async function stats(browser, base) {
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `stats-${n}.png`), fullPage: true }); };
   await page.clock.setFixedTime(new Date(2026, 11, 3, 12));   // Thursday 3 December 2026
   await page.goto(base + '/#stats');
-  await page.waitForSelector('#stats-empty');
-  check(true, 'With no workouts, stats explain what will show');
+  await page.waitForSelector('#dashboard-empty');
+  check(/#dashboard$/.test(page.url()), 'The old stats address opens the Dashboard');
+  check(true, 'With no workouts, the Dashboard explains what will show');
 
   // Five weeks of squats and bench, getting stronger, three workouts most weeks.
   await page.evaluate(async () => {
@@ -1385,21 +1388,82 @@ async function stats(browser, base) {
   check(L.fav === 0, 'Favourite day is Monday');
   check(/Legs/.test(L.muscles) && /Chest/.test(L.muscles), 'Muscle balance groups sets (' + L.muscles + ')');
 
-  await page.evaluate(() => { location.hash = '#history'; });
-  await page.waitForSelector('#open-stats');
-  check(/week streak/.test(await page.textContent('#open-stats')), 'Progress shows a stats summary');
-  await page.click('#open-stats');
-  await page.waitForSelector('#stat-card');
-  check(/#stats$/.test(page.url()), 'and opens the stats');
+  await page.evaluate(() => KD.athlete.save({ sex: 'male', weight_kg: 80, birth_year: 1990, goal: 'strength', experience: 'intermediate', days_per_week: 3, session_minutes: 60, equipment: ['barbell', 'dumbbell', 'none'] }));
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('#viz-latest');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Profile,This week,Dashboard,Settings', 'Tabs: Today, Profile, This week, Dashboard, Settings');
+  check(await page.locator('#viz-latest .vz-flow path').count() > 3, 'The latest workout shows a small session-flow preview');
+  check(await page.locator('#viz-others .vizchip').count() >= 5, 'Earlier workouts can be visualized too');
+  check(await page.locator('#dashboard-kpis .kpi').count() === 4, 'Four headline numbers');
+  check(await page.locator('#range button.on').getAttribute('data-value') === '3m', 'Lift progress starts at 3 months');
+  check(await page.locator('#lift-progress .db-lift').count() === 2, 'Lift progress shows the two weighted lifts');
+  check(/Across your lifts: \+/.test(await page.textContent('#lift-avg')), 'and the average change across lifts (' + (await page.textContent('#lift-avg')) + ')');
+  const pct3 = await page.locator('#lift-progress .pct').first().textContent();
+  await page.click('#range button[data-value="1m"]');
+  await page.waitForFunction(() => /range=1m/.test(location.hash) && (document.querySelector('#range button.on') || {dataset: {}}).dataset.value === '1m');
+  const pct1 = await page.locator('#lift-progress .pct').first().textContent();
+  check(pct1 !== pct3, 'Changing the range changes the numbers (' + pct3 + ' over 3 months, ' + pct1 + ' over 1)');
+  check(await page.locator('#strength-ratio .hbar').count() === 2 && /×/.test(await page.textContent('#strength-ratio')), 'Strength for your size shows multiples of body weight');
   check(await page.locator('#chart-weeks .col').count() === 8 && await page.locator('#chart-volume .col').count() === 8, 'Eight weeks of workouts and volume');
   await page.locator('#chart-weeks .col').nth(4).click();
   check(/Week of .*: 3 workouts/.test(await page.textContent('#chart-weeks .chart-readout')), 'Tapping a week shows its number');
-  check(await page.locator('#stats-strength .spark polyline').count() >= 1, 'Strength shows a trend line');
   check(await page.locator('#stats-records .item').count() === 2, 'Personal records list weighted lifts');
   check(await page.locator('#stats-muscles .hbar').count() >= 2, 'Muscle balance bars');
-  check(/Nothing is shared yet/.test(await page.textContent('#stat-card')), 'The stats card says nothing is shared yet');
   await page.waitForTimeout(400);
-  await shot('1');
+  await shot('1-dashboard');
+  await page.click('#open-progress');
+  await page.waitForSelector('a.card.tap[href^="#history/"]');
+  check(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view') === 'dashboard', 'Progress sits under the Dashboard tab');
+  await page.goBack();
+  await page.waitForSelector('#viz-latest');
+
+  // Your workout, visualized.
+  await page.click('#viz-latest');
+  await page.waitForSelector('#viz-lanes');
+  check(await page.locator('#viz-flow .vz-legend .vz-key').count() === 3, 'Session flow has a key for each exercise');
+  check(await page.locator('#viz-lanes .vz-lane').count() === 3 && await page.locator('#viz-lanes .vz-dot').count() === 9, 'The timeline has a lane per exercise and a dot per set');
+  await page.locator('#viz-lanes .vz-hit').nth(4).click();
+  check(/Barbell Bench Press.*set 2: 8 reps @/.test(await page.textContent('.vz-readout')), 'Tapping a set tells you what it was (' + (await page.textContent('.vz-readout')) + ')');
+  check(await page.locator('#viz-sets .vz-bar').count() === 9, 'Set by set draws a bar per set');
+  check(/\+\d+% vs last time/.test(await page.textContent('#viz-sets')), 'and compares the top set with last time');
+  check(/Heaviest set: Barbell Squat/.test(await page.textContent('#viz-notes')), 'Worth knowing points out the heaviest set');
+  await page.waitForTimeout(1600);
+  await shot('2-viz');
+  if (SHOTS) { await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(200); await shot('2-viz-dark'); await page.emulateMedia({ colorScheme: 'light' }); }
+
+  // Profile: who you are, and what friends will see.
+  await page.click('#tabs a[data-view="me"]');
+  await page.waitForSelector('#friend-card');
+  check(/12/.test(await page.textContent('#friend-card .sc-big')), 'Profile previews the card friends will see');
+  check(await page.locator('#share .switchrow').count() === 5, 'Each part of it has its own switch');
+  await page.click('.switchrow[data-share="lifts"] input');
+  await page.waitForFunction(() => !document.querySelector('#friend-card .sc-lifts'));
+  check(await page.evaluate(() => KD.prefs.get('share').lifts) === false, 'Switching off top lifts hides them from the card and remembers it');
+  await page.click('.switchrow[data-share="streak"] input');
+  await page.waitForFunction(() => !/week streak/.test(document.querySelector('#friend-card').textContent));
+  check(true, 'Switching off the streak takes it off the card');
+  await shot('3-profile');
+
+  // Setup answers: see them all, change one.
+  await page.click('#answers-link');
+  await page.waitForSelector('#answers-list');
+  check(await page.locator('#answers-list .answer').count() === 6, 'Setup answers lists all six');
+  check(/Born 1990 · Male/.test(await page.textContent('#answers-list')) && /3 days a week · 60 min each/.test(await page.textContent('#answers-list')), 'with each answer in plain words');
+  await page.click('.answer[data-step="schedule"]');
+  await page.waitForSelector('#setup-schedule');
+  check(await page.locator('.progress.steps').count() === 0 && (await page.textContent('#setup-next')) === 'Done', 'Changing one answer shows just that question, with Done');
+  await page.click('#setup-schedule .seg button[data-value="4"]');
+  await page.click('#setup-next');
+  await page.waitForSelector('#answers-list');
+  check(/4 days a week/.test(await page.textContent('#answers-list')), 'Done goes back to the list with the new answer');
+  check(await page.locator('#start-over').count() === 1, 'Starting over is still there');
+  await shot('4-answers');
+
+  // The library moved: one tap from Today.
+  await page.click('#tabs a[data-view="today"]');
+  await page.click('#open-library');
+  await page.waitForSelector('#exercise-list .item');
+  check(/#library$/.test(page.url()), 'Today opens the exercise library');
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));

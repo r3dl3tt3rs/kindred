@@ -1,4 +1,4 @@
-/* Progress: weekly consistency, totals and past workouts.
+/* Progress (under the Dashboard): weekly consistency, totals and past workouts.
  *   #history               progress overview and workout list
  *   #history/<id>          one workout
  *   #history/<id>?done=1   the summary right after finishing */
@@ -33,18 +33,7 @@
       var u = KD.prefs.get('units');
       var active = KD.week.activeDays(list);
 
-      main.appendChild(h('header.page', h('h1', 'Progress')));
-      if (list.length) {
-        var ins = KD.insights.compute(list, allSets, KD.library.get, Date.now());
-        main.appendChild(h('a.card.tap.statsentry#open-stats', { href: '#stats' },
-          h('div.row', h('div.grow', h('div.label', 'Workout statistics · beta'),
-            h('div.sc-big.mini',
-              h('div', h('div.v', String(ins.streak.current)), h('div.k', 'week streak')),
-              h('div', h('div.v', String(ins.records.length)), h('div.k', 'records')),
-              h('div', h('div.v', String(ins.perWeek)), h('div.k', 'a week')))),
-            h('span.chev', '\u203a'))));
-      }
-
+      main.appendChild(h('header.page', h('a.back', { href: '#dashboard' }, 'Dashboard'), h('h1', 'Progress'), h('p.sub', 'Your calendar and every workout you have logged.')));
       main.appendChild(h('section.card',
         h('h3.first', 'Workout consistency'),
         KD.week.strip({ label: 'Last week', monday: KD.week.monday(new Date(), -1), active: active, planned: marks }),
@@ -162,6 +151,11 @@
         stat('Volume', KD.units.formatVolume(sum.volume, u)),
         stat('Effort', s.effort || '-')));
       if (s.paused_seconds >= 60) main.appendChild(h('p.sub', 'Paused for ' + U.duration(s.paused_seconds)));
+      if (sets.length) {
+        main.appendChild(h('a.card.tap.vizcard#open-viz', { href: KD.nav.href('viz', s.id) },
+          h('div.row', h('div.grow', h('div.label', 'Your workout, visualized'), h('div.title', 'See every set on a timeline')), h('span.chev', '\u203a')),
+          KD.viz.preview(s, sets)));
+      }
 
       var hl = highlights(s, sets, r[2]);
       if (hl.length) {

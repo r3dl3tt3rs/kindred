@@ -33,8 +33,10 @@
           h('h3', 'Training'),
           h('a.card.tap#program-link', { href: '#program' }, h('div.row', h('div.grow', h('div.title', 'Your program'),
             h('div.sub', 'Phases, this week, and the phase review')), h('span.chev', '\u203a'))),
-          h('a.card.tap#setup-link', { href: KD.nav.href('setup', '1') }, h('div.row', h('div.grow', h('div.title', 'Setup answers'),
-            h('div.sub', 'Age, body stats, goal, schedule and equipment. Private to you.')), h('span.chev', '\u203a')))));
+          h('a.card.tap#setup-link', { href: '#answers' }, h('div.row', h('div.grow', h('div.title', 'Setup answers'),
+            h('div.sub', 'Age, body stats, goal, schedule and equipment. Private to you.')), h('span.chev', '\u203a'))),
+          h('a.card.tap#library-link', { href: '#library' }, h('div.row', h('div.grow', h('div.title', 'Exercise library'),
+            h('div.sub', KD.library.list ? KD.library.list.length + ' exercises with steps and photos' : 'Exercises with steps and photos')), h('span.chev', '\u203a')))));
 
         main.appendChild(h('section.form',
           h('div.label', 'Units'),

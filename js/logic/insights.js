@@ -159,14 +159,68 @@
       return out;
     },
 
-    /* The few numbers a friend would see on your profile later. */
-    card: function (st) {
+    /* The few numbers a friend would see on your profile later. share (from
+     * prefs) switches parts off; a part switched off is left out, not zeroed. */
+    card: function (st, share) {
+      share = share || {};
+      var on = function (k) { return share[k] !== false; };
       return {
-        workouts: st.totals.workouts,
-        streak: st.streak.current,
-        perWeek: st.perWeek,
-        top: st.records.slice(0, 3).map(function (r) { return { name: r.name, weight: r.weight, reps: r.reps }; })
+        workouts: on('workouts') ? st.totals.workouts : null,
+        streak: on('streak') ? st.streak.current : null,
+        perWeek: on('perWeek') ? st.perWeek : null,
+        top: on('lifts') ? st.records.slice(0, 3).map(function (r) { return { name: r.name, weight: r.weight, reps: r.reps }; }) : []
       };
-    }
+    },
+
+    /* Lift progress over a range. For each weighted exercise logged in the
+     * range: best estimated max per session, the change from the first to the
+     * last session in the range, and the best ever.
+     * days: range length (null for all time). Returns { lifts: [...], avg, from }
+     *   lifts [{ key, name, points [{ at, e1rm, weight, reps }], first, last, change, best, sessions }]
+     *   sorted by how often they were logged; avg is the mean change of lifts
+     *   with two or more sessions in the range (null if none). */
+    progress: function (sessions, sets, days, now, limit) {
+      now = now || Date.now();
+      var from = days ? now - days * DAY : 0;
+      var done = {};
+      sessions.forEach(function (s) { if (s.status === 'done' || s.status == null) done[s.id] = s; });
+      var by = {};
+      sets.forEach(function (x) {
+        var s = done[x.session_id];
+        if (!s || !x.weight || !x.reps) return;
+        var t = Date.parse(s.started_at);
+        if (t < from) return;
+        var l = by[x.exercise_key] = by[x.exercise_key] || { key: x.exercise_key, name: x.exercise_name, per: {}, sets: 0 };
+        l.sets++;
+        var est = e1rm(x.weight, x.reps, x.rir);
+        var p = l.per[s.id];
+        if (!p || est > p.e1rm) l.per[s.id] = { at: s.started_at, e1rm: est, weight: x.weight, reps: x.reps };
+      });
+      var lifts = Object.keys(by).map(function (k) {
+        var l = by[k];
+        var pts = Object.keys(l.per).map(function (id) { return l.per[id]; }).sort(function (a, b) { return a.at < b.at ? -1 : 1; });
+        var first = pts[0], last = pts[pts.length - 1];
+        var best = pts.reduce(function (b, p) { return p.e1rm > b.e1rm ? p : b; }, pts[0]);
+        return { key: k, name: l.name, points: pts, first: first, last: last, best: best, sessions: pts.length, sets: l.sets,
+          change: pts.length > 1 && first.e1rm ? (last.e1rm - first.e1rm) / first.e1rm : null };
+      }).sort(function (a, b) { return b.sessions - a.sessions || b.sets - a.sets; });
+      var moved = lifts.filter(function (l) { return l.change != null; });
+      return {
+        from: from,
+        lifts: limit ? lifts.slice(0, limit) : lifts,
+        count: lifts.length,
+        avg: moved.length ? moved.reduce(function (t, l) { return t + l.change; }, 0) / moved.length : null
+      };
+    },
+
+    /* Strength for your size: best estimated max divided by body weight, for
+     * lifts with a record. Reference tables for percentiles by age, sex and
+     * body weight will plug in here (KD.insights.standards), once they are
+     * sourced; until then this is your own ratio only. */
+    relative: function (records, bodyKg) {
+      if (!bodyKg) return [];
+      return records.map(function (r) { return { key: r.key, name: r.name, e1rm: r.e1rm, ratio: r.e1rm / bodyKg }; });
+    },
+    standards: null
   };
 })();
