@@ -1,0 +1,61 @@
+/* Settings: units, rest default, sound, backup, version. */
+(function () {
+  var KD = window.KD;
+  var h = KD.h;
+
+  function seg(name, options, value, onpick) {
+    return h('div.seg', { role: 'group' }, options.map(function (o) {
+      return h('button' + (o[0] === value ? '.on' : ''), { type: 'button', dataset: { value: o[0] }, onclick: function () { onpick(o[0]); } }, o[1]);
+    }));
+  }
+
+  function toggle(label, key) {
+    return h('label.toggle', h('span', label),
+      h('input', { type: 'checkbox', checked: !!KD.prefs.get(key), onchange: function (e) { KD.prefs.set(key, e.target.checked); } }));
+  }
+
+  KD.views.settings = {
+    render: function (main) {
+      return KD.sync.pending().then(function (pending) {
+        var p = KD.prefs.values;
+        main.appendChild(h('header.page', h('h1', 'Settings')));
+
+        main.appendChild(h('section.form',
+          h('div.label', 'Units'),
+          seg('units', [['kg', 'Kilograms'], ['lb', 'Pounds']], p.units, function (v) { KD.prefs.set('units', v).then(KD.nav.refresh); }),
+          h('div.label', 'Default rest between sets'),
+          seg('rest', [[60, '60 s'], [90, '90 s'], [120, '2 min'], [180, '3 min']], p.restSeconds, function (v) { KD.prefs.set('restSeconds', v).then(KD.nav.refresh); }),
+          toggle('Sound when rest ends', 'sound'),
+          toggle('Vibrate when rest ends', 'vibrate')));
+
+        var armed = false;
+        var erase = h('button.btn.danger.wide', {
+          onclick: function () {
+            if (!armed) { armed = true; erase.textContent = 'Tap again to erase everything on this device'; return; }
+            KD.db.erase().then(function () { location.hash = '#today'; location.reload(); });
+          }
+        }, 'Erase all data on this device');
+
+        main.appendChild(h('section',
+          h('h3', 'Your data'),
+          h('p.sub', 'Workouts are saved on this device only. ' + (KD.sync.enabled() ? '' : 'Cloud sync arrives with sign-in. ') + pending + ' change' + (pending === 1 ? '' : 's') + ' waiting to sync.'),
+          h('button.btn.wide#export', {
+            onclick: function () {
+              KD.db.dump().then(function (d) {
+                var blob = new Blob([JSON.stringify(d, null, 1)], { type: 'application/json' });
+                var a = h('a', { href: URL.createObjectURL(blob), download: 'kindred-backup-' + KD.util.nowIso().slice(0, 10) + '.json' });
+                document.body.appendChild(a); a.click(); a.remove();
+              });
+            }
+          }, 'Download a backup'),
+          erase));
+
+        main.appendChild(h('section',
+          h('h3', 'About'),
+          h('p.sub', 'Kindred version ' + KD.VERSION),
+          h('p.attribution', KD.library.meta ? KD.library.meta.attribution : 'Exercise data from Free Exercise DB, public domain.'),
+          h('button.btn.wide', { onclick: function () { KD.update.check(true); } }, 'Check for updates')));
+      });
+    }
+  };
+})();
