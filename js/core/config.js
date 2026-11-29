@@ -45,7 +45,9 @@
       vibrate: true,
       weightStep: { kg: 2.5, lb: 5 },
       // What friends will see once the timeline opens (Profile tab).
-      share: { workouts: true, streak: true, perWeek: true, lifts: true, activity: true }
+      share: { workouts: true, streak: true, perWeek: true, lifts: true, activity: true, height: false, weight: false, age: false },
+      // Lifts you added to or took off the Dashboard ({ key: true|false }); see coreLifts.
+      tracked: {}
     },
 
     // The parts of your stats card a friend could see; each can be switched off.
@@ -54,7 +56,22 @@
       { id: 'streak', label: 'Week streak', sub: 'Weeks in a row with a workout' },
       { id: 'perWeek', label: 'Workouts a week', sub: 'Your average over the last 7 weeks' },
       { id: 'lifts', label: 'Top lifts', sub: 'Your three best sets by estimated max' },
-      { id: 'activity', label: 'Finished workouts on the timeline', sub: 'When friends join, new workouts post for them to see' }
+      { id: 'activity', label: 'Finished workouts on the timeline', sub: 'When friends join, new workouts post for them to see' },
+      { id: 'height', label: 'Height', sub: 'From your setup answers', body: true },
+      { id: 'weight', label: 'Body weight', sub: 'From your setup answers', body: true },
+      { id: 'age', label: 'Age', sub: 'Worked out from your birth year', body: true }
+    ],
+
+    // The lifts the Dashboard tracks over time and against body weight. Each is
+    // a family of library exercises, logged and charted one exercise at a time
+    // (a Smith machine bench is not mixed with a barbell bench). You can add any
+    // other weighted lift, or take one of these off (prefs 'tracked').
+    coreLifts: [
+      { id: 'bench', label: 'Bench press', keys: ['Barbell_Bench_Press_-_Medium_Grip', 'Bench_Press_-_Powerlifting', 'Wide-Grip_Barbell_Bench_Press',
+        'Close-Grip_Barbell_Bench_Press', 'Smith_Machine_Bench_Press', 'Dumbbell_Bench_Press', 'Machine_Bench_Press'] },
+      { id: 'squat', label: 'Squat', keys: ['Barbell_Squat', 'Barbell_Full_Squat', 'Front_Barbell_Squat', 'Wide_Stance_Barbell_Squat', 'Box_Squat',
+        'Smith_Machine_Squat'] },
+      { id: 'deadlift', label: 'Deadlift', keys: ['Barbell_Deadlift', 'Sumo_Deadlift', 'Trap_Bar_Deadlift'] }
     ],
 
     // Lift progress ranges on the Dashboard.

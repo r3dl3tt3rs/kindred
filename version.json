@@ -1,4 +1,4 @@
 {
-  "version": "0.11.0",
-  "notes": "New tabs (Today, Profile, This week, Dashboard, Settings), your workout visualized, lift progress, what friends will see, and editable setup answers."
+  "version": "0.12.0",
+  "notes": "Dashboard lift stats focus on bench, squat and deadlift plus lifts you choose; height, weight and age can be shared on your profile."
 }

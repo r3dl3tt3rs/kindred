@@ -1369,6 +1369,8 @@ async function stats(browser, base) {
           sets.push({ id: id + '-s' + i, session_id: id, item_id: 'a', exercise_key: S, exercise_name: 'Barbell Squat', set_no: i, reps: 8, weight: kg, rir: 2, done_at: new Date(day.getTime() + i * 60000).toISOString() });
           sets.push({ id: id + '-b' + i, session_id: id, item_id: 'b', exercise_key: B, exercise_name: 'Barbell Bench Press - Medium Grip', set_no: i, reps: 8, weight: kg - 20, rir: 2, done_at: new Date(day.getTime() + (3 + i) * 60000).toISOString() });
           sets.push({ id: id + '-p' + i, session_id: id, item_id: 'c', exercise_key: P, exercise_name: 'Pushups', set_no: i, reps: 15, weight: null, rir: null, done_at: new Date(day.getTime() + (6 + i) * 60000).toISOString() });
+          // Curls in two early workouts: a weighted lift that is not a core lift.
+          if (n <= 2) sets.push({ id: id + '-c' + i, session_id: id, item_id: 'd', exercise_key: 'free-exercise-db:Dumbbell_Bicep_Curl', exercise_name: 'Dumbbell Bicep Curl', set_no: i, reps: 10, weight: 12 + n, rir: 2, done_at: new Date(day.getTime() + (9 + i) * 60000).toISOString() });
         }
       }
     }
@@ -1396,7 +1398,9 @@ async function stats(browser, base) {
   check(await page.locator('#viz-others .vizchip').count() >= 5, 'Earlier workouts can be visualized too');
   check(await page.locator('#dashboard-kpis .kpi').count() === 4, 'Four headline numbers');
   check(await page.locator('#range button.on').getAttribute('data-value') === '3m', 'Lift progress starts at 3 months');
-  check(await page.locator('#lift-progress .db-lift').count() === 2, 'Lift progress shows the two weighted lifts');
+  check(await page.locator('#lift-progress .db-lift:not(.empty)').count() === 2, 'Core lifts shows squat and bench, not the curls');
+  check(await page.locator('#lift-progress .db-lift.empty[data-core="deadlift"]').count() === 1, 'and a line for deadlift, not logged yet');
+  check(/Core lifts/.test(await page.textContent('#lift-progress h3')), 'The section is called Core lifts');
   check(/Across your lifts: \+/.test(await page.textContent('#lift-avg')), 'and the average change across lifts (' + (await page.textContent('#lift-avg')) + ')');
   const pct3 = await page.locator('#lift-progress .pct').first().textContent();
   await page.click('#range button[data-value="1m"]');
@@ -1407,10 +1411,28 @@ async function stats(browser, base) {
   check(await page.locator('#chart-weeks .col').count() === 8 && await page.locator('#chart-volume .col').count() === 8, 'Eight weeks of workouts and volume');
   await page.locator('#chart-weeks .col').nth(4).click();
   check(/Week of .*: 3 workouts/.test(await page.textContent('#chart-weeks .chart-readout')), 'Tapping a week shows its number');
-  check(await page.locator('#stats-records .item').count() === 2, 'Personal records list weighted lifts');
+  check(await page.locator('#stats-records .item').count() === 2, 'Personal records list only tracked lifts');
+  check(!/Curl/.test(await page.textContent('#dashboard-kpis')) && !/Curl/.test(await page.textContent('main')), 'Lifts you do not track stay off the Dashboard');
   check(await page.locator('#stats-muscles .hbar').count() >= 2, 'Muscle balance bars');
   await page.waitForTimeout(400);
   await shot('1-dashboard');
+
+  // Choose lifts: add the curls.
+  await page.click('#choose-lifts');
+  await page.waitForSelector('#lift-pick .switchrow');
+  check(await page.locator('#lift-pick .switchrow').count() === 3, 'Choose lifts lists every weighted lift you logged');
+  check(await page.locator('#lift-pick .switchrow input:checked').count() === 2, 'with the core lifts already on');
+  await page.click('#lift-pick .switchrow[data-key="free-exercise-db:Dumbbell_Bicep_Curl"] input');
+  await shot('1b-choose-lifts');
+  await page.click('.sheet-btn[data-action="done"]');
+  await page.click('#range button[data-value="all"]');
+  await page.waitForFunction(() => document.querySelectorAll('#lift-progress .db-lift:not(.empty)').length === 3);
+  check(/Added/.test(await page.textContent('#lift-progress .db-lift[data-key="free-exercise-db:Dumbbell_Bicep_Curl"]')), 'An added lift joins the chart, marked Added');
+  check(await page.locator('#stats-records .item').count() === 3, 'and its record shows');
+  await page.evaluate(() => KD.library.setTracked('free-exercise-db:Dumbbell_Bicep_Curl', false));
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForFunction(() => document.querySelectorAll('#lift-progress .db-lift:not(.empty)').length === 2);
+  check(true, 'Taking it off again removes it');
   await page.click('#open-progress');
   await page.waitForSelector('a.card.tap[href^="#history/"]');
   check(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view') === 'dashboard', 'Progress sits under the Dashboard tab');
@@ -1435,7 +1457,17 @@ async function stats(browser, base) {
   await page.click('#tabs a[data-view="me"]');
   await page.waitForSelector('#friend-card');
   check(/12/.test(await page.textContent('#friend-card .sc-big')), 'Profile previews the card friends will see');
-  check(await page.locator('#share .switchrow').count() === 5, 'Each part of it has its own switch');
+  check(await page.locator('#share .switchrow').count() === 8, 'Each part of it has its own switch, body stats included');
+  check(await page.locator('#friend-card .fc-body').count() === 0, 'Height, weight and age are off until you turn them on');
+  check(await page.locator('.switchrow[data-share="height"] input:checked').count() === 0 && /Not in your setup answers/.test(await page.textContent('.switchrow[data-share="height"]')), 'Height says when there is no answer yet');
+  await page.click('.switchrow[data-share="weight"] input');
+  await page.waitForSelector('#fc-weight');
+  check(/80 kg/.test(await page.textContent('#fc-weight')), 'Turning on body weight puts it on the card');
+  await page.click('.switchrow[data-share="age"] input');
+  await page.waitForSelector('#fc-age');
+  check(/36 years old/.test(await page.textContent('#fc-age')), 'and age is worked out from the birth year');
+  check(await page.evaluate(() => KD.prefs.get('share').weight === true && KD.prefs.get('share').age === true), 'Body stat switches are remembered');
+  check(!/Curl/.test(await page.textContent('#friend-card')), 'Top lifts on the card come from tracked lifts');
   await page.click('.switchrow[data-share="lifts"] input');
   await page.waitForFunction(() => !document.querySelector('#friend-card .sc-lifts'));
   check(await page.evaluate(() => KD.prefs.get('share').lifts) === false, 'Switching off top lifts hides them from the card and remembers it');

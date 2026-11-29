@@ -80,7 +80,7 @@ until then everything is local on the device.
 - Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code or pasted
   link, then membership by invite (`redeem_invite`), then profile setup. The
   app never waits on the network. The email is never shown to anyone but its
-  owner, and then masked; body stats and programs are owner-only.
+  owner, and then masked; body stats and programs are owner-only (body stats can be shared later only by their own switch).
 - Programs: setup answers (`js/features/athlete.js`) feed the rule engine
   (`js/logic/program.js`), whose numbers, exercise lists and splits live in
   `js/core/training.js`. Program workouts are worked out fresh from the plan
@@ -104,8 +104,16 @@ until then everything is local on the device.
   draws one workout: session flow, a timeline lane per exercise, set by set.
   Exercise colors are the validated categorical order in `--v1..--v8`; every
   series is labelled. `KD.insights.card(st, share)` is what friends will see;
-  the Profile tab's switches (prefs `share`) decide its parts. Nothing is
-  shared until the timeline exists.
+  the Profile tab's switches (prefs `share`) decide its parts. Height, weight
+  and age (from setup answers) are share items that stay off until switched
+  on. Nothing is shared until the timeline exists; sharing body stats will
+  need its own RLS-guarded view, since `athlete_profiles` is owner-only.
+- Lift stats (Dashboard core lifts, strength for your size, records, new
+  bests, the friend card's top lifts) cover tracked lifts only:
+  `KD.config.coreLifts` (bench, squat, deadlift families, charted one
+  exercise at a time) plus lifts added with Choose lifts (prefs `tracked`,
+  `KD.library.tracked`, via `KD.insights.trackedOnly`). Totals, volume,
+  streaks, muscle balance and the workout visualized count every exercise.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.

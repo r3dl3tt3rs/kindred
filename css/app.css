@@ -941,3 +941,12 @@ html, body { overflow-x: clip; }
 @media (prefers-reduced-motion: reduce) { .vz-reveal, .vz-dot, .vz-fill { animation: none !important; } }
 #strength-ratio .hbar { grid-template-columns: minmax(0, 1.2fr) 1fr 52px; }
 #strength-ratio .hl { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* v0.12: core lifts and body stats on Profile. */
+.fc-body { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.fc-body .chip { cursor: default; min-height: 30px; }
+.sw-head { margin: 18px 0 2px; font-size: 15px; }
+.db-lift.empty .pct { color: var(--muted); }
+.db-lift.empty p { margin: 4px 0 0; }
+#choose-lifts { margin-top: 12px; }
+.liftpick { max-height: 52vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; }

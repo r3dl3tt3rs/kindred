@@ -26,6 +26,12 @@
       return (Number.isInteger(v) ? v : v.toFixed(1)) + ' ' + KD.units.label(units);
     },
     /* Total kg lifted, shown in units without decimals. */
+    /* Height from centimetres: feet and inches with lb, else cm. */
+    formatHeight: function (cm, units) {
+      if (!cm) return '';
+      if (units === 'lb') { var t = Math.round(cm / 2.54); return Math.floor(t / 12) + ' ft ' + (t % 12) + ' in'; }
+      return Math.round(cm) + ' cm';
+    },
     formatVolume: function (kg, units) {
       var v = KD.units.toDisplay(kg, units) || 0;
       return Math.round(v).toLocaleString() + ' ' + KD.units.label(units);

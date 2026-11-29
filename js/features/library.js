@@ -57,6 +57,25 @@
     return KD.prefs.set('varies', m);
   };
 
+  /* Lifts the Dashboard tracks: the core families in config (bench, squat,
+   * deadlift) plus any lift the owner adds; any of them can be taken off.
+   * Kept in prefs ('tracked': { key: true|false }). */
+  function bare(key) { return String(key || '').replace(/^[^:]*:/, ''); }
+  lib.coreOf = function (key) {
+    var b = bare(key);
+    return KD.config.coreLifts.filter(function (c) { return c.keys.indexOf(b) >= 0; })[0] || null;
+  };
+  lib.tracked = function (key) {
+    var m = KD.prefs.get('tracked') || {};
+    if (m[key] != null) return !!m[key];
+    return !!lib.coreOf(key);
+  };
+  lib.setTracked = function (key, on) {
+    var m = Object.assign({}, KD.prefs.get('tracked') || {});
+    m[key] = !!on;
+    return KD.prefs.set('tracked', m);
+  };
+
   /* filters: { q, muscle, equipment, level, category } */
   lib.search = function (f) {
     f = f || {};
