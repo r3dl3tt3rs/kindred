@@ -630,6 +630,26 @@ async function gestures(browser, base) {
   await page.locator('.starter').first().click();
   await page.waitForSelector('#start-workout');
   check(await page.evaluate(() => KD.nav.depth()) === 1, 'Opening a workout pushes a screen');
+  await page.waitForTimeout(450);
+  const bar = await page.evaluate(() => {
+    const nb = document.querySelector('#main .navbar');
+    const ids = {}; let dup = 0;
+    document.querySelectorAll('[id]').forEach((e) => { if (ids[e.id]) dup++; ids[e.id] = 1; });
+    return { back: !!(nb && nb.querySelector('.nb-back')), label: nb && nb.querySelector('.nb-back').getAttribute('aria-label'), text: nb && nb.querySelector('.nb-back').textContent.trim(), layers: document.querySelectorAll('.page-layer').length, dup };
+  });
+  check(bar.back && /Back to/.test(bar.label) && bar.text === '', 'Deep screens get an app-style top bar with a back chevron (' + bar.label + ')');
+  check(bar.layers === 0 && bar.dup === 0, 'After the slide, the old screen is gone and no ids are doubled');
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await page.waitForFunction(() => document.querySelector('#main .navbar.titled'), null, { timeout: 2000 }).catch(() => {});
+  check(await page.locator('#main .navbar.titled .nb-title').count() === 1, 'Scrolling down shows the title in the top bar');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // Mid-swipe, the screen underneath is already there (no blank page).
+  await touch('touchStart', 60, 400);
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', 60 + 20 * i, 402); await page.waitForTimeout(16); }
+  const mid = await page.evaluate(() => ({ under: document.querySelectorAll('.page-layer.under').length, tx: getComputedStyle(document.getElementById('main')).transform }));
+  check(mid.under === 1 && mid.tx !== 'none', 'Mid-swipe the previous screen sits underneath while this one follows the finger');
+  await touch('touchEnd');
+  await page.waitForTimeout(500);
   await drag(60, 400, 300, 410);
   await page.waitForFunction(() => location.hash === '#today', null, { timeout: 3000 }).catch(() => {});
   check(await page.evaluate(() => location.hash) === '#today', 'Swiping right goes back');
@@ -660,11 +680,13 @@ async function gestures(browser, base) {
   await page.waitForSelector('#exercise-list .item');
   await page.evaluate(() => window.scrollTo(0, 1500));
   await page.waitForTimeout(150);
-  const y0 = await page.evaluate(() => window.scrollY);
-  await page.locator('#exercise-list .item a').nth(Math.max(0, await page.evaluate(() => {
-    const items = [...document.querySelectorAll('#exercise-list .item a')];
-    return items.findIndex((a) => a.getBoundingClientRect().top > 100);
-  }))).click();
+  // Tap in place (a scripted click, so the test does not scroll the list first).
+  const y0 = await page.evaluate(() => {
+    const a = [...document.querySelectorAll('#exercise-list .item a')].find((x) => x.getBoundingClientRect().top > 100);
+    const y = window.scrollY;
+    a.click();
+    return y;
+  });
   await page.waitForSelector('#add-to-workout');
   check(await page.evaluate(() => window.scrollY) === 0, 'A new screen opens at the top');
   await page.click('.back');
@@ -946,6 +968,8 @@ async function programs(browser, base) {
   await ctx.close();
 }
 
+function KD_label_ok(t) { return /Tue.*Fri.*Sat/.test(t); }
+
 async function weekly(browser, base) {
   console.log('\nWeekly calendar and week-to-week plan (phone)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -1073,10 +1097,80 @@ async function weekly(browser, base) {
   check(/↑ \+/.test(await page.textContent('#main')), 'Overview marks the heavier target');
   check(/not logged last week/.test(await page.textContent('#main')), 'and the ones kept because nothing was logged');
   await go('#week', '#week-days');
-  check(await page.locator('#week-days .wk-line').count() === 3, 'This week lists the three planned workouts on their days');
+  check(await page.locator('#week-days .wk-card').count() === 3, 'This week lists the three planned workouts on their days');
   check(await page.locator('#week-program').count() === 1, 'This week shows the program week');
   await page.waitForTimeout(400);
   await shot('6-this-week');
+
+  // Drag Wednesday's workout to Thursday: hold, then move.
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  check(await page.locator('#drag-hint').count() === 1, 'This week says workouts can be dragged');
+  // Tap a toast button where it sits on screen (the topmost element there must be the button).
+  const tapToast = (id) => page.evaluate((id) => {
+    const b = document.querySelector('.toast.act .toast-btn[data-action="' + id + '"]');
+    const r = b.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+    if (hit !== b) throw new Error('Toast button is covered by ' + (hit && hit.className));
+    b.click();
+  }, id);
+  const wedCard = '.wkday[data-day="2026-12-09"] .wk-card.movable';
+  await page.locator(wedCard).scrollIntoViewIfNeeded();
+  const cb = await page.locator(wedCard).boundingBox();
+  const tb = await page.locator('.wkday[data-day="2026-12-10"] .wk-slot').boundingBox();
+  const wedName = (await page.locator(wedCard + ' .wk-name').textContent()).trim();
+  await touch('touchStart', cb.x + cb.width / 2, cb.y + cb.height / 2);
+  await page.waitForTimeout(450);
+  check(await page.locator('.wk-ghost').count() === 1, 'Holding a workout lifts it');
+  for (let i = 1; i <= 8; i++) { await touch('touchMove', cb.x + cb.width / 2, cb.y + cb.height / 2 + (tb.y + tb.height / 2 - cb.y - cb.height / 2) * i / 8); await page.waitForTimeout(20); }
+  check(await page.locator('.wkday[data-day="2026-12-10"].drop-on').count() === 1, 'The day under the finger lights up');
+  await shot('7-dragging');
+  await touch('touchEnd');
+  await page.waitForSelector('.toast .toast-btn[data-action="undo"]');
+  const mv = await page.evaluate(() => KD.programs.active().then((p) => p.data.phase.moves || {}));
+  check(mv['1/1'] === 3, 'Dropping it on Thursday moves that workout this week (' + JSON.stringify(mv) + ')');
+  check(new RegExp(wedName + ' moved to Thursday').test(await page.textContent('.toast.act')), 'A note says where it went, with Undo');
+  await page.waitForSelector('.wkday[data-day="2026-12-10"] .wk-card');
+  check(await page.locator('.wkday[data-day="2026-12-09"] .wk-card').count() === 0, 'Wednesday is now a rest day');
+  await shot('8-moved');
+  await page.waitForTimeout(400);
+  await tapToast('undo');
+  await page.waitForFunction(() => document.querySelector('.wkday[data-day="2026-12-09"] .wk-card'));
+  const undone = await page.evaluate(() => KD.programs.active().then((p) => (p.data.phase.moves || {})['1/1']));
+  check(undone == null, 'Undo puts it back on Wednesday');
+
+  // Hold without moving far, then let go on the same day: nothing moves, no navigation.
+  const cb2 = await page.locator(wedCard).boundingBox();
+  await touch('touchStart', cb2.x + 30, cb2.y + cb2.height / 2);
+  await page.waitForTimeout(450);
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  check(/#week/.test(page.url()) && await page.locator('.toast-btn[data-action="undo"]').count() === 0, 'Letting go on the same day leaves it where it was');
+
+  // Move via the day screen, then make it every week.
+  await go('#day/2026-12-09', '.move-day');
+  await page.click('.move-day');
+  await page.waitForSelector('.sheet-wrap [data-action="move-5"]');
+  check(await page.locator('.sheet-wrap [data-action="move-0"]').count() === 0, 'Move to another day offers only days from today on');
+  await page.click('.sheet-wrap [data-action="move-5"]');
+  await page.waitForFunction(() => /#day\/2026-12-12$/.test(location.hash));
+  check(true, 'Moving from the day screen opens the new day (Saturday)');
+  await page.waitForSelector('.toast .toast-btn[data-action="every"]');
+  await page.waitForTimeout(400);
+  await tapToast('every');
+  await page.waitForFunction(() => KD.programs.active().then((p) => p.data.schedule[1] === 5));
+  const pe = await page.evaluate(() => KD.programs.active());
+  check(pe.data.schedule.join(',') === '1,5,4' && !(pe.data.phase.moves || {})['1/1'], 'Every week moves that workout to Saturday from now on');
+  check(KD_label_ok(await page.evaluate(() => KD.schedule.label([1, 5, 4]))), 'Program days read in calendar order');
+
+  // Pager.
+  await go('#week', '#week-days');
+  await page.click('#week-next');
+  await page.waitForFunction(() => /w=1/.test(location.hash));
+  await page.waitForSelector('#week-title');
+  check((await page.textContent('#week-title')) === 'Next week', 'The arrows page to next week');
+  check(await page.locator('#week-next[disabled]').count() === 1, 'and stop there');
+  check(await page.locator('.wkday[data-day="2026-12-19"] .wk-card').count() === 1, 'Next week shows the workout on its new day');
   await go('#history', '.week');
   check(await page.locator('.week').first().locator('.day.missed').count() === 2, 'Last week shows the two missed days');
   check(await page.locator('.week').first().locator('.day.done').count() === 1, 'and the one done');

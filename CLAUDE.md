@@ -40,6 +40,14 @@ until then everything is local on the device.
   its depth in `history.state.kd`. Back links call `KD.nav.back()`, which goes
   back in history or to the screen's `parent()` when opened by link. A new
   screen needs a `parent()` case and, if it sits under another tab, `TAB_OF`.
+- Screen changes feel native: nav.js keeps a snapshot of each screen in the
+  stack (`cache`) and shows it in a `.page-layer` (closed shadow root, so ids
+  never repeat) underneath or on top while `#main` slides. Swipe back drags
+  `#main` over the snapshot from `KD.nav.peekBack()`; nothing flashes. Keep
+  `html, body { overflow-x: clip }` so slides never widen the page.
+- Deep screens get a native top bar (`.navbar`): nav.js moves the
+  `header.page > .back` link into it as a chevron and fades the `h1` title in
+  once it scrolls away. Write the back link as usual; do not style it.
 - The workout is an overlay (`js/ui/player.js`), not a tab: `#workout` and
   `#workout/finish` open as a sheet over the screen in `#main`, which stays
   put (nav.js `OVERLAY`). A mini player shows above the tabs while a
@@ -73,6 +81,10 @@ until then everything is local on the device.
   were done; then the week moves). A week's targets are made once when it
   begins (`phase.plans`) and compared with the week before (up, down, same,
   new, assumed). Unlogged exercises keep their target, marked as assumed.
+  A single workout can move to another day of its week (`phase.moves`,
+  `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
+  `data.schedule` from that week on (`moveEvery`). On This week you hold and
+  drag a card; the day screen and a sheet (`KD.moveWorkout`) are the fallback.
 - Statistics (`js/logic/insights.js`, `#stats` under Progress, beta): worked
   out on the device from sessions and sets. `KD.insights.card()` is the small
   summary friends will see later; nothing is shared until the timeline exists.

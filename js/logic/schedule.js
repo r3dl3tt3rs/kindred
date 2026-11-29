@@ -42,13 +42,23 @@
       return out;
     },
 
-    /* A schedule that fits this many program days, sorted, no repeats. */
+    /* A weekday for each of n program days, or the default spread. Two
+     * workouts may share a day (someone moved one there on purpose). */
     fit: function (days, n) {
-      var s = (days || []).filter(function (x, i, a) { return x >= 0 && x <= 6 && a.indexOf(x) === i; }).sort();
-      return s.length === n ? s : S.defaultDays(n);
+      var s = (days || []).filter(function (x) { return x === Math.floor(x) && x >= 0 && x <= 6; });
+      return s.length === n ? s.slice() : S.defaultDays(n);
     },
 
-    label: function (days) { return days.map(function (d) { return NAMES[d]; }).join(', '); },
+    /* The weekday a program day falls on in week w: moved for that week
+     * (phase.moves['w/d']), or its usual day. */
+    weekdayOf: function (phase, schedule, w, d) {
+      var m = phase.moves && phase.moves[w + '/' + d];
+      return m != null ? m : schedule[d];
+    },
+
+    label: function (days) {
+      return days.slice().sort().filter(function (d, i, a) { return a.indexOf(d) === i; }).map(function (d) { return NAMES[d]; }).join(', ');
+    },
 
     /* Where week 0 starts: this week, or next week when the program starts
      * on or after the wrap-up day (so a Sunday start does not lose a week). */
@@ -104,7 +114,7 @@
     /* The date a program day is planned for. */
     dateOf: function (phase, schedule, w, d) {
       var a = phase.anchors && phase.anchors[w];
-      return a ? addDays(a, schedule[d]) : null;
+      return a ? addDays(a, S.weekdayOf(phase, schedule, w, d)) : null;
     },
 
     /* Program days planned on a date: [{ week, day }] */
@@ -114,7 +124,7 @@
       Object.keys(a).forEach(function (w) {
         w = Number(w);
         if (w >= phase.weeks.length) return;
-        schedule.forEach(function (wd, d) { if (addDays(a[w], wd) === dayKey) out.push({ week: w, day: d }); });
+        schedule.forEach(function (wd, d) { if (S.dateOf(phase, schedule, w, d) === dayKey) out.push({ week: w, day: d }); });
       });
       return out;
     },

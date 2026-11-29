@@ -30,6 +30,9 @@
   var gen = 0;
   var first = true;         // the screen the app opened on has nothing behind it
   var mainKey = null;       // depth|hash of the screen drawn in #main
+  var stack = [];           // keys of the screens in this tab's stack, by depth
+  var cache = {};           // key -> { node, scroll }: snapshots of screens behind
+  var waiters = [];         // run once the next screen is drawn and shown
 
   function parse(hash) {
     var h = (hash || '').replace(/^#/, '');
@@ -103,6 +106,8 @@
     var key = depth + '|' + location.hash;
     var sameScreen = key === lastKey;
     lastKey = key;
+    stack[depth] = key;
+    stack.length = depth + 1;
 
     // The workout opens over whatever is on screen. Opened straight from a
     // link, Today goes underneath first.
@@ -122,12 +127,110 @@
     if (KD.overlay) KD.overlay.update();
   }
 
+  /* ---------- page transitions ----------
+   * Like a native stack: a new screen slides in over the old one, which
+   * drifts left under a shade; back does the reverse. The old screen is a
+   * snapshot (its DOM, kept in `cache`) shown in a layer while the new one is
+   * drawn, so nothing jumps or flashes. Swipe back (js/ui/gestures.js) shows
+   * the screen behind with KD.nav.peekBack(). */
+  /* The snapshot sits in a closed shadow root, so its old ids and classes
+   * never clash with the screen being drawn (for scripts and for tests). */
+  var appSheet = null;
+  function sheetFor() {
+    if (appSheet !== null) return appSheet;
+    appSheet = false;
+    try {
+      var text = '';
+      Array.prototype.forEach.call(document.styleSheets, function (ss) {
+        if (!/app\.css/.test(ss.href || '')) return;
+        Array.prototype.forEach.call(ss.cssRules, function (r) { text += r.cssText + '\n'; });
+      });
+      var cs = new CSSStyleSheet();
+      cs.replaceSync(text);
+      appSheet = cs;
+    } catch (e) { appSheet = false; }
+    return appSheet;
+  }
+  function layer(node, scroll, cls) {
+    var inner = document.createElement('div');
+    inner.className = 'page-inner';
+    inner.appendChild(node);
+    inner.style.transform = 'translateY(' + (-scroll || 0) + 'px)';
+    var shadeEl = document.createElement('div');
+    shadeEl.className = 'kd-shade';
+    var el = document.createElement('div');
+    el.className = 'page-layer ' + cls;
+    el.setAttribute('aria-hidden', 'true');
+    el.inert = true;
+    var sheet = sheetFor();
+    if (sheet && el.attachShadow) {
+      var root = el.attachShadow({ mode: 'closed' });
+      root.adoptedStyleSheets = [sheet];
+      root.appendChild(inner);
+      root.appendChild(shadeEl);
+    } else {
+      node.querySelectorAll('[id]').forEach(function (x) { x.removeAttribute('id'); });
+      el.appendChild(inner);
+      el.appendChild(shadeEl);
+    }
+    document.body.appendChild(el);
+    return el;
+  }
+  function dropLayer(el) { if (el && el.parentNode) el.parentNode.removeChild(el); }
+  function painted() {
+    var w = waiters; waiters = [];
+    w.forEach(function (fn) { try { fn(); } catch (e) { console.error(e); } });
+  }
+
+  /* A native top bar on screens that have a back: a chevron, and the title
+   * once the big one scrolls away. */
+  function navbar(main, route) {
+    if (isRoot(route)) return;
+    var head = main.querySelector('header.page');
+    var back = head && head.querySelector(':scope > .back');
+    if (back && back.dataset.go) back = null;   // a real link (like "Skip for now"), not a back
+    var title = (head && head.querySelector('h1')) || main.querySelector('h1');
+    if (back) {
+      back.setAttribute('aria-label', 'Back to ' + (back.textContent.trim() || 'previous screen'));
+      back.textContent = '';
+    } else {
+      back = KD.h('button.back', { type: 'button', 'aria-label': 'Back', onclick: function () { N.back(); } });
+    }
+    back.classList.add('nb-back');
+    var bar = KD.h('div.navbar', back, KD.h('div.nb-title', title ? title.textContent : ''));
+    main.insertBefore(bar, main.firstChild);
+    barState();
+  }
+  function barState() {
+    var main = document.getElementById('main');
+    var bar = main && main.querySelector(':scope > .navbar');
+    if (!bar) return;
+    var h1 = main.querySelector('header.page h1') || main.querySelector('h1');
+    var y = window.scrollY;
+    bar.classList.toggle('scrolled', y > 4);
+    bar.classList.toggle('titled', !!h1 && y > h1.offsetTop + h1.offsetHeight - bar.offsetHeight);
+  }
+  var barTick = false;
+  window.addEventListener('scroll', function () {
+    if (barTick) return;
+    barTick = true;
+    requestAnimationFrame(function () { barTick = false; barState(); });
+  }, { passive: true });
+
   /* Draw a screen into #main. */
   function paint(route, view, how, restore, sameScreen) {
     if (current && current.leave) current.leave();
     current = KD.views[view];
     var main = document.getElementById('main');
-    main.textContent = '';
+    // Keep the screen being left as a snapshot: for the slide, and for swipe back.
+    var leaving = null, leavingScroll = window.scrollY;
+    if (!sameScreen && main.firstChild) {
+      leaving = document.createElement('div');
+      while (main.firstChild) leaving.appendChild(main.firstChild);
+      if (mainKey) cache[mainKey] = { node: leaving, scroll: leavingScroll };
+    } else main.textContent = '';
+    Object.keys(cache).forEach(function (k) { if (stack.indexOf(k) < 0 && k !== mainKey) delete cache[k]; });
+
     var tab = tabOf(view);
     document.querySelectorAll('#tabs a').forEach(function (a) {
       a.classList.toggle('on', a.dataset.view === tab);
@@ -135,18 +238,35 @@
     document.body.dataset.view = view;
     document.body.classList.toggle('kd-deep', !isRoot(route));
 
-    var anim = !skipAnim && !sameScreen && !reduced() ? (how === 'push' ? 'kd-in-push' : how === 'back' ? 'kd-in-pop' : how === 'tab' ? 'kd-in-tab' : '') : '';
+    var mode = skipAnim ? 'swipe' : sameScreen || reduced() ? 'none'
+      : how === 'push' && leaving ? 'push' : how === 'back' && leaving ? 'pop' : how === 'tab' ? 'tab' : 'none';
     skipAnim = false;
-    main.classList.remove('kd-in-push', 'kd-in-pop', 'kd-in-tab');
-    if (anim) { void main.offsetWidth; main.classList.add(anim); }
+    main.classList.remove('kd-in-push', 'kd-in-pop', 'kd-in-tab', 'kd-in-fade', 'kd-in-under');
+    var cover = mode === 'push' ? layer(leaving, leavingScroll, 'under') : mode === 'pop' ? layer(leaving, leavingScroll, 'over') : null;
+    if (cover || mode === 'swipe') main.style.visibility = 'hidden';
 
     var my = ++gen;
     if (!sameScreen) window.scrollTo(0, 0);
+    function reveal() {
+      if (my !== gen) { dropLayer(cover); return; }
+      if (restore) window.scrollTo(0, restore);
+      if (mode === 'swipe') { main.style.transform = ''; main.style.transition = ''; }
+      main.style.visibility = '';
+      void main.offsetWidth;
+      if (mode === 'push') { cover.classList.add('to-left'); main.classList.add('kd-in-push'); }
+      else if (mode === 'pop') { cover.classList.add('to-right'); main.classList.add('kd-in-under'); }
+      else if (mode === 'tab') main.classList.add('kd-in-tab');
+      if (cover) setTimeout(function () { dropLayer(cover); }, 360);
+      barState();
+      painted();
+    }
     Promise.resolve(current.render(main, route)).then(function () {
-      if (my === gen && restore) window.scrollTo(0, restore);
+      if (my === gen) navbar(main, route);
+      reveal();
     }).catch(function (e) {
       console.error(e);
       main.textContent = 'Something went wrong: ' + e.message;
+      reveal();
     });
   }
 
@@ -159,6 +279,16 @@
     depth: function () { return depth; },
     /* Can this screen go back (swipe back, back links)? */
     canBack: function () { return !isRoot(parse(location.hash)); },
+
+    /* The screen a swipe back would land on, as a snapshot: { node, scroll }, or null. */
+    peekBack: function () {
+      if (!(depth > 0 && history.state && history.state.kd > 0)) return null;
+      return cache[stack[depth - 1]] || null;
+    },
+    layer: layer,
+    dropLayer: dropLayer,
+    /* Run fn once the next screen has been drawn and shown. */
+    afterPaint: function (fn) { waiters.push(fn); },
 
     /* Push a new history entry, or replace the current one. */
     go: function (view, arg, query, replace) {

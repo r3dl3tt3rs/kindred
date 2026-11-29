@@ -211,7 +211,7 @@
             var href = KD.nav.href(done ? 'history' : 'overview', done ? done.id : 'program:' + p.id + ':' + w + ':' + i);
             var el = h('a.item.tap' + (next ? '.next' : ''), { href: href },
               h('span.idx' + (done ? '.ok' : ''), done ? '✓' : String(i + 1)),
-              h('div.body', h('div.title', h('span.wd', KD.schedule.NAMES[sched[i]]), ' ', d.name),
+              h('div.body', h('div.title', h('span.wd', KD.schedule.NAMES[KD.schedule.weekdayOf(ph, sched, w, i)]), ' ', d.name),
                 h('div.sub', done ? 'Done ' + U.date(done.started_at) : skipped ? ((ph.missed || []).indexOf(k) >= 0 ? 'Missed' : 'Skipped') : (next ? 'Up next · ' : '') + d.focus),
                 !done && !skipped && (ups || kept) ? h('div.small.ups', [ups ? '\u2191 ' + ups + ' heavier' : null, kept ? kept + ' kept (not logged)' : null].filter(Boolean).join(' · ')) : null),
               h('span.chev', '›'));

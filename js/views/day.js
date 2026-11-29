@@ -42,9 +42,19 @@
     }
     if (entry.session) {
       card.appendChild(h('a.btn.wide', { href: KD.nav.href('history', entry.session.id) }, 'See what you did'));
-    } else if (status === 'planned' && cur) {
+    }
+    if (!entry.session && status === 'planned' && cur) {
       card.appendChild(activeSession ? h('a.btn.primary.wide', { href: '#workout' }, 'Resume ' + activeSession.name)
         : h('a.btn.primary.wide.day-start', { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) }, 'Look over and start'));
+    }
+    // Moving by hand: the same as dragging it on This week.
+    var when = KD.schedule.dateOf(p.data.phase, st.schedule, entry.week, entry.day);
+    if (!entry.session && status === 'planned' && entry.week >= st.position.week && when && when >= KD.schedule.key(new Date())) {
+      card.appendChild(h('button.btn.wide.move-day', { type: 'button', onclick: function () {
+        KD.moveWorkout(p, entry.week, entry.day, when, function () {
+          KD.nav.go('day', KD.schedule.dateOf(p.data.phase, KD.programs.schedule(p), entry.week, entry.day), null, true);
+        });
+      } }, 'Move to another day'));
     }
     return card;
   }
