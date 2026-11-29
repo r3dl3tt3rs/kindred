@@ -50,8 +50,42 @@ async function run(browser, base, name, viewport, touch) {
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
   check(await page.locator('.starter').count() === 4, 'Today lists 4 starter workouts');
-  check(await visible('#start-empty'), 'Start empty workout button shows');
+  check(await visible('#start-empty'), 'Start-now link shows');
+  check(await page.locator('.weekcard .day').count() === 7, 'Today shows this week');
   await shot('1-today');
+
+  // Plan a workout: no clock while planning
+  await page.click('#new-plan');
+  await page.waitForSelector('#plan-add');
+  check(/#plan\//.test(page.url()) && !/new/.test(page.url()), 'Plan a workout opens the plan builder');
+  await page.fill('input[name="plan-name"]', 'Leg day');
+  await page.click('#plan-add');
+  await page.waitForSelector('.btn.add');
+  await page.fill('input.search', 'goblet squat');
+  await page.waitForTimeout(300);
+  await page.locator('.btn.add').first().click();
+  await page.waitForSelector('.btn.add.added');
+  await page.fill('input.search', 'plank');
+  await page.waitForTimeout(300);
+  await page.locator('.btn.add').first().click();
+  await page.waitForSelector('.btn.add.added');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Adding to a plan does not start a workout');
+  await page.click('#plan-back');
+  await page.waitForSelector('.planitem');
+  check(await page.locator('.planitem').count() === 2, 'Plan holds the 2 added exercises');
+  await page.locator('.planitem').first().locator('button[aria-label="More Sets"]').click();
+  await page.waitForTimeout(400);
+  await shot('1b-plan');
+  await page.click('#plan-done');
+  await page.waitForSelector('#start-workout');
+  check(/#overview\//.test(page.url()), 'Done opens the workout overview');
+  check((await page.textContent('#overview-name')) === 'Leg day', 'Overview shows the plan name');
+  check(/4 x 10 reps/.test(await page.textContent('#main')), 'Overview shows the edited sets (4 x 10)');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Overview does not start the clock');
+  await shot('1c-overview');
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.plancard');
+  check(await page.locator('.plancard:not(.starter)').count() === 1, 'Today lists the saved plan');
 
   // Library list, search and filters
   await page.click('#tabs a[data-view="library"]');
@@ -82,6 +116,9 @@ async function run(browser, base, name, viewport, touch) {
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
+  await page.waitForSelector('#start-workout');
+  check(await page.evaluate(() => KD.workout.current) === null, 'Opening a starter shows its overview without starting');
+  await page.click('#start-workout');
   await page.waitForSelector('#done-set');
   check(page.url().endsWith('#workout'), 'Starting a workout opens the player');
   check(await page.locator('.strip .chip').count() === 6, 'Player shows 6 exercises');
@@ -153,8 +190,10 @@ async function run(browser, base, name, viewport, touch) {
   await page.fill('textarea[name="notes"]', 'Felt strong');
   await shot('5-finish');
   await page.click('#save-workout');
-  await page.waitForURL(/#history\//, { timeout: 4000 }).catch(() => {});
-  await page.waitForSelector('.sets li');
+  await page.waitForURL(/#history\/.*done=1/, { timeout: 4000 }).catch(() => {});
+  await page.waitForSelector('#summary-done');
+  check(/Workout complete/.test(await page.textContent('#main')), 'Finishing shows the workout summary');
+  check(/First time|New best/.test(await page.textContent('#main')), 'Summary shows highlights');
   check(/#history\//.test(page.url()), 'Saving opens the workout in History');
   check(/Felt strong/.test(await page.textContent('#main')), 'Notes saved');
   check(/7/.test(await page.locator('.summary .stat').nth(3).textContent()), 'Effort saved');
@@ -162,13 +201,15 @@ async function run(browser, base, name, viewport, touch) {
 
   // History list, units
   await page.click('#tabs a[data-view="history"]');
-  await page.waitForSelector('.card.tap');
-  check(await page.locator('.card.tap').count() === 1, 'History lists the workout');
+  await page.waitForSelector('a.card.tap[href^="#history/"]');
+  check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'Progress lists the workout');
+  check(await page.locator('.day.done').count() >= 1, 'Progress marks today as a workout day');
+  await shot('7-progress');
   check(await page.evaluate(() => KD.workout.current) === null, 'No workout left in progress');
   await page.click('#tabs a[data-view="settings"]');
   await page.click('.seg button[data-value="lb"]');
   await page.click('#tabs a[data-view="history"]');
-  await page.locator('.card.tap').first().click();
+  await page.locator('a.card.tap[href^="#history/"]').first().click();
   await page.waitForSelector('.sets li');
   check(/44.1 lb/.test(await page.textContent('#main')), 'Switching to pounds converts the display (20 kg = 44.1 lb)');
 

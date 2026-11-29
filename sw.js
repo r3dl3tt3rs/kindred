@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell and library so Kindred opens offline.
  * Bump CACHE with KD.VERSION (js/main.js) and version.json. */
-var CACHE = 'kindred-0.1.0';
+var CACHE = 'kindred-0.2.0';
 var IMAGES = 'kindred-images-v1';
 var MAX_IMAGES = 400;
 
@@ -24,14 +24,19 @@ var SHELL = [
   'js/logic/timer.js',
   'js/logic/units.js',
   'js/logic/stats.js',
+  'js/logic/plan.js',
   'js/ui/el.js',
   'js/ui/feedback.js',
+  'js/ui/week.js',
   'js/features/library/free-exercise-db.js',
   'js/features/library.js',
   'js/features/workout.js',
+  'js/features/plans.js',
   'js/features/sync.js',
   'js/views/today.js',
   'js/views/library.js',
+  'js/views/overview.js',
+  'js/views/plan.js',
   'js/views/workout.js',
   'js/views/history.js',
   'js/views/settings.js',

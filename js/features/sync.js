@@ -8,7 +8,9 @@
  *
  * The future flush() reads the outbox oldest first, upserts each row (or
  * deletes it) through supabase-js, fills user_id with the signed-in user, maps
- * exercise_key to exercises.id by (source, source_id), and removes the outbox
+ * exercise_key to exercises.id by (source, source_id), splits a plan's inline
+ * items into template_items, sends starter ids ("starter-...") as a null
+ * template_id, and removes the outbox
  * entry once the server accepts it. Until config.supabase.url is set, the
  * outbox simply grows on the device, which is harmless at this size.
  */

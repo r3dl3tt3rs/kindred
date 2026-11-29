@@ -43,6 +43,9 @@
       weightStep: { kg: 2.5, lb: 5 }
     },
 
+    // Rough timing used to estimate how long a planned workout takes.
+    estimate: { secondsPerRep: 3, setupSeconds: 30 },
+
     // Effort scale on the finish screen.
     effortMax: 10,
 

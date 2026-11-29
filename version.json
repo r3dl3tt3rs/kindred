@@ -1,4 +1,4 @@
 {
-  "version": "0.1.0",
-  "notes": "First build: installable app, exercise library, workout timer and local logging."
+  "version": "0.2.0",
+  "notes": "Plan workouts without the clock, workout overview before you start, finish summary and weekly progress."
 }

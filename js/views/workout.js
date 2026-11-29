@@ -133,6 +133,16 @@
       var byItem = {};
       sets.forEach(function (r) { (byItem[r.item_id] = byItem[r.item_id] || []).push(r); });
 
+      // Progress: one segment per exercise, filled by sets done.
+      var totalSets = KD.planMath.totalSets(s.items), doneSets = 0;
+      main.appendChild(h('div.progress', { 'aria-hidden': 'true' }, s.items.map(function (it) {
+        var n = Math.min((byItem[it.id] || []).length, it.sets);
+        doneSets += n;
+        return h('div.seg' + (it === s.items[s.cursor] ? '.cur' : ''), { style: { flexGrow: String(it.sets || 1) } },
+          h('div.fill', { style: { width: Math.round(100 * n / (it.sets || 1)) + '%' } }));
+      })));
+      main.appendChild(h('div.progresstext.sub', doneSets + ' of ' + totalSets + ' sets · exercise ' + (s.cursor + 1) + ' of ' + s.items.length));
+
       // Exercise strip.
       main.appendChild(h('nav.strip', s.items.map(function (it, i) {
         var n = (byItem[it.id] || []).length;
@@ -264,7 +274,7 @@
               KD.feedback.keepAwake(false);
               drafts = {};
               KD.toast('Workout saved');
-              KD.nav.go('history', done.id, null, true);
+              KD.nav.go('history', done.id, { done: 1 }, true);
             });
           }
         }, 'Save workout'),
