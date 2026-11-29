@@ -28,22 +28,28 @@
         }
       }, 'Email me a code');
       main.appendChild(h('section.form',
-        h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a 6-digit code. No password.'),
+        h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a sign-in link. No password.'),
         h('label', 'Email', email), err, send));
       return;
     }
-    var code = h('input.text.code', { type: 'text', name: 'code', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 10, placeholder: '123456', 'aria-label': 'Code' });
+    var code = h('textarea.text#code-or-link', { name: 'code', rows: 2, autocomplete: 'one-time-code', autocapitalize: 'off', spellcheck: false,
+      placeholder: 'Paste the link, or type the code', 'aria-label': 'Link or code from the email' });
     var go = h('button.btn.primary.big.wide#verify-code', {
       onclick: function () {
-        if (!/^\d{6,10}$/.test(code.value.replace(/\s+/g, ''))) return showError(err, 'Enter the code from the email.');
+        var v = code.value.trim();
+        var isLink = /https?:\/\//.test(v);
+        if (!isLink && !/^\d{6,10}$/.test(v.replace(/\s+/g, ''))) return showError(err, 'Paste the link from the email, or type the code.');
         busy(go, true, 'Checking...');
-        C.verifyCode(pendingEmail, code.value).then(function () { pendingEmail = ''; KD.nav.refresh(); },
+        (isLink ? C.verifyLink(v) : C.verifyCode(pendingEmail, v)).then(function () { pendingEmail = ''; KD.nav.refresh(); },
           function (e) { busy(go, false, 'Sign in'); showError(err, e); });
       }
     }, 'Sign in');
     main.appendChild(h('section.form',
-      h('p', 'We sent a code to ', h('strong', pendingEmail), '. It can take a minute; check spam too.'),
-      h('label', 'Code', code), err, go,
+      h('p', 'We sent an email to ', h('strong', pendingEmail), '. It can take a minute; check spam too.'),
+      h('ol.steps.tight',
+        h('li', 'In the email, press and hold the sign-in link and tap ', h('strong', 'Copy'), '. Do not open it: that uses it up in Safari.'),
+        h('li', 'Paste it below and tap Sign in.')),
+      h('label', 'Link or code from the email', code), err, go,
       h('button.link', { onclick: function () { pendingEmail = ''; KD.nav.refresh(); } }, 'Use a different email')));
   }
 

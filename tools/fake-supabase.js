@@ -82,8 +82,15 @@
           return Promise.resolve({ data: {}, error: null });
         },
         verifyOtp: function (o) {
-          if (o.token !== CODE) return Promise.resolve(err('Token has expired or is invalid'));
-          var user = { id: uuidFor(o.email), email: o.email };
+          var email = o.email;
+          if (o.token_hash) {
+            // Links carry a hashed token; 'fakehash' stands for a fresh one.
+            if (o.token_hash !== 'fakehash' || ['magiclink', 'signup', 'email'].indexOf(o.type) < 0) {
+              return Promise.resolve(err('Email link is invalid or has expired'));
+            }
+            email = window.KDFakeLastEmail;
+          } else if (o.token !== CODE) return Promise.resolve(err('Token has expired or is invalid'));
+          var user = { id: uuidFor(email), email: email };
           var s = { user: user, access_token: 'fake' };
           localStorage.setItem('fake-session', JSON.stringify(s));
           setTimeout(function () { listeners.forEach(function (fn) { fn('SIGNED_IN', s); }); }, 0);

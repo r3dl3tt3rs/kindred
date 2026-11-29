@@ -1,8 +1,9 @@
 /* Supabase connection: sign-in and profile.
  *
- * Sign-in is a 6-digit code sent by email, typed into the app. A code works
- * inside the installed iPhone app; a magic link would open Safari instead.
- * The emailed link still works as a fallback when opened in the browser.
+ * Sign-in is by email. Tapping the emailed link on an iPhone opens Safari,
+ * not the installed app, so the app also accepts the link pasted in (it
+ * reads the one-time token from it) or a 6-digit code, when the project's
+ * email template includes {{ .Token }} (needs custom SMTP on the free plan).
  *
  * Signing in is not membership: a person becomes a member by redeeming an
  * invite code (redeem_invite in supabase/003_accounts.sql), which creates
@@ -83,6 +84,27 @@
     verifyCode: function (email, code) {
       return C.client().auth.verifyOtp({ email: email, token: String(code).replace(/\s+/g, ''), type: 'email' }).then(function (res) {
         var data = fail(res);
+        C.state.user = data && data.user ? data.user : (data && data.session ? data.session.user : null);
+        return C.loadProfile();
+      }).then(function (p) { emit(); return p; });
+    },
+
+    /* The link from the email, pasted into the app. It carries a one-time
+     * token (hashed) and its type; verifying it here signs in this app. */
+    verifyLink: function (text) {
+      var m = String(text).match(/https?:\/\/\S+/);
+      if (!m) return Promise.reject(new Error('That does not look like the link from the email.'));
+      var url;
+      try { url = new URL(m[0].replace(/[>"')\]]+$/, '')); } catch (e) { return Promise.reject(new Error('That link could not be read. Copy it again.')); }
+      var hashParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+      var tokenHash = url.searchParams.get('token_hash') || url.searchParams.get('token') || hashParams.get('token_hash');
+      var type = url.searchParams.get('type') || hashParams.get('type') || 'magiclink';
+      if (!tokenHash) return Promise.reject(new Error('That link has no sign-in token. Copy the link from the newest email.'));
+      return C.client().auth.verifyOtp({ token_hash: tokenHash, type: type }).then(function (res) {
+        if (res && res.error) throw new Error(/expired|invalid/i.test(res.error.message)
+          ? 'That link has expired or was already used (opening it in Safari uses it up). Ask for a new email and paste the link without opening it.'
+          : res.error.message);
+        var data = res.data;
         C.state.user = data && data.user ? data.user : (data && data.session ? data.session.user : null);
         return C.loadProfile();
       }).then(function (p) { emit(); return p; });

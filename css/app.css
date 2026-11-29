@@ -335,7 +335,8 @@ header.done .label { color: var(--good); }
 
 /* Account */
 .error { color: var(--danger); font-size: 14px; margin: 8px 2px 0; }
-.code { font-size: 28px; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+.steps.tight li { margin: 3px 0; font-size: 15px; }
+#code-or-link { font-size: 15px; word-break: break-all; resize: vertical; }
 .avatar {
   width: 52px; height: 52px; flex: none; border-radius: 50%; background: var(--accent); color: var(--accent-text);
   display: flex; align-items: center; justify-content: center; font-size: 24px; font-weight: 800;
