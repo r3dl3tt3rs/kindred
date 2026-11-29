@@ -37,8 +37,14 @@ until then everything is local on the device.
 - Navigation lives in the URL hash (`#library/<key>?pick=1`). Views never keep
   navigation in private state.
 - Local first: every write goes to IndexedDB at once. Synced tables
-  (`sessions`, `session_sets`) also append to the `outbox` store, which the
-  future Supabase sync will drain. Local stores use the Supabase column names.
+  (`sessions`, `session_sets`, `workout_templates`) also append to the
+  `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
+  members. Local stores use the Supabase column names. Rows brought down from
+  the server are written with `KD.db.putRaw` so they are not re-queued.
+- Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code, then
+  membership by invite (`redeem_invite`). The app never waits on the network.
+- Third-party code is vendored in `vendor/` with an exact version in the file
+  name and its licence beside it. No npm or build step in the app.
 - The workout timer stores timestamps, never a running count.
 - Weights are stored in kilograms, converted for display.
 - Text is set with `textContent` (via `KD.h`), never `innerHTML`.
@@ -59,6 +65,8 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
 1. `node tools/test.js` runs the headless suite at phone (400x860) and
    desktop (1440x900) widths with fake images; it must pass with no script
    errors. `--shots` saves screenshots to `screenshots/` (ignored by git).
+   Accounts and sync run against `tools/fake-supabase.js`, never a real
+   project; `--accounts` runs only those.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

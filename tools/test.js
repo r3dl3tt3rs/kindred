@@ -39,6 +39,7 @@ async function run(browser, base, name, viewport, touch) {
   console.log(`\n${name} (${viewport.width}x${viewport.height})`);
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1, serviceWorkers: 'allow' });
   await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -269,13 +270,128 @@ async function logic(browser, base) {
   await ctx.close();
 }
 
+async function accounts(browser, base) {
+  console.log('\nAccounts and sync (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  async function device(serverState) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    if (serverState) await ctx.addInitScript((s) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', s); }, serverState);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  const serverCount = (page, table) => page.evaluate((t) => JSON.parse(localStorage.getItem('fake-server')).tables[t].length, table);
+
+  // Device A: work offline first, then sign in.
+  const A = await device();
+  let page = A.page;
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
+  check(await page.locator('#signin-card').count() === 1, 'Today offers sign-in when signed out');
+  await page.evaluate(async () => {
+    const t = await KD.plans.create({ name: 'Push day', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 2, reps: 12 }] });
+    await KD.plans.start(t);
+    const it = KD.workout.current.items[0];
+    await KD.workout.logSet(it, { reps: 12 }, 0);
+    await KD.workout.logSet(it, { reps: 10 }, 1);
+    await KD.workout.finish({ effort: 6 });
+  });
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#send-code');
+  await page.fill('input[name="email"]', 'not-an-email');
+  await page.click('#send-code');
+  check(/valid email/.test(await page.textContent('.error')), 'Rejects a bad email');
+  await page.fill('input[name="email"]', 'test.user.a@example.com');
+  await page.click('#send-code');
+  await page.waitForSelector('#verify-code');
+  await page.fill('input[name="code"]', '000000');
+  await page.click('#verify-code');
+  await page.waitForSelector('.error:not([hidden])');
+  check(/invalid/i.test(await page.textContent('.error')), 'Wrong code shows an error');
+  await page.fill('input[name="code"]', '123456');
+  await page.click('#verify-code');
+  await page.waitForSelector('#join');
+  check(await page.evaluate(() => KD.sync.enabled()) === false, 'Signed in without an invite is not a member (no sync)');
+  await page.fill('input[name="invite"]', 'WRONG');
+  await page.fill('input[name="display-name"]', 'Test User A');
+  await page.click('#join');
+  await page.waitForSelector('.error:not([hidden])');
+  check(/not valid/.test(await page.textContent('.error')), 'Bad invite code is refused');
+  await page.fill('input[name="invite"]', 'TEST-INVITE');
+  await page.click('#join');
+  await page.waitForSelector('#sync-now');
+  await page.waitForFunction(() => /Backed up/.test(document.querySelector('#sync-status').textContent), null, { timeout: 8000 }).catch(() => {});
+  check(/Backed up/.test(await page.textContent('#sync-status')), 'Joining backs up right away');
+  check(await serverCount(page, 'sessions') === 1, 'Workout uploaded');
+  check(await serverCount(page, 'session_sets') === 2, 'Both sets uploaded');
+  check(await serverCount(page, 'workout_templates') === 1, 'Plan uploaded');
+  check(await page.evaluate(() => KD.sync.pending()) === 0, 'Outbox is empty after sync');
+  const uploaded = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.sessions[0]);
+  check(uploaded.user_id && !('cursor' in uploaded) && !('rest_until' in uploaded), 'Upload sets user_id and leaves device-only fields home');
+  await page.screenshot({ path: path.join(root, 'screenshots', 'account.png') }).catch(() => {});
+
+  // A change made while the server is unreachable waits in the outbox.
+  await page.evaluate(() => { window.KDFakeFail = true; });
+  await page.evaluate(async () => { const t = (await KD.plans.list())[0]; t.name = 'Push day v2'; await KD.plans.save(t); await KD.sync.run(); });
+  check(await page.evaluate(() => KD.sync.pending()) > 0, 'Failed sync keeps the change queued');
+  check(/Network/.test(await page.textContent('#sync-status')), 'Sync error is shown');
+  await page.evaluate(() => { window.KDFakeFail = false; return KD.sync.run(); });
+  check(await page.evaluate(() => KD.sync.pending()) === 0, 'Queued change goes up once the server is back');
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.workout_templates[0].name) === 'Push day v2', 'Server has the edited plan');
+  // Deletes reach the server too.
+  await page.evaluate(async () => { const t = await KD.plans.create({ name: 'Temp' }); await KD.sync.run(); await KD.plans.remove(t.id); await KD.sync.run(); });
+  check(await serverCount(page, 'workout_templates') === 1, 'Deleted plan is removed on the server');
+  const serverState = await page.evaluate(() => localStorage.getItem('fake-server'));
+  await A.ctx.close();
+
+  // Device B: fresh install, same account, history comes back.
+  const B = await device(serverState);
+  page = B.page;
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#send-code');
+  await page.fill('input[name="email"]', 'test.user.a@example.com');
+  await page.click('#send-code');
+  await page.fill('input[name="code"]', '123456');
+  await page.click('#verify-code');
+  await page.waitForSelector('#sync-now');
+  await page.waitForFunction(() => KD.sync.state.lastSync, null, { timeout: 8000 }).catch(() => {});
+  await page.goto(base + '/#history');
+  await page.waitForSelector('a.card.tap[href^="#history/"]', { timeout: 5000 }).catch(() => {});
+  check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'New device restores workout history');
+  check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).join()) === 'Push day v2', 'New device restores plans');
+  check(await page.evaluate(() => KD.sync.pending()) === 0, 'Restored rows are not re-queued');
+  await page.goto(base + '/#account');
+  await page.click('#sign-out');
+  await page.waitForSelector('#send-code');
+  check(await page.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing out keeps workouts on the phone');
+  await B.ctx.close();
+
+  // The real supabase-js loads.
+  const ctx = await browser.newContext();
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const p2 = await ctx.newPage();
+  await p2.goto(base + '/#settings');
+  await p2.waitForSelector('#account-link');
+  check(await p2.evaluate(() => typeof window.supabase.createClient === 'function' && KD.cloud.configured()), 'Vendored supabase-js loads and is configured');
+  await ctx.close();
+
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
+
 (async () => {
-  if (SHOTS) fs.mkdirSync(path.join(root, 'screenshots'), { recursive: true });
+  fs.mkdirSync(path.join(root, 'screenshots'), { recursive: true });
   const srv = await serve();
   const base = 'http://127.0.0.1:' + srv.address().port;
   const browser = await chromium.launch();
   try {
     await logic(browser, base);
+    if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
+    await accounts(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

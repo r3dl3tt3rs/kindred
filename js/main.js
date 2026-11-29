@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.2.0';
+  KD.VERSION = '0.3.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -10,6 +10,13 @@
       .then(KD.workout.loadActive)
       .then(function () {
         KD.nav.start();
+        // Accounts and sync start in the background; the app never waits on the network.
+        KD.cloud.onChange(function () {
+          var v = KD.nav.route().view;
+          if (v === 'account' || v === 'settings') KD.nav.refresh();
+          if (KD.cloud.isMember()) KD.sync.run();
+        });
+        KD.cloud.init();
         // Library loads in the background so the first screen is quick.
         KD.library.load().catch(function (e) { console.warn(e); });
       })

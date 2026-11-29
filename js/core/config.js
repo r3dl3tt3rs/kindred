@@ -5,10 +5,13 @@
   KD.config = {
     appName: 'Kindred',
 
-    // Supabase is not set up yet. When it is, put the project URL and the
-    // public anon key here (both are designed to be public; RLS protects data).
-    // Leave empty and the app stays fully local.
-    supabase: { url: '', anonKey: '' },
+    // Supabase project. The URL and the publishable key are designed to be
+    // public: the database rules (RLS) protect the data. Never put the
+    // service role or secret key here. Empty values keep the app fully local.
+    supabase: {
+      url: 'https://ijmtivxdupzlbxoruvxs.supabase.co',
+      anonKey: 'sb_publishable_9TPyANVJOHbCgS6_y795Vw_7U-SbvWc'
+    },
 
     library: {
       file: 'data/exercises.json',

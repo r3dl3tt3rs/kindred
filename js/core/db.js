@@ -93,7 +93,28 @@
           }
           t.objectStore(store).put(row);
         });
-        return done(t).then(function () { return rows.length === 1 ? rows[0] : rows; });
+        return done(t).then(function () {
+          if (synced && KD.sync) KD.sync.soon();
+          return rows.length === 1 ? rows[0] : rows;
+        });
+      });
+    },
+
+    /* Write rows exactly as given: no stamps, no outbox. Used by sync when
+     * bringing rows down from the server. */
+    putRaw: function (store, rows) {
+      return tx([store], 'readwrite').then(function (t) {
+        rows.forEach(function (row) { t.objectStore(store).put(row); });
+        return done(t);
+      });
+    },
+
+    /* Remove handled outbox entries by their seq numbers. */
+    outboxDone: function (seqs) {
+      if (!seqs.length) return Promise.resolve();
+      return tx(['outbox'], 'readwrite').then(function (t) {
+        seqs.forEach(function (s) { t.objectStore('outbox').delete(s); });
+        return done(t);
       });
     },
 
@@ -103,7 +124,7 @@
       return tx(stores, 'readwrite').then(function (t) {
         t.objectStore(store).delete(id);
         if (synced) t.objectStore('outbox').add({ table: store, op: 'delete', row_id: id, at: KD.util.nowIso() });
-        return done(t);
+        return done(t).then(function () { if (synced && KD.sync) KD.sync.soon(); });
       });
     },
 
