@@ -1,4 +1,4 @@
 {
-  "version": "0.8.0",
-  "notes": "Workout statistics (beta): streaks, records, strength trends, weekly charts and muscle balance."
+  "version": "0.8.1",
+  "notes": "Plans and workouts deleted on one device now disappear from your other devices too."
 }

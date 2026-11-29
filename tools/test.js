@@ -461,10 +461,35 @@ async function accounts(browser, base) {
   check(await page.evaluate(async () => !!(await KD.programs.active())), 'New device restores the program');
   check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join()) === 'Made on Mac,Push day v2', 'New device restores plans');
   check(await page.evaluate(() => KD.sync.pending()) === 0, 'Restored rows are not re-queued');
+  // A plan deleted on another device goes away here on the next sync; a plan
+  // made here and not yet uploaded stays.
+  await page.evaluate(async () => {
+    window.KDFakeFail = true;
+    await KD.plans.create({ name: 'Made offline' });
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    s.tables.workout_templates = s.tables.workout_templates.filter((t) => t.name !== 'Made on Mac');
+    localStorage.setItem('fake-server', JSON.stringify(s));
+  });
+  await page.evaluate(async () => { const r = await KD.sync.run(); window.KDFakeFail = false; return r; });
+  check(await page.evaluate(async () => (await KD.plans.list()).some((p) => p.name === 'Made on Mac')), 'A failed sync removes nothing');
+  await page.evaluate(() => KD.sync.run());
+  const names = await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join());
+  check(names === 'Made offline,Push day v2', 'A plan deleted on another device is removed here, new local plans stay (' + names + ')');
+  check(await page.evaluate(() => KD.sync.state.lastRemoved) === 1 && await page.evaluate(() => KD.sync.pending()) === 0, 'The removal is counted and not sent back');
+  await page.evaluate(async () => {
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    const gone = s.tables.sessions[0].id;
+    s.tables.sessions = s.tables.sessions.filter((x) => x.id !== gone);
+    s.tables.session_sets = s.tables.session_sets.filter((x) => x.session_id !== gone);
+    localStorage.setItem('fake-server', JSON.stringify(s));
+    window.KDGone = gone;
+    await KD.sync.run();
+  });
+  check(await page.evaluate(async () => (await KD.workout.history()).length === 1 && !(await KD.db.all('session_sets')).some((x) => x.session_id === window.KDGone)), 'A workout deleted on another device is removed here with its sets');
   await page.goto(base + '/#account');
   await page.click('#sign-out');
   await page.waitForSelector('#send-code');
-  check(await page.evaluate(async () => (await KD.workout.history()).length) === 2, 'Signing out keeps workouts on the phone');
+  check(await page.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing out keeps workouts on the phone');
   await B.ctx.close();
 
   // The real supabase-js loads.
