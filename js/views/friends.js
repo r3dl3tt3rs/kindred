@@ -50,10 +50,11 @@
     } }, 'Post');
     var p = KD.cloud.state.profile;
     var wrap = h('div.card.note-composer#note-composer', KD.avatar(p), h('div.grow', box, h('div.nc-foot', h('span.small.muted.nc-count'), btn)));
+    KD.autosize(box, 200);
     box.addEventListener('focus', function () { wrap.classList.add('open'); });
+    box.addEventListener('blur', function () { if (!box.value.trim()) setTimeout(function () { if (document.activeElement !== btn) wrap.classList.remove('open'); }, 150); });
     box.addEventListener('input', function () {
       btn.disabled = !box.value.trim();
-      box.style.height = ''; box.style.height = Math.min(200, box.scrollHeight) + 'px';
       var left = 500 - box.value.length;
       wrap.querySelector('.nc-count').textContent = left < 100 ? left + ' left' : '';
     });

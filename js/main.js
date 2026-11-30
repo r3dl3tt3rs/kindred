@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.16.0';
+  KD.VERSION = '0.16.1';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -10,6 +10,7 @@
       .then(KD.workout.loadActive)
       .then(function () {
         KD.gestures.init();
+        KD.keyboard.init();
         KD.overlay.init();
         KD.nav.start();
         // Accounts and sync start in the background; the app never waits on the network.
