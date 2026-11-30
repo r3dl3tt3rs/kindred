@@ -85,3 +85,8 @@ members, and so is its photo.
   settings and share switches.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
+
+## Backups and recovery
+
+Nightly backups, restoring, and the safe way to run risky SQL are in
+[RECOVERY.md](RECOVERY.md).
