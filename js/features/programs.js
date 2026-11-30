@@ -184,8 +184,10 @@
       return null;
     },
 
-    /* Planned program days by date: { day key: [{ week, day, name, focus, status, session }] }
-     * status: 'done', 'missed' (the week ended first), 'skipped' or 'planned'. */
+    /* Planned program days by date: { day key: [{ week, day, name, focus, status, session, doneOn, when }] }
+     * status: 'done', 'missed' (the week ended first), 'skipped' or 'planned'.
+     * A workout done on another day (early or late) still counts for its planned
+     * day: doneOn is the day it was done and when is 'early', 'late' or null. */
     calendar: function (p, st) {
       var phase = p.data.phase, sched = R.schedule(p), out = {};
       var missed = {};
@@ -197,25 +199,50 @@
           var k = w + '/' + d;
           var date = KD.schedule.dateOf(phase, sched, w, d);
           var done = st.position.done[k];
+          var on = done ? KD.schedule.key(new Date(done.started_at)) : null;
           (out[date] = out[date] || []).push({ week: w, day: d, name: day.name, focus: day.focus, session: done || null,
+            doneOn: on, when: !on || on === date ? null : on < date ? 'early' : 'late',
             status: done ? 'done' : missed[k] ? 'missed' : st.position.skipped[k] ? 'skipped' : 'planned' });
         });
       });
       return out;
     },
 
-    /* The calendar as week strip marks: { day key: class } */
+    /* The calendar as week strip marks: { day key: class }. 'early' and 'late'
+     * mean the day's workout is done, on another day; 'covered' done that day. */
     marks: function (cal) {
       var m = {};
       Object.keys(cal).forEach(function (date) {
         var list = cal[date];
         var st = list.some(function (x) { return x.status === 'planned'; }) ? 'planned'
           : list.some(function (x) { return x.status === 'missed'; }) ? 'missed'
-          : list.some(function (x) { return x.status === 'skipped'; }) ? 'skipped' : 'covered';
+          : list.some(function (x) { return x.status === 'skipped'; }) ? 'skipped'
+          : list.some(function (x) { return x.when === 'early'; }) ? 'early'
+          : list.some(function (x) { return x.when === 'late'; }) ? 'late' : 'covered';
         m[date] = st;
       });
       return m;
     },
+
+    /* Program workouts planned in the calendar week from monday (day key), and
+     * how many are done, wherever they were done: { done, total } */
+    tally: function (cal, monday) {
+      var t = { done: 0, total: 0 };
+      for (var i = 0; i < 7; i++) {
+        (cal[KD.schedule.addDays(monday, i)] || []).forEach(function (e) { t.total++; if (e.status === 'done') t.done++; });
+      }
+      return t;
+    },
+
+    /* When an entry was done: "today", "yesterday", "on Sunday". */
+    doneDay: function (e) {
+      var S = KD.schedule, today = S.key(new Date());
+      return e.doneOn === today ? 'today' : e.doneOn === S.addDays(today, -1) ? 'yesterday'
+        : e.doneOn === S.addDays(today, 1) ? 'tomorrow' : 'on ' + S.LONG[S.weekday(S.parse(e.doneOn))];
+    },
+
+    /* "early, yesterday" / "late, on Wednesday" for an entry done on another day, or null. */
+    whenNote: function (e) { return e.when ? e.when + ', ' + R.doneDay(e) : null; },
 
     /* What is still open this week, for reminders: { left, unlogged, noWeight, unrated } */
     gaps: function (p, st) {

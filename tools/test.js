@@ -1088,7 +1088,7 @@ async function programs(browser, base) {
   await page.evaluate(() => KD.workout.finish({}));
   await page.goto(base + '/#today');
   await page.waitForSelector('#program-card');
-  check(/1 of 3 done/.test(await page.textContent('#program-card')), 'Finishing moves the program to the next day');
+  check(await page.locator('#program-card .weekdots .dot.done').count() === 1, 'Finishing moves the program to the next day');
 
   // No way to skip a workout: one that never happens is missed when the week ends.
   await page.click('#program-next');
@@ -1369,6 +1369,80 @@ async function weekly(browser, base) {
   check(await page.locator('.week').first().locator('.day.done').count() === 1, 'and the one done');
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+/* A program workout done early (Monday's, on the Sunday before) counts for
+ * its planned day everywhere, and says when it was done. */
+async function early(browser, base) {
+  console.log('\nA program workout done early (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `early-${n}.png`), fullPage: true }); };
+  const at = (y, m, d, hr) => new Date(y, m - 1, d, hr || 10);
+  const go = async (hash, sel) => { await page.evaluate((h) => { if (location.hash === h) KD.nav.refresh(); else location.hash = h; }, hash); await page.waitForSelector(sel); await page.waitForTimeout(150); };
+
+  // Sunday 29 November: set up a Monday, Wednesday, Friday program (it starts Monday).
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'beginner',
+    days_per_week: 3, session_minutes: 45, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await go('#program/preview', '#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+  const p0 = await page.evaluate(() => KD.programs.active());
+  check(p0.data.phase.anchors[0] === '2026-11-30', 'The program starts Monday');
+  const name = p0.data.phase.days[0].name;
+
+  // Do Monday's workout today, Sunday.
+  await go('#overview/' + encodeURIComponent('program:' + p0.id + ':0:0'), '#start-workout');
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  await page.click('#done-set');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => KD.workout.finish({}));
+
+  // Monday: it counts as done, once, and Today says it was done yesterday.
+  await page.clock.setFixedTime(at(2026, 11, 30, 8));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#program-card');
+  await page.waitForTimeout(300);
+  const strip = await page.textContent('.weekcard .wcount');
+  check(strip === '1 of 3 done', 'Today\'s week strip counts the early workout (' + strip + ')');
+  check(!/of 3 done/.test(await page.textContent('#program-card')), 'The program card does not repeat the count');
+  check(await page.locator('.weekcard .day[data-day="2026-11-30"].done.early').count() === 1, 'Monday shows as done, early');
+  check(await page.locator('#program-card .weekdots .dot.done').count() === 1, 'The program card marks the first workout done');
+  const note = await page.locator('#today-done-early').textContent().catch(() => '');
+  check(note.includes(name) && /already done\. You did it early, yesterday\./.test(note), 'Today notes today\'s workout was done yesterday (' + note + ')');
+  check(!/Up next · today/.test(await page.textContent('#program-card')), 'Up next is the following workout, not today\'s');
+  await shot('1-today');
+
+  await go('#week', '#week-days');
+  const mon = await page.textContent('.wkday[data-day="2026-11-30"]');
+  check(/Done early, yesterday/.test(mon), 'This week shows Monday\'s workout done early');
+  check(/1 of 3 workouts done/.test(await page.textContent('#week-program')), 'and counts it');
+  await shot('2-week');
+
+  await go('#day/2026-11-30', '#day-title');
+  check(/Done early, yesterday/.test(await page.textContent('.dayplan .status')), 'The day screen says it was done early');
+  check(await page.locator('.day-start').count() === 0, 'and does not offer to start it again');
+
+  await go('#history', '.week');
+  check(/1 of 3 done/.test(await page.locator('.week').nth(1).textContent()), 'Progress counts it for this week');
+
+  // Next Monday, nothing else done: only the two not done are missed.
+  await page.clock.setFixedTime(at(2026, 12, 7));
+  await go('#program', '.weekdays');
+  const p1 = await page.evaluate(() => KD.programs.active());
+  check((p1.data.phase.missed || []).join(',') === '0/1,0/2', 'When the week ends the early workout is not missed (' + (p1.data.phase.missed || []).join(',') + ')');
+  check(!!p1.data.phase.plans[1], 'and week 2 is built');
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -1970,7 +2044,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await engine(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
-    if (process.argv.includes('--weekly')) { await weekly(browser, base); return; }
+    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--goals')) { await goals(browser, base); return; }
@@ -1983,6 +2057,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await gestures(browser, base);
     await programs(browser, base);
     await weekly(browser, base);
+    await early(browser, base);
     await overlay(browser, base);
     await stats(browser, base);
     await goals(browser, base);

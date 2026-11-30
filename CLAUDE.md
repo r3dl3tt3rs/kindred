@@ -109,7 +109,9 @@ until then everything is local on the device.
   When a calendar week ends, unfinished days are marked missed (unless none
   were done; then the week moves). A week's targets are made once when it
   begins (`phase.plans`) and compared with the week before (up, down, same,
-  new, assumed). Unlogged exercises keep their target, marked as assumed.
+  new, assumed). A workout done on another day (early or late) counts for its
+  planned day everywhere (`KD.programs.calendar` gives `doneOn` and `when`);
+  week strips with a program count program workouts (`KD.programs.tally`). Unlogged exercises keep their target, marked as assumed.
   A single workout can move to another day of its week (`phase.moves`,
   `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
   `data.schedule` from that week on (`moveEvery`). On This week you hold and

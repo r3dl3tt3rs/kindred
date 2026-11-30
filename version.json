@@ -1,4 +1,4 @@
 {
-  "version": "0.15.0",
-  "notes": "Goals: set your own lift, consistency or body weight goals on Profile, see them on the Dashboard, and celebrate when you hit one."
+  "version": "0.15.1",
+  "notes": "A program workout done early counts for its planned day everywhere, and Today says when you did it. The week count shows once."
 }

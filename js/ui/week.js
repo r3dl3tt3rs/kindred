@@ -54,7 +54,11 @@
       return h('div.notice.soft.reminder#week-reminder', lines.map(function (l) { return h('p', l); }));
     },
 
-    /* opts: { label, monday, active (set), planned ({ day key: 'planned' | 'missed' | 'skipped' | 'covered' }), today } */
+    /* opts: { label, monday, active (set), today,
+     *   planned ({ day key: 'planned' | 'missed' | 'skipped' | 'covered' | 'early' | 'late' }),
+     *   tally ({ done, total } program workouts this week, from KD.programs.tally),
+     *   count (false hides the count, when a card below already shows it) }
+     * A program day whose workout was done on another day shows as done. */
     strip: function (opts) {
       var today = dayKey(opts.today || new Date());
       var planned = opts.planned || {};
@@ -63,18 +67,21 @@
         var d = new Date(opts.monday);
         d.setDate(d.getDate() + i);
         var k = dayKey(d);
-        var done = !!opts.active[k];
         var plan = planned[k];
+        var elsewhere = plan === 'early' || plan === 'late';
+        var done = !!opts.active[k] || elsewhere;
         if (done) count++;
         if (plan) plannedCount++;
-        var cls = 'a.day' + (done ? '.done' : '') + (plan && !done ? '.' + plan : '') + (plan ? '.has-plan' : '') + (k === today ? '.today' : '') + (k > today ? '.future' : '');
-        var what = done ? 'workout done' : plan === 'planned' ? 'workout planned' : plan === 'missed' ? 'workout missed' : plan === 'skipped' ? 'workout skipped' : plan === 'covered' ? 'workout done on another day' : 'rest day';
+        var cls = 'a.day' + (done ? '.done' : '') + (plan && (!done || elsewhere) ? '.' + plan : '') + (plan ? '.has-plan' : '') + (k === today ? '.today' : '') + (k > today ? '.future' : '');
+        var what = elsewhere ? 'workout done ' + plan : opts.active[k] ? 'workout done' : plan === 'planned' ? 'workout planned' : plan === 'missed' ? 'workout missed' : plan === 'skipped' ? 'workout skipped' : 'rest day';
         return h(cls, { href: '#day/' + k, dataset: { day: k }, 'aria-label': d.toDateString() + ', ' + what },
           h('span.n', String(d.getDate())), h('span.l', letter));
       });
+      var t = opts.tally && opts.tally.total ? opts.tally : null;
+      var line = t ? t.done + ' of ' + t.total + ' done'
+        : count + (plannedCount ? ' of ' + Math.max(count, plannedCount) : '') + (count === 1 && !plannedCount ? ' day' : plannedCount ? ' done' : ' days');
       return h('div.week',
-        h('div.row', h('span.wlabel', opts.label),
-          h('span.sub', count + (plannedCount ? ' of ' + Math.max(count, plannedCount) : '') + (count === 1 && !plannedCount ? ' day' : plannedCount ? ' done' : ' days'))),
+        h('div.row', h('span.wlabel', opts.label), opts.count === false ? null : h('span.sub.wcount', line)),
         h('div.days', cells));
     }
   };
