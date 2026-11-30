@@ -8,7 +8,7 @@
     try { return JSON.parse(localStorage.getItem('fake-server')) || null; } catch (e) { return null; }
   }
   function server() {
-    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], invites: [] },
+    var s = load() || { tables: { profiles: [], workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], user_settings: [], invites: [] },
       invites: { 'TEST-INVITE': { role: 'member', used_by: null }, 'TEST-ADMIN': { role: 'admin', used_by: null } }, users: {} };
     return s;
   }
@@ -30,12 +30,14 @@
     }
 
     function builder(table) {
-      var q = { mode: 'select', filters: [], single: false, rows: null, fields: null };
+      var q = { mode: 'select', filters: [], single: false, rows: null, fields: null, order: null, range: null };
       var b = {
         select: function () { q.mode = q.mode === 'select' ? 'select' : q.mode; return b; },
         eq: function (c, v) { q.filters.push(function (r) { return r[c] === v; }); return b; },
         in: function (c, list) { q.filters.push(function (r) { return list.indexOf(r[c]) >= 0; }); return b; },
         maybeSingle: function () { q.single = true; return b; },
+        order: function (c) { q.order = c; return b; },
+        range: function (from, to) { q.range = [from, to]; return b; },
         upsert: function (rows) { q.mode = 'upsert'; q.rows = rows; return b; },
         insert: function (row) { q.mode = 'insert'; q.rows = Array.isArray(row) ? row : [row]; return b; },
         update: function (f) { q.mode = 'update'; q.fields = f; return b; },
@@ -78,6 +80,12 @@
           return { data: null, error: null };
         }
         var rows = JSON.parse(JSON.stringify(t.filter(match)));
+        if (q.order) rows.sort(function (a, c) { return String(a[q.order]) < String(c[q.order]) ? -1 : String(a[q.order]) > String(c[q.order]) ? 1 : 0; });
+        // Like PostgREST: a range is cut to the server's row limit (window.KDFakeMaxRows, default 1000).
+        var max = window.KDFakeMaxRows || 1000;
+        if (q.range) rows = rows.slice(q.range[0], Math.min(q.range[1] + 1, q.range[0] + max));
+        else rows = rows.slice(0, max);
+        window.KDFakeReads = (window.KDFakeReads || 0) + 1;
         return { data: q.single ? (rows[0] || null) : rows, error: null };
       }
       return b;

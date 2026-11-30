@@ -22,9 +22,14 @@ Do these in the Supabase dashboard, in order.
 6. New query again, paste `005_invite_notes.sql`, **Run** (a note on each
    invite saying who it is for).
 
-Already set up before version 0.4.0? Run steps 5 and 6. Already on 0.4.0?
-Only step 6. Until it has run, the
-app keeps everything on the phone and Account shows "needs a database update".
+7. New query again, paste `006_user_settings.sql`, **Run**. This backs up
+   each person's app settings (units, rest, sound, the share switches on
+   Profile, Dashboard lifts, machines whose weight varies), private to them.
+
+Already set up before version 0.4.0? Run steps 5, 6 and 7. Already on 0.4.0?
+Steps 6 and 7. On 0.4.1 to 0.12.x? Only step 7. Until a step has run, the
+app keeps everything on the phone, still backs up workouts, and Account shows
+"needs a database update".
 
 ### 2. Create the owner's invite
 
@@ -67,7 +72,8 @@ Every table must have row level security. This must return no rows:
 
 Privacy: email addresses live only in Supabase auth (`auth.users`), which the
 app's rules never expose. Setup answers (`athlete_profiles`) and programs are
-readable only by their owner. A profile set to "Only me" is hidden from other
+readable only by their owner, and so are app settings (`user_settings`),
+including the switches for what friends will see. A profile set to "Only me" is hidden from other
 members, and so is its photo.
 
 ## Files
@@ -75,6 +81,7 @@ members, and so is its photo.
 - `001_schema.sql` tables, `002_policies.sql` access rules, `003_accounts.sql`
   invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
   programs, setup answers, set ratings, profile visibility and photos,
-  `005_invite_notes.sql` a note on invites.
+  `005_invite_notes.sql` a note on invites, `006_user_settings.sql` app
+  settings and share switches.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

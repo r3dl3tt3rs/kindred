@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.12.1';
+  KD.VERSION = '0.13.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -20,9 +20,16 @@
         });
         // Show rows that arrived from another device on screens that list them.
         KD.sync.onChange(function (st) {
-          if (st.syncing || !st.lastGot) return;
-          st.lastGot = 0;
+          if (st.syncing) return;
           var v = KD.nav.route().view;
+          // Settings from another device (units, share switches...) show on every list screen.
+          if (st.prefsChanged) {
+            st.prefsChanged = false; st.lastGot = 0;
+            if (['today', 'history', 'me', 'settings', 'dashboard', 'week', 'stats', 'day', 'viz'].indexOf(v) >= 0) KD.nav.refresh();
+            return;
+          }
+          if (!st.lastGot) return;
+          st.lastGot = 0;
           if (v === 'today' || v === 'history') KD.nav.refresh();
         });
         KD.cloud.init();

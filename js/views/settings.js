@@ -59,8 +59,8 @@
 
         main.appendChild(h('section',
           h('h3', 'Your data'),
-          h('p.sub', (KD.sync.enabled() ? 'Workouts are saved on this phone first, then backed up to your account. '
-            : 'Workouts are saved on this phone. Sign in to back them up. ') + pending + ' change' + (pending === 1 ? '' : 's') + ' waiting to sync.'),
+          h('p.sub', (KD.sync.enabled() ? 'Workouts and settings are saved on this phone first, then backed up to your account. '
+            : 'Workouts and settings are saved on this phone. Sign in to back them up. ') + pending + ' change' + (pending === 1 ? '' : 's') + ' waiting to sync.'),
           h('button.btn.wide#export', {
             onclick: function () {
               KD.db.dump().then(function (d) {

@@ -337,10 +337,12 @@ async function accounts(browser, base) {
   console.log('\nAccounts and sync (fake Supabase, phone)');
   const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
   const errors = [];
-  async function device(serverState) {
+  async function device(serverState, maxRows) {
     const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
     await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
     await ctx.route(/supabase\.co/, (r) => r.abort());
+    // A tiny server row limit proves every read pages to the end.
+    if (maxRows) await ctx.addInitScript((n) => { window.KDFakeMaxRows = n; }, maxRows);
     if (serverState) await ctx.addInitScript((s) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', s); }, serverState);
     await ctx.addInitScript(fake);
     const page = await ctx.newPage();
@@ -356,6 +358,21 @@ async function accounts(browser, base) {
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
   check(await page.locator('#signin-card').count() === 1, 'Today offers sign-in when signed out');
+  // Settings saved by a version before 0.13 (device only) move into the synced row.
+  await page.evaluate(() => KD.db.setSetting('prefs', { units: 'lb', restSeconds: 120,
+    share: { workouts: false, streak: true, perWeek: true, lifts: true, activity: true, height: false, weight: false, age: true },
+    varies: { 'free-exercise-db:Smith_Machine_Bench_Press': false }, tracked: { 'free-exercise-db:Barbell_Curl': true } }));
+  await page.reload();
+  await page.waitForSelector('.starter');
+  const moved = await page.evaluate(async () => ({ row: await KD.db.get('user_settings', 'me'), units: KD.prefs.get('units'),
+    age: KD.prefs.get('share').age, streak: KD.prefs.get('share').streak, pending: await KD.sync.pending(),
+    curl: KD.prefs.get('tracked')['free-exercise-db:Barbell_Curl'] }));
+  check(moved.row && moved.row.prefs.units === 'lb' && moved.row.share.workouts === false && moved.row.stamps.units, 'Old device-only settings move into the synced settings row');
+  check(moved.units === 'lb' && moved.age === true && moved.streak === true && moved.curl === true, 'Moved settings read back the same');
+  check(moved.pending === 1, 'Moved settings are queued to upload');
+  await page.reload();
+  await page.waitForSelector('.starter');
+  check(await page.evaluate(() => KD.sync.pending()) === 1, 'Settings move only once');
   await page.evaluate(async () => {
     const t = await KD.plans.create({ name: 'Push day', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 2, reps: 12 }] });
     await KD.plans.start(t);
@@ -423,6 +440,11 @@ async function accounts(browser, base) {
   check(await serverCount(page, 'workout_templates') === 1, 'Plan uploaded');
   check(await serverCount(page, 'athlete_profiles') === 1, 'Setup answers uploaded');
   check(await serverCount(page, 'programs') === 1, 'Program uploaded');
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fake-server')).tables.user_settings.length === 1, null, { timeout: 8000 }).catch(() => {});
+  const srvSet = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.user_settings[0] || {});
+  check(srvSet.user_id && !('id' in srvSet) && srvSet.prefs && srvSet.prefs.units === 'lb' && srvSet.prefs.restSeconds === 120, 'Settings uploaded, keyed by the account');
+  check(srvSet.share && srvSet.share.workouts === false && srvSet.share.age === true && srvSet.prefs.tracked['free-exercise-db:Barbell_Curl'] === true &&
+    srvSet.prefs.varies['free-exercise-db:Smith_Machine_Bench_Press'] === false, 'Share switches, Dashboard lifts and machine settings uploaded');
   const srvAth = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.athlete_profiles[0]);
   check(srvAth.user_id && !('id' in srvAth) && srvAth.goal === 'muscle', 'Setup answers are keyed by the account on the server');
   const progSess = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.sessions.filter((x) => x.program_id).length);
@@ -450,11 +472,14 @@ async function accounts(browser, base) {
   const serverState = await page.evaluate(() => localStorage.getItem('fake-server'));
   await A.ctx.close();
 
-  // Device B: fresh install, same account, history comes back.
-  const B = await device(serverState);
+  // Device B: fresh install (the new app), same account, everything comes back.
+  // Its server returns one row a request, so every read has to page.
+  const B = await device(serverState, 1);
   page = B.page;
   await page.goto(base + '/#account');
   await page.waitForSelector('#send-code');
+  // Changed here before signing in: kept, and the rest still comes back.
+  await page.evaluate(() => KD.prefs.set('sound', false));
   await page.fill('input[name="email"]', 'test.user.a@example.com');
   await page.click('#send-code');
   await page.waitForSelector('#verify-code');
@@ -486,6 +511,23 @@ async function accounts(browser, base) {
   check(await page.evaluate(async () => !!(await KD.programs.active())), 'New device restores the program');
   check(await page.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join()) === 'Made on Mac,Push day v2', 'New device restores plans');
   check(await page.evaluate(() => KD.sync.pending()) === 0, 'Restored rows are not re-queued');
+  const restored = await page.evaluate(() => ({ units: KD.prefs.get('units'), rest: KD.prefs.get('restSeconds'), sound: KD.prefs.get('sound'),
+    share: KD.prefs.get('share'), curl: KD.library.tracked('free-exercise-db:Barbell_Curl'), smith: KD.library.varies('free-exercise-db:Smith_Machine_Bench_Press') }));
+  check(restored.units === 'lb' && restored.rest === 120 && restored.curl === true && restored.smith === false, 'New device restores settings, Dashboard lifts and machine settings');
+  check(restored.share.workouts === false && restored.share.age === true && restored.share.height === false, 'New device restores the share switches');
+  check(restored.sound === false && await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.user_settings[0].prefs.sound) === false,
+    'A setting changed before signing in is kept and merged, not replacing the account\'s settings');
+  // A newer change on another device wins key by key; an older one does not.
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    const r = s.tables.user_settings[0];
+    r.prefs.units = 'kg'; r.stamps.units = new Date(Date.now() + 1000).toISOString();
+    r.prefs.restSeconds = 60; r.stamps.restSeconds = '2000-01-01T00:00:00.000Z';
+    localStorage.setItem('fake-server', JSON.stringify(s));
+    return KD.sync.run();
+  });
+  check(await page.evaluate(() => KD.prefs.get('units') === 'kg' && KD.prefs.get('restSeconds') === 120), 'Settings merge per key: newer change wins');
+  check(await page.evaluate(() => KD.sync.pending()) === 0, 'Merged settings are not re-queued');
   // A plan deleted on another device goes away here on the next sync; a plan
   // made here and not yet uploaded stays.
   await page.evaluate(async () => {

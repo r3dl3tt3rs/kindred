@@ -7,7 +7,10 @@
  *   workout_templates  saved plans (items inline; template_items on sync)
  *   athlete_profiles  setup answers (one row, id 'me'; user_id on the server)
  *   programs       phased training programs
- *   settings       device and profile preferences (key/value)
+ *   user_settings  your preferences and share switches (one row, id 'me';
+ *                  user_id on the server), see js/core/prefs.js
+ *   settings       device-only key/value pairs (nothing personal; the old
+ *                  'prefs' key is moved into user_settings once)
  *   outbox         pending writes for the future Supabase sync, in order
  *
  * Writes to synced tables stamp updated_at and append to the outbox in the
@@ -16,8 +19,8 @@
 (function () {
   var KD = window.KD;
   var NAME = 'kindred';
-  var VERSION = 3;
-  var SYNCED = { sessions: true, session_sets: true, workout_templates: true, athlete_profiles: true, programs: true };
+  var VERSION = 4;
+  var SYNCED = { sessions: true, session_sets: true, workout_templates: true, athlete_profiles: true, programs: true, user_settings: true };
   var dbp = null;
 
   function req(r) {
@@ -56,6 +59,7 @@
         }
         if (!db.objectStoreNames.contains('athlete_profiles')) db.createObjectStore('athlete_profiles', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('programs')) db.createObjectStore('programs', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('user_settings')) db.createObjectStore('user_settings', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       };
       r.onsuccess = function () { res(r.result); };
@@ -152,7 +156,7 @@
 
     /* Everything on the device, for backup. */
     dump: function () {
-      var names = ['sessions', 'session_sets', 'workout_templates', 'athlete_profiles', 'programs', 'settings', 'outbox'];
+      var names = ['sessions', 'session_sets', 'workout_templates', 'athlete_profiles', 'programs', 'user_settings', 'settings', 'outbox'];
       return Promise.all(names.map(KD.db.all)).then(function (lists) {
         var out = { app: 'kindred', schema: VERSION, savedAt: KD.util.nowIso() };
         names.forEach(function (n, i) { out[n] = lists[i]; });
