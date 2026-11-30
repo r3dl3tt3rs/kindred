@@ -7,6 +7,7 @@
  *   #setup/<step>  #program  #program/preview  #program/review
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *   #goals  #goal/<id>[?edit=1|hit=1]  #goal/new[?kind=lift|consistency|body]
+ *   #friends (the timeline)  #post/<id>  #person/<member id>
  *
  * Like a native app, screens form a stack inside each tab:
  *  - each history entry remembers its depth (history.state.kd), so the app
@@ -20,8 +21,8 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', account: 'settings', invites: 'settings',
-    profile: 'me', answers: 'me', goals: 'me', goal: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', settings: 'me', account: 'me', invites: 'me',
+    post: 'friends', person: 'friends', profile: 'me', answers: 'me', goals: 'me', goal: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -62,7 +63,7 @@
   /* The first screen of each tab. */
   function isRoot(r) {
     if (r.arg) return false;
-    return ['today', 'me', 'week', 'dashboard', 'settings'].indexOf(r.view) >= 0 || !KD.views[r.view];
+    return ['today', 'friends', 'week', 'dashboard', 'me'].indexOf(r.view) >= 0 || !KD.views[r.view];
   }
 
   /* Where back goes when there is no history to go back to. */
@@ -80,6 +81,8 @@
       case 'answers': return ['me'];
       case 'day': return ['week'];
       case 'account': return ['settings'];
+      case 'settings': return ['me'];
+      case 'post': case 'person': return ['friends'];
       case 'profile': return ['me'];
       case 'goals': return ['me'];
       case 'goal': return a !== 'new' && r.query.edit ? ['goal', a] : ['goals'];

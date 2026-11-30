@@ -1,4 +1,4 @@
 {
-  "version": "0.15.1",
-  "notes": "A program workout done early counts for its planned day everywhere, and Today says when you did it. The week count shows once."
+  "version": "0.16.0",
+  "notes": "Friends: a timeline of workouts, goals and posts, with cheers, comments and friend cards. Settings moves under Profile."
 }

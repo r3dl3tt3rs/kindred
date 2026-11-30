@@ -420,17 +420,34 @@
         lines.push(empty || unrated ? 'Go back to log them, or save as is.' : 'Everything is logged, so it all counts.');
         main.appendChild(h('div.notice.soft.reminder#finish-reminder', lines.map(function (l) { return h('p', l); })));
       }
+      // Share with friends: on unless the Profile switch is off. Notes and
+      // effort stay private either way.
+      var member = KD.cloud.isMember();
+      var shareInput = member ? h('input.switch#share-workout', { type: 'checkbox', checked: KD.social.shareByDefault(), name: 'share-workout',
+        onchange: function () { capWrap.hidden = !shareInput.checked; } }) : null;
+      var caption = h('input.text', { type: 'text', name: 'caption', maxLength: 500, placeholder: 'Say something to friends (optional)', 'aria-label': 'Caption for friends' });
+      var capWrap = h('div.caption-wrap', caption);
+      if (shareInput) capWrap.hidden = !shareInput.checked;
+      var shareBox = member
+        ? h('div.sharebox#share-box',
+          h('label.switchrow', h('span.sw-text', h('span.sw-title', 'Share with friends'),
+            h('span.sw-sub', 'Posts the exercises, sets and time. Notes and effort stay private.')), shareInput),
+          capWrap)
+        : h('p.hint', 'Saved on this phone. Sign in and join Kindred to share workouts with friends.');
       main.appendChild(h('section.form',
         h('label', 'Name', name),
         h('div.label', 'Effort (1 easy, 10 all out)'), chips,
         h('label', 'Notes', notes),
-        h('p.hint', 'Saved on this device. Sharing to the timeline comes once friends can join.'),
+        shareBox,
         h('button.btn.primary.big.wide#save-workout', {
           onclick: function () {
+            var sharing = shareInput && shareInput.checked;
             KD.workout.finish({ name: name.value.trim() || s.name, effort: effort || null, notes: notes.value.trim() }).then(function (done) {
+              return (sharing ? KD.social.share(done.id, { visibility: 'members', caption: caption.value }) : Promise.resolve()).then(function () { return done; });
+            }).then(function (done) {
               KD.feedback.keepAwake(false);
               drafts = {};
-              KD.toast('Workout saved');
+              KD.toast(sharing ? 'Workout saved and shared' : 'Workout saved');
               KD.nav.go('history', done.id, { done: 1 }, true);
             });
           }

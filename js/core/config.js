@@ -44,7 +44,7 @@
       sound: true,
       vibrate: true,
       weightStep: { kg: 2.5, lb: 5 },
-      // What friends will see once the timeline opens (Profile tab).
+      // What friends see on your card and the timeline (Profile tab).
       share: { workouts: true, streak: true, perWeek: true, lifts: true, activity: true, height: false, weight: false, age: false },
       // Lifts you added to or took off the Dashboard ({ key: true|false }); see coreLifts.
       tracked: {}
@@ -56,7 +56,8 @@
       { id: 'streak', label: 'Week streak', sub: 'Weeks in a row with a workout' },
       { id: 'perWeek', label: 'Workouts a week', sub: 'Your average over the last 7 weeks' },
       { id: 'lifts', label: 'Top lifts', sub: 'Your three best sets by estimated max' },
-      { id: 'activity', label: 'Finished workouts on the timeline', sub: 'When friends join, new workouts post for them to see' },
+      // Set in Settings (Post finished workouts: Automatically or Only if I choose).
+      { id: 'activity', label: 'Post finished workouts', sub: 'Automatically, unless switched off when you finish', settings: true },
       { id: 'height', label: 'Height', sub: 'From your setup answers', body: true },
       { id: 'weight', label: 'Body weight', sub: 'From your setup answers', body: true },
       { id: 'age', label: 'Age', sub: 'Worked out from your birth year', body: true }

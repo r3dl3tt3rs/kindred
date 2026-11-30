@@ -1,7 +1,7 @@
 # Kindred: rules for building
 
 Kindred is a small, invite-only workout PWA: guided workouts, a live timer and
-logging, and later a shared timeline. Static site on GitHub Pages, plain JS,
+logging, and a shared Friends timeline. Static site on GitHub Pages, plain JS,
 no build step. Supabase (free tier) will hold shared data once it is set up;
 until then everything is local on the device.
 
@@ -51,10 +51,12 @@ until then everything is local on the device.
 - The workout is an overlay (`js/ui/player.js`), not a tab: `#workout` and
   `#workout/finish` open as a sheet over the screen in `#main`, which stays
   put (nav.js `OVERLAY`). A mini player shows above the tabs while a
-  workout runs. The tabs are Today, Profile (`#me`), This week (`#week`),
-  Dashboard (`#dashboard`), Settings. The exercise library sits under Today
-  (search button) and Settings; Progress (`#history`) and the workout
-  visualized (`#viz/<id>`) sit under Dashboard.
+  workout runs. The tabs are Today, Friends (`#friends`), This week
+  (`#week`), Dashboard (`#dashboard`), Profile (`#me`). Settings opens from
+  the gear on Profile and sits under it. The exercise library sits under
+  Today (search button) and Settings; Progress (`#history`) and the workout
+  visualized (`#viz/<id>`) sit under Dashboard; a post (`#post/<id>`) and a
+  member (`#person/<id>`) sit under Friends.
 - Logging in the player: after an exercise's last set the player asks how it
   felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
   when every set is in it goes to `#workout/finish` ("Workout complete").
@@ -71,7 +73,7 @@ until then everything is local on the device.
   `KD.viewer`.
 - Local first: every write goes to IndexedDB at once. Synced tables
   (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`,
-  `user_settings`, `goals`, `weigh_ins`) also append to the
+  `user_settings`, `goals`, `weigh_ins`, `posts`) also append to the
   `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
   members. Local stores use the Supabase column names. Rows brought down from
   the server are written with `KD.db.putRaw` so they are not re-queued.
@@ -126,8 +128,8 @@ until then everything is local on the device.
   series is labelled. `KD.insights.card(st, share)` is what friends will see;
   the Profile tab's switches (prefs `share`) decide its parts. Height, weight
   and age (from setup answers) are share items that stay off until switched
-  on. Nothing is shared until the timeline exists; sharing body stats will
-  need its own RLS-guarded view, since `athlete_profiles` is owner-only.
+  on. The server applies the switches in `member_cards` (body stats read
+  from the owner-only `athlete_profiles` only when switched on).
 - Lift stats (Dashboard core lifts, strength for your size, records, new
   bests, the friend card's top lifts) cover tracked lifts only:
   `KD.config.coreLifts` (bench, squat, deadlift families, charted one
@@ -143,6 +145,18 @@ until then everything is local on the device.
   only `member_goals` (title, `public` { pct, line }); body weight goals share
   the change, never the weight. A hit shared goal becomes a `goal_hit` post
   made by a database trigger; `likes` are the cheers.
+- Timeline (`js/features/social.js`, cards in `js/ui/post.js`, body rules in
+  `js/logic/posts.js`, SQL in `supabase/009_timeline.sql`): posts are
+  workouts (post id = session id; body is a summary, never notes, effort,
+  ratings or body stats), goal hits (made by a trigger) and notes (your own
+  words). Your own posts are a synced local store (`posts`); the feed is read
+  from the server with `feed()`, cursor-paged by (created_at, id), never by
+  offset. Finished workouts post automatically unless Settings says "Only if
+  I choose" (prefs `share.activity`); the finish screen has a per-workout
+  switch and any post can be made private or removed. Friend cards read
+  `member_cards`, which applies the share switches on the server; the phone
+  saves only workouts, streak, workouts a week and top lifts to
+  `profile_cards`. Likes are cheers (double-tap).
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
@@ -170,7 +184,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
    calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--stats` the statistics,
-   `--goals` goals.
+   `--goals` goals, `--timeline` the Friends timeline.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.
