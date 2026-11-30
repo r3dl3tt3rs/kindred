@@ -39,10 +39,9 @@
       return null;
     },
 
-    /* Reminders about the program week, or null.
-     * Toward the end of the week (from the wrap-up day), says what is still
-     * open and that next week's plan is built from what gets logged.
-     * g: KD.programs.gaps(); now: ms. */
+    /* The note that last week wrapped up, shown during the following week, or null.
+     * The reminder to log weights lives only on the finish screen of a
+     * program workout, so it never sits on a screen all week. now: ms. */
     reminder: function (p, st, g, now) {
       var S = KD.schedule, ph = p.data.phase, pos = st.position;
       var lines = [];
@@ -51,13 +50,6 @@
         lines.push('Week ' + (n.week + 1) + ' wrapped up' + (n.missed ? ' with ' + n.missed + ' workout' + (n.missed === 1 ? '' : 's') + ' missed' : '') +
           '. Week ' + (pos.week + 1) + ' is built from what you logged.');
       }
-      if (!pos.complete && S.weekday(now) >= KD.config.training.wrapUpDay) {
-        var left = g.left ? g.left + ' workout' + (g.left === 1 ? '' : 's') + ' to go' : null;
-        var miss = g.unlogged + g.noWeight;
-        if (left) lines.push('Week ' + (pos.week + 1) + ' wraps up Sunday with ' + left + '. Anything not done by then counts as missed, and next week assumes this week\'s targets for it.');
-        if (miss) lines.push(miss + ' exercise' + (miss === 1 ? ' has' : 's have') + ' no weights logged this week. Next week\'s plan will assume this week\'s targets for ' + (miss === 1 ? 'it' : 'them') + '.');
-      }
-      if (g.unrated >= 3) lines.push(g.unrated + ' sets this week are not rated. Ratings tell Kindred when to add weight.');
       if (!lines.length) return null;
       return h('div.notice.soft.reminder#week-reminder', lines.map(function (l) { return h('p', l); }));
     },

@@ -218,10 +218,7 @@
             if (done) return el;
             return KD.gestures.longPress(el, function () {
               KD.sheet({ title: d.name, sub: 'Week ' + (w + 1) + ' · ' + d.focus, actions: [
-                { id: 'look', label: 'Look over', fn: function () { location.hash = href; } },
-                skipped ? null : { id: 'skip', label: 'Skip this workout', fn: function () {
-                  KD.programs.skip(p, w, i).then(function () { KD.toast('Skipped'); KD.nav.refresh(); });
-                } }
+                { id: 'look', label: 'Look over', fn: function () { location.hash = href; } }
               ] });
             });
           })));
@@ -231,9 +228,6 @@
             daysPicker(ph.days.length, sched, function (days) {
               KD.programs.setSchedule(p, days).then(function () { KD.toast('Training days saved'); KD.nav.refresh(); });
             })));
-          main.appendChild(h('button.btn.wide#skip-week', {
-            onclick: function () { KD.programs.skipWeek(p, w).then(function () { KD.toast('Moved on to the next week'); KD.nav.refresh(); }); }
-          }, 'Skip the rest of this week'));
           main.appendChild(h('p.hint', 'Missed a day? Do it later in the week. When the week ends, anything not done counts as missed and the next week starts from what you logged.'));
         }
 

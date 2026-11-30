@@ -411,12 +411,12 @@
       if (s.program_id) {
         var empty = s.items.filter(function (it) { return !sets.some(function (x) { return x.item_id === it.id; }); }).length;
         var unrated = sets.filter(function (x) { return x.rir == null && !x.duration_s; }).length;
-        if (empty || unrated) {
-          main.appendChild(h('p.notice.soft.reminder#finish-reminder',
-            [empty ? empty + ' exercise' + (empty === 1 ? ' has' : 's have') + ' no sets logged, so next week keeps ' + (empty === 1 ? 'its' : 'their') + ' targets.' : null,
-             unrated ? unrated + ' set' + (unrated === 1 ? ' is' : 's are') + ' not rated. Ratings help Kindred decide when to add weight.' : null].filter(Boolean).join(' ') +
-            ' Go back to log them, or save as is.'));
-        }
+        // The one place Kindred reminds about logging: here, for this workout.
+        var lines = ['Kindred builds next week\'s plan from the weights you log and rate here.'];
+        if (empty) lines.push(empty + ' exercise' + (empty === 1 ? ' has' : 's have') + ' no sets logged, so next week keeps ' + (empty === 1 ? 'its' : 'their') + ' targets.');
+        if (unrated) lines.push(unrated + ' set' + (unrated === 1 ? ' is' : 's are') + ' not rated. Ratings tell Kindred when to add weight.');
+        lines.push(empty || unrated ? 'Go back to log them, or save as is.' : 'Everything is logged, so it all counts.');
+        main.appendChild(h('div.notice.soft.reminder#finish-reminder', lines.map(function (l) { return h('p', l); })));
       }
       main.appendChild(h('section.form',
         h('label', 'Name', name),
