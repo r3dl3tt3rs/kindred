@@ -40,6 +40,7 @@ var SHELL = [
   'js/ui/week.js',
   'js/ui/avatar.js',
   'js/ui/gestures.js',
+  'js/ui/keyboard.js',
   'js/ui/sheet.js',
   'js/ui/player.js',
   'js/ui/post.js',

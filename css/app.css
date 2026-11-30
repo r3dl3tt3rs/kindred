@@ -1101,3 +1101,9 @@ html, body { overflow-x: clip; }
 .brand.small .brand-tag { font-size: 15px; margin-top: 2px; }
 .slip-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
 .slipped .link { padding-left: 0; }
+/* Keyboard up (js/ui/keyboard.js): tabs and the mini player step aside, like a native app. */
+@media (pointer: coarse) {
+  body.kb-open #tabs, body.kb-open #mini-player { display: none; }
+  body.kb-open .composer { bottom: 8px; }
+}
+.toggle input.switch { width: 46px; height: 28px; }

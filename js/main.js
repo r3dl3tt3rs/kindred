@@ -10,6 +10,7 @@
       .then(KD.workout.loadActive)
       .then(function () {
         KD.gestures.init();
+        KD.keyboard.init();
         KD.overlay.init();
         KD.nav.start();
         // Accounts and sync start in the background; the app never waits on the network.

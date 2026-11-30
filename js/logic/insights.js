@@ -3,7 +3,9 @@
  * Built so a summary can later be shown to friends (KD.insights.card), but
  * nothing here is shared yet.
  *
- * KD.insights.compute(sessions, sets, getExercise, now) -> {
+ * KD.insights.compute(sessions, sets, getExercise, now, planned) -> {
+ *   (planned: optional { session id: day key } for program workouts done on
+ *   another day; their week is the planned one)
  *   totals { workouts, seconds, sets, reps, volume, days },
  *   month { workouts, seconds, volume, days }, prevMonth { ... },
  *   streak { current, best } (weeks in a row with a workout),
@@ -51,7 +53,7 @@
   var I = KD.insights = {
     GROUPS: GROUPS,
 
-    compute: function (sessions, sets, getExercise, now) {
+    compute: function (sessions, sets, getExercise, now, planned) {
       now = now || Date.now();
       var done = sessions.filter(function (s) { return s.status === 'done' || s.status == null; })
         .sort(function (a, b) { return a.started_at < b.started_at ? -1 : 1; });
@@ -80,7 +82,8 @@
       var thisMon = monday(now);
       var byWeek = {};
       done.forEach(function (s) {
-        var k = monday(Date.parse(s.started_at));
+        // A program workout done on another day counts for its planned week.
+        var k = monday(planned && planned[s.id] ? KD.schedule.parse(planned[s.id]).getTime() : Date.parse(s.started_at));
         var w = byWeek[k] = byWeek[k] || { workouts: 0, volume: 0, seconds: 0 };
         w.workouts++;
         w.volume += KD.stats.volume(setsBy[s.id] || []);

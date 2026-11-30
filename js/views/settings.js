@@ -12,7 +12,7 @@
 
   function toggle(label, key) {
     return h('label.toggle', h('span', label),
-      h('input', { type: 'checkbox', checked: !!KD.prefs.get(key), onchange: function (e) { KD.prefs.set(key, e.target.checked); } }));
+      h('input.switch', { type: 'checkbox', checked: !!KD.prefs.get(key), onchange: function (e) { KD.prefs.set(key, e.target.checked); } }));
   }
 
   KD.views.settings = {

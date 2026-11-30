@@ -74,7 +74,13 @@
   KD.views.dashboard = {
     render: function (main, route) {
       return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get(),
-        KD.goals.refresh().then(KD.goals.list), KD.goals.context()]).then(function (r) {
+        KD.goals.refresh().then(KD.goals.list), KD.goals.context(), KD.programs.active()]).then(function (r) {
+        // A program workout done early or late counts for its planned week.
+        return (r[6] ? KD.programs.state(r[6]) : Promise.resolve(null)).then(function (pst) {
+          r[7] = KD.programs.plannedDays(r[6], pst);
+          return r;
+        });
+      }).then(function (r) {
         var sessions = r[1], sets = r[2], athlete = r[3] || {};
         var u = units();
         main.appendChild(h('header.page', h('h1#dashboard-title', 'Dashboard'),
@@ -88,7 +94,7 @@
           return;
         }
         var now = Date.now();
-        var all = KD.insights.compute(sessions, sets, KD.library.get, now);
+        var all = KD.insights.compute(sessions, sets, KD.library.get, now, r[7]);
         var st = KD.insights.trackedOnly(all, KD.library.tracked);
         var setsOf = {};
         sets.forEach(function (x) { (setsOf[x.session_id] = setsOf[x.session_id] || []).push(x); });
