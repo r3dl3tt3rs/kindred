@@ -26,10 +26,16 @@ Do these in the Supabase dashboard, in order.
    each person's app settings (units, rest, sound, the share switches on
    Profile, Dashboard lifts, machines whose weight varies), private to them.
 
-Already set up before version 0.4.0? Run steps 5, 6 and 7. Already on 0.4.0?
-Steps 6 and 7. On 0.4.1 to 0.12.x? Only step 7. Until a step has run, the
-app keeps everything on the phone, still backs up workouts, and Account shows
-"needs a database update".
+8. New query again, paste `007_delete_account.sql`, **Run**. This lets
+   people delete their own account from the app (Settings > Account > Delete
+   my account), which App Store apps must offer. It deletes the sign-in and
+   every row the person owns; the app removes their photos first.
+
+Already set up before version 0.4.0? Run steps 5 to 8. Already on 0.4.0?
+Steps 6 to 8. On 0.4.1 to 0.12.x? Steps 7 and 8. On 0.13.x? Only step 8.
+Until a step has run, the app keeps everything on the phone, still backs up
+workouts, and Account shows "needs a database update" (Delete my account
+says so too, and deletes nothing).
 
 ### 2. Create the owner's invite
 
@@ -76,12 +82,18 @@ readable only by their owner, and so are app settings (`user_settings`),
 including the switches for what friends will see. A profile set to "Only me" is hidden from other
 members, and so is its photo.
 
+Deleting an account: `delete_my_account()` can only ever delete the person
+calling it (`auth.uid()`). Every table with personal rows points at
+`profiles` with `on delete cascade`, so a new table that holds personal data
+must do the same (or be cleared in that function), or deletion leaves it
+behind.
+
 ## Files
 
 - `001_schema.sql` tables, `002_policies.sql` access rules, `003_accounts.sql`
   invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
   programs, setup answers, set ratings, profile visibility and photos,
   `005_invite_notes.sql` a note on invites, `006_user_settings.sql` app
-  settings and share switches.
+  settings and share switches, `007_delete_account.sql` delete my account.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

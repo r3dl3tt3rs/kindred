@@ -164,6 +164,23 @@
       });
     },
 
+    /* Empty stores without queueing anything (an account leaving this phone). */
+    clear: function (stores) {
+      return tx(stores, 'readwrite').then(function (t) {
+        stores.forEach(function (n) { t.objectStore(n).clear(); });
+        return done(t);
+      });
+    },
+
+    /* Put saved outbox entries back in the queue, in their order. */
+    requeue: function (entries) {
+      if (!entries.length) return Promise.resolve();
+      return tx(['outbox'], 'readwrite').then(function (t) {
+        entries.forEach(function (e) { var x = Object.assign({}, e); delete x.seq; t.objectStore('outbox').add(x); });
+        return done(t);
+      });
+    },
+
     erase: function () {
       return open().then(function (db) {
         db.close(); dbp = null;
