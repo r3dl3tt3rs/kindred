@@ -32,7 +32,9 @@
       h('div.label', 'Week ' + (entry.week + 1) + ' · ' + p.data.phase.weeks[entry.week].label),
       h('div.title', entry.name),
       h('div.sub', entry.focus),
-      h('div.status.' + status, entry.session ? 'Done ' + U.date(entry.session.started_at) : STATUS[status]));
+      h('div.status.' + status + (entry.when ? '.' + entry.when : ''), entry.session
+        ? (entry.when ? 'Done ' + KD.programs.whenNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
+        : STATUS[status]));
     if (t) {
       card.appendChild(h('ol.dayitems', t.items.map(function (it) {
         return h('li' + (it.role === 'main' ? '.main' : ''),

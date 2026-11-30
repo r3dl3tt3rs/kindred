@@ -26,7 +26,9 @@
       return (r[2] ? KD.programs.state(r[2]) : Promise.resolve(null)).then(function (st) { r.push(st); return r; });
     }).then(function (r) {
       var list = r[0];
-      var marks = r[2] && r[3] ? KD.programs.marks(KD.programs.calendar(r[2], r[3])) : {};
+      var cal = r[2] && r[3] ? KD.programs.calendar(r[2], r[3]) : {};
+      var marks = KD.programs.marks(cal);
+      var lastMon = KD.schedule.addDays(KD.schedule.monday(Date.now()), -7), thisMon = KD.schedule.monday(Date.now());
       var doneIds = {};
       list.forEach(function (s) { doneIds[s.id] = true; });
       var allSets = r[1].filter(function (x) { return doneIds[x.session_id]; });
@@ -36,8 +38,8 @@
       main.appendChild(h('header.page', h('a.back', { href: '#dashboard' }, 'Dashboard'), h('h1', 'Progress'), h('p.sub', 'Your calendar and every workout you have logged.')));
       main.appendChild(h('section.card',
         h('h3.first', 'Workout consistency'),
-        KD.week.strip({ label: 'Last week', monday: KD.week.monday(new Date(), -1), active: active, planned: marks }),
-        KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: active, planned: marks }),
+        KD.week.strip({ label: 'Last week', monday: KD.week.monday(new Date(), -1), active: active, planned: marks, tally: KD.programs.tally(cal, lastMon) }),
+        KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: active, planned: marks, tally: KD.programs.tally(cal, thisMon) }),
         h('p.hint.legend', r[2] ? 'Tap a day to see its workout. Ringed days have a program workout planned.' : 'Tap a day to see what you did.')));
 
       var now = Date.now();

@@ -67,17 +67,23 @@
     var today = KD.schedule.key(new Date());
     var whenLabel = !when ? 'Up next' : when === today ? 'Up next · today' : when < today ? 'Up next · planned ' + KD.schedule.NAMES[KD.schedule.weekday(KD.schedule.parse(when))]
       : 'Up next · ' + KD.schedule.LONG[KD.schedule.weekday(KD.schedule.parse(when))];
-    var doneThisWeek = ph.days.filter(function (d, i) { return pos.done[pos.week + '/' + i]; }).length;
+    // Today's program workout, if it was done on another day (usually early).
+    var cal = KD.programs.calendar(p, st);
+    var moved = (cal[today] || []).filter(function (e) { return e.status === 'done' && e.when; });
     return h('section.card.program#program-card',
       h('a.row.tap', { href: '#program' },
         h('div.grow',
           h('div.label', p.name + ' · ' + ph.name),
-          h('div.sub', 'Week ' + (pos.week + 1) + ' of ' + ph.weeks.length + ' · ' + week.label + ' · ' + doneThisWeek + ' of ' + ph.days.length + ' done')),
+          // The count for the week sits once, on the week strip above.
+          h('div.sub', 'Week ' + (pos.week + 1) + ' of ' + ph.weeks.length + ' · ' + week.label)),
         h('span.chev', '\u203a')),
       h('div.weekdots', ph.days.map(function (d, i) {
         var k = pos.week + '/' + i;
         return h('span.dot' + (pos.done[k] ? '.done' : pos.skipped[k] ? '.skip' : i === pos.day ? '.next' : ''), { title: d.name });
       })),
+      moved.length ? h('p.small.early-note#today-done-early', moved.map(function (e) {
+        return 'Today\u2019s ' + e.name + ' is already done. You did it ' + (e.when === 'early' ? 'early, ' : '') + KD.programs.doneDay(e) + '.';
+      }).join(' ')) : null,
       h('div.next',
         h('div.label', whenLabel),
         h('div.title', day.name),
@@ -114,9 +120,10 @@
                   h('span.chev', '\u203a'))));
             }
 
+            var pcal = program && pst ? KD.programs.calendar(program, pst) : {};
             main.appendChild(h('div.card.weekcard',
               KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past),
-                planned: program && pst ? KD.programs.marks(KD.programs.calendar(program, pst)) : {} })));
+                planned: KD.programs.marks(pcal), tally: KD.programs.tally(pcal, KD.schedule.monday(Date.now())) })));
 
             if (program && pst) main.appendChild(programCard(program, pst, gaps));
             else {
