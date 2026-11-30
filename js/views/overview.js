@@ -70,13 +70,10 @@
           })) : h('p.sub', 'No exercises yet.')));
 
         var actions = h('section.actions');
+        // Program workouts have no skip button on purpose: a workout that
+        // never happens is marked missed when its week ends.
         if (prog) {
-          actions.appendChild(h('button.btn.wide#skip-day', {
-            onclick: function () {
-              KD.programs.get(prog.id).then(function (p) { return KD.programs.skip(p, prog.week, prog.day); })
-                .then(function () { KD.toast('Skipped'); KD.nav.go('program', null, null, true); });
-            }
-          }, 'Skip this workout'));
+          // (Look over and start only.)
         } else if (!t.readonly) {
           actions.appendChild(h('a.btn.wide#edit-plan', { href: KD.nav.href('plan', t.id) }, 'Edit plan'));
         } else {
@@ -84,7 +81,7 @@
             onclick: function () { KD.plans.copy(t).then(function (c) { KD.toast('Saved to your plans'); KD.nav.go('plan', c.id); }); }
           }, 'Save a copy to edit'));
         }
-        main.appendChild(actions);
+        if (actions.childNodes.length) main.appendChild(actions);
 
         // Start bar, pinned above the tabs.
         var bar = h('div.startbar');

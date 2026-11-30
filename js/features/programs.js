@@ -277,24 +277,6 @@
       return R.get(m[1]).then(function (p) { return p ? R.workout(p, Number(m[2]), Number(m[3])) : null; });
     },
 
-    skip: function (p, w, d) {
-      var k = w + '/' + d;
-      var list = p.data.phase.skipped = p.data.phase.skipped || [];
-      if (list.indexOf(k) < 0) list.push(k);
-      return R.save(p);
-    },
-
-    /* Every unfinished day of the current week, skipped at once. */
-    skipWeek: function (p, w) {
-      return R.state(p).then(function (st) {
-        p.data.phase.days.forEach(function (d, i) {
-          var k = w + '/' + i;
-          if (!st.position.done[k] && p.data.phase.skipped.indexOf(k) < 0) p.data.phase.skipped.push(k);
-        });
-        return R.save(p);
-      });
-    },
-
     /* Swap one exercise for another that fits the same slot. */
     swap: function (p, dayIndex, itemId, newKey) {
       var day = p.data.phase.days[dayIndex];

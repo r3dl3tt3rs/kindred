@@ -924,13 +924,13 @@ async function programs(browser, base) {
   await page.waitForSelector('#program-card');
   check(/1 of 3 done/.test(await page.textContent('#program-card')), 'Finishing moves the program to the next day');
 
-  // Skip a day.
+  // No way to skip a workout: one that never happens is missed when the week ends.
   await page.click('#program-next');
-  await page.waitForSelector('#skip-day');
-  await page.click('#skip-day');
-  await page.waitForURL(/#program$/);
+  await page.waitForSelector('#start-workout');
+  check(await page.locator('#skip-day').count() === 0 && !/Skip this workout/.test(await page.textContent('#main')), 'A program workout has no skip option');
+  await page.goto(base + '/#program');
   await page.waitForSelector('.weekdays .item');
-  check(/Skipped/.test(await page.textContent('.weekdays')), 'Skipping marks the day');
+  check(await page.locator('#skip-week').count() === 0, 'and the week has no skip option either');
 
   // Fast-forward a whole phase: every workout done, top of the range on every set.
   const res = await page.evaluate(async () => {
@@ -1091,7 +1091,8 @@ async function weekly(browser, base) {
   await page.evaluate(() => KD.workout.patch({ cursor: 0 }));
   await page.click('#finish');
   await page.waitForSelector('#save-workout');
-  check(await page.locator('#finish-reminder').count() === 1, 'Finishing with exercises not logged gives a gentle reminder');
+  const fin = await page.locator('#finish-reminder').textContent().catch(() => '');
+  check(/no sets logged/.test(fin) && /next week/.test(fin), 'Finishing with exercises not logged gives a gentle reminder');
   await shot('3-finish');
   await page.click('#save-workout');
   await page.waitForSelector('#summary-done');
@@ -1099,10 +1100,10 @@ async function weekly(browser, base) {
   // Saturday: the week is nearly over.
   await page.clock.setFixedTime(at(2026, 12, 5));
   await go('#program', '.weekdays');
-  const rem = await page.locator('#week-reminder').textContent().catch(() => '');
-  check(/wraps up Sunday with 2 workouts to go/.test(rem), 'Toward the end of the week, it says what is left');
-  check(/no weights logged/.test(rem), 'and that exercises without weights keep their targets');
-  await shot('4-reminder');
+  check(await page.locator('#week-reminder').count() === 0, 'The reminder to log weights is not shown all week');
+  await go('#today', '#program-card');
+  check(await page.locator('#week-reminder').count() === 0 && !/no weights logged/.test(await page.textContent('#main')), 'nor on Today');
+  await shot('4-week-end');
 
   // Next Tuesday: week 1 wrapped up, week 2 is built from it.
   await page.clock.setFixedTime(at(2026, 12, 8));
