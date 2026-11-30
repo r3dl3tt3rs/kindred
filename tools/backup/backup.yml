@@ -1,0 +1,107 @@
+# Kindred nightly database backup.
+#
+# This file is a TEMPLATE kept in the public app repo. It does nothing here:
+# GitHub only runs workflows under .github/workflows/. Copy it to
+# .github/workflows/backup.yml in the PRIVATE backups repo (see
+# supabase/RECOVERY.md). It refuses to run in a public repo, because Actions
+# artifacts on a public repo can be downloaded by anyone signed in to GitHub.
+#
+# What it saves, every night and on demand:
+#   roles.sql   database roles
+#   schema.sql  tables, functions, row level security policies (public schema)
+#   data.sql    every row, including sign-in accounts (auth.users), invites,
+#               workouts, programs, settings and storage file records
+# Copies are kept 30 days, then GitHub deletes them.
+#
+# Secret needed in the backups repo: SUPABASE_DB_URL, the "Session pooler"
+# connection string from Supabase (Connect button), with the password filled in.
+
+name: Nightly database backup
+
+on:
+  schedule:
+    - cron: '17 8 * * *'   # 08:17 UTC every day (night in the Americas)
+  workflow_dispatch:        # "Run workflow" button for a backup right now
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Refuse to run in a public repo
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          private=$(gh api "repos/${{ github.repository }}" --jq .private)
+          if [ "$private" != "true" ]; then
+            echo "::error::This repo is public. Backups hold private data and must only run in a private repo."
+            exit 1
+          fi
+
+      - name: Check the connection secret
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          if [ -z "$SUPABASE_DB_URL" ]; then
+            echo "::error::Add the SUPABASE_DB_URL secret (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+          case "$SUPABASE_DB_URL" in
+            *'[YOUR-PASSWORD]'*) echo "::error::SUPABASE_DB_URL still has [YOUR-PASSWORD] in it. Put the database password there."; exit 1 ;;
+          esac
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Dump roles, schema and data
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          set -euo pipefail
+          mkdir -p backup
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/roles.sql --role-only
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/schema.sql
+          supabase db dump --db-url "$SUPABASE_DB_URL" -f backup/data.sql --use-copy --data-only
+
+      - name: Check the dump and count rows
+        id: check
+        run: |
+          set -euo pipefail
+          cd backup
+          for f in roles.sql schema.sql data.sql; do
+            [ -s "$f" ] || { echo "::error::$f is empty"; exit 1; }
+          done
+          # A dump with no app tables means something went wrong; never keep it as "success".
+          grep -Eq '^COPY "?public"?\.' data.sql || { echo "::error::data.sql has no app tables"; exit 1; }
+          grep -Eq '^COPY "?auth"?\."?users"?' data.sql || echo "::warning::data.sql has no auth.users block (sign-in accounts)"
+          # Rows per table: in COPY text format each row is one line, ending at "\."
+          awk '/^COPY /{t=$2; n=0; next} /^\\\.$/{ if (t != "") print t "\t" n; t=""; next } t != "" {n++}' data.sql \
+            | sed 's/"//g' | sort > row-counts.tsv
+          sha256sum roles.sql schema.sql data.sql row-counts.tsv > SHA256SUMS
+          {
+            echo "### Backup $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo
+            echo "| Table | Rows |"
+            echo "|---|---:|"
+            awk -F'\t' '$2 > 0 || $1 ~ /^public\./ { print "| " $1 " | " $2 " |" }' row-counts.tsv
+            echo
+            echo "Sizes: $(du -h roles.sql schema.sql data.sql | awk '{printf "%s %s  ", $2, $1}')"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "stamp=$(date -u +%Y-%m-%d_%H%M)" >> "$GITHUB_OUTPUT"
+
+      - name: Keep the copy for 30 days (private artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kindred-db-${{ steps.check.outputs.stamp }}
+          path: backup/
+          retention-days: 30
+          if-no-files-found: error

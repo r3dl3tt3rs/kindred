@@ -1,0 +1,106 @@
+# Kindred restore: loads a backup into an EMPTY Supabase project.
+#
+# TEMPLATE kept in the public app repo; it runs only when copied to
+# .github/workflows/restore.yml in the PRIVATE backups repo. See
+# supabase/RECOVERY.md for when to use it.
+#
+# It never writes to a project that already has Kindred's tables, so it cannot
+# overwrite the live database by mistake. Use it to:
+#   - test a backup (restore drill) into a spare free project, or
+#   - rebuild Kindred in a brand-new project after a disaster.
+#
+# Secret needed: RESTORE_DB_URL, the Session pooler connection string of the
+# EMPTY target project (not the live one).
+
+name: Restore a backup into an empty project
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Backup run ID (the number in the backup run URL). Leave empty for the latest good backup.'
+        required: false
+        default: ''
+      confirm:
+        description: 'Type RESTORE to confirm'
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Safety checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESTORE_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+          BACKUP_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = "RESTORE" ] || { echo "::error::Type RESTORE in the confirm box to run this."; exit 1; }
+          [ "$(gh api "repos/${{ github.repository }}" --jq .private)" = "true" ] || { echo "::error::Runs only in a private repo."; exit 1; }
+          [ -n "$RESTORE_DB_URL" ] || { echo "::error::Add the RESTORE_DB_URL secret for the empty target project."; exit 1; }
+          [ "$RESTORE_DB_URL" != "$BACKUP_DB_URL" ] || { echo "::error::RESTORE_DB_URL is the live database. Point it at an empty project."; exit 1; }
+
+      - name: Make sure the target is empty
+        env:
+          RESTORE_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+        run: |
+          existing=$(psql "$RESTORE_DB_URL" -tAc "select count(*) from information_schema.tables where table_schema = 'public'")
+          if [ "$existing" != "0" ]; then
+            echo "::error::The target project already has $existing tables in public. Restore only into a new, empty project."
+            exit 1
+          fi
+
+      - name: Download the backup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RUN_ID" ]; then
+            RUN_ID=$(gh api "repos/${{ github.repository }}/actions/workflows/backup.yml/runs?status=success&per_page=1" --jq '.workflow_runs[0].id')
+          fi
+          echo "Restoring backup run $RUN_ID"
+          gh run download "$RUN_ID" --repo "${{ github.repository }}" --dir dl
+          dir=$(dirname "$(find dl -name data.sql | head -1)")
+          [ -n "$dir" ] && [ -f "$dir/schema.sql" ] || { echo "::error::No backup files in run $RUN_ID"; exit 1; }
+          mv "$dir" backup
+          (cd backup && sha256sum -c SHA256SUMS)
+
+      - name: Restore roles, schema and data (all or nothing)
+        env:
+          RESTORE_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+        run: |
+          set -euo pipefail
+          cd backup
+          psql --single-transaction --variable ON_ERROR_STOP=1 \
+            --file roles.sql \
+            --file schema.sql \
+            --command 'SET session_replication_role = replica' \
+            --file data.sql \
+            --dbname "$RESTORE_DB_URL"
+
+      - name: Compare row counts with the backup
+        env:
+          RESTORE_DB_URL: ${{ secrets.RESTORE_DB_URL }}
+        run: |
+          set -uo pipefail
+          bad=0
+          {
+            echo "### Restore check"
+            echo
+            echo "| Table | In backup | Restored |"
+            echo "|---|---:|---:|"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS=$'\t' read -r table rows; do
+            case "$table" in public.*|auth.users|storage.objects|storage.buckets) ;; *) continue ;; esac
+            got=$(psql "$RESTORE_DB_URL" -tAc "select count(*) from $table" 2>/dev/null || echo "?")
+            mark=""; [ "$got" = "$rows" ] || { mark=" (mismatch)"; bad=1; }
+            echo "| $table | $rows | $got$mark |" >> "$GITHUB_STEP_SUMMARY"
+          done < backup/row-counts.tsv
+          [ "$bad" = 0 ] || { echo "::error::Some tables do not match the backup. See the summary."; exit 1; }
