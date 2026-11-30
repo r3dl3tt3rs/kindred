@@ -128,12 +128,15 @@
       'aria-label': row.liked ? 'Take back your cheer' : 'Cheer', onclick: function () { toggle(!row.liked); } },
       KD.icons.heart(), count);
     var burst = h('div.post-burst', { 'aria-hidden': 'true' }, KD.icons.heart());
+    // A friend's post you have not cheered yet gets a nudge in Kindred's voice.
+    var hint = mine(row) ? null : h('span.pa-hint', KD.voice.pick('props', row.id));
 
     function draw() {
       heartBtn.classList.toggle('on', row.liked);
       heartBtn.setAttribute('aria-pressed', row.liked ? 'true' : 'false');
       heartBtn.setAttribute('aria-label', row.liked ? 'Take back your cheer' : 'Cheer');
       count.textContent = row.like_count ? String(row.like_count) : '';
+      if (hint) hint.hidden = !!row.liked;
     }
     function toggle(on) {
       var p = KD.social.cheer(row, on);
@@ -155,7 +158,9 @@
       h('div.post-actions', heartBtn,
         opts.full ? h('span.pa.static', KD.icons.bubble(), h('span.pa-count', row.comment_count ? String(row.comment_count) : ''))
           : h('a.pa.comments', { href: KD.nav.href('post', row.id), 'aria-label': row.comment_count ? plural(row.comment_count, 'comment') : 'Comment' },
-            KD.icons.bubble(), h('span.pa-count', row.comment_count ? String(row.comment_count) : ''))));
+            KD.icons.bubble(), h('span.pa-count', row.comment_count ? String(row.comment_count) : '')),
+        hint));
+    draw();
 
     // Double-tap the card to cheer (never to take a cheer back).
     KD.gestures.doubleTap(card, function (e) {

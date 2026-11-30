@@ -47,7 +47,15 @@
       // What friends see on your card and the timeline (Profile tab).
       share: { workouts: true, streak: true, perWeek: true, lifts: true, activity: true, height: false, weight: false, age: false },
       // Lifts you added to or took off the Dashboard ({ key: true|false }); see coreLifts.
-      tracked: {}
+      tracked: {},
+      // A slipped program workout the person chose not to move ('programId:week/day').
+      letSlide: ''
+    },
+
+    // Rotating lines in Kindred's voice (js/logic/voice.js).
+    voice: {
+      win: ['Hell yeah', 'Killing it', 'LFG'],
+      props: ['Smash that like button.', 'Props are in order.', 'Show some love.']
     },
 
     // The parts of your stats card a friend could see; each can be switched off.

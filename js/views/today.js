@@ -52,6 +52,37 @@
         h('span.chev', '›'))), function () { planMenu(t); });
   }
 
+  /* The next program workout's day went by without it. While the week has
+   * days left, offer to move it; if the person passes (or no day is left),
+   * the week ends as usual and the next one starts fresh. */
+  function slipped(p, pos, day, when, today) {
+    var S = KD.schedule;
+    var key = p.id + ':' + pos.week + '/' + pos.day;
+    var sunday = S.addDays(S.monday(S.parse(when).getTime()), 6);
+    if (today > sunday) return null;
+    if (KD.prefs.get('letSlide') === key) return h('p.small.muted#slipped-let', 'New week, fresh start on Monday.');
+    var days = [];
+    for (var k = today; k <= sunday; k = S.addDays(k, 1)) days.push(k);
+    return h('div.notice.soft.slipped#slipped',
+      h('p', day.name + ' slipped by. Move it to another day this week?'),
+      h('div.slip-days', days.map(function (k, i) {
+        var wd = S.weekday(S.parse(k));
+        return h('button.chip', { type: 'button', dataset: { day: k }, onclick: function () {
+          KD.programs.moveDay(p, pos.week, pos.day, wd).then(function () {
+            KD.haptic('success');
+            KD.toast(day.name + ' moved to ' + (i ? S.LONG[wd] : 'today'));
+            KD.nav.refresh();
+          });
+        } }, i ? S.LONG[wd] : 'Today');
+      })),
+      h('button.link#slip-pass', { type: 'button', onclick: function () {
+        KD.prefs.set('letSlide', key).then(function () {
+          KD.toast('No problem. New week, fresh start on Monday.');
+          KD.nav.refresh();
+        });
+      } }, 'Not this week'));
+  }
+
   /* The program card: phase, week, and the next workout. */
   function programCard(p, st, gaps) {
     var ph = p.data.phase, pos = st.position;
@@ -88,6 +119,7 @@
         h('div.label', whenLabel),
         h('div.title', day.name),
         h('div.sub', day.focus + ' · ' + day.items.length + ' exercises')),
+      when && when < today ? slipped(p, pos, day, when, today) : null,
       KD.week.reminder(p, st, gaps, Date.now()),
       h('a.btn.primary.wide#program-next', { href: KD.nav.href('overview', 'program:' + p.id + ':' + pos.week + ':' + pos.day) }, 'Look over and start'));
   }
@@ -116,7 +148,7 @@
             if (KD.cloud.configured() && KD.cloud.state.ready && !KD.cloud.isMember()) {
               main.appendChild(h('a.card.tap.signin#signin-card', { href: '#account' },
                 h('div.row', h('div.grow', h('div.title', 'Back up your workouts'),
-                  h('div.sub', KD.cloud.state.user ? 'Enter your invite code to finish joining.' : 'Sign in with your email. No password.')),
+                  h('div.sub', KD.cloud.state.user ? 'Got a code from a friend? Drop it in to finish joining.' : 'Sign in with your email. No password.')),
                   h('span.chev', '\u203a'))));
             }
 

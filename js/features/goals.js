@@ -111,7 +111,7 @@
         var open = all.some(function (g) { return g.kind === 'lift' && g.status === 'active' && g.target.exercise_key === row.exercise_key; });
         if (!open) return [];
         return G.refresh().then(function (hits) {
-          hits.forEach(function (g) { KD.haptic('success'); KD.toast('Goal hit: ' + g.title); });
+          hits.forEach(function (g) { KD.haptic('success'); KD.toast(KD.voice.pick('win', g.id) + '. Goal hit: ' + g.title); });
           return hits;
         });
       }).catch(function (e) { console.warn('Goal check failed', e); return []; });
@@ -135,7 +135,7 @@
       return KD.db.put('weigh_ins', row).then(G.weighIns).then(function (list) {
         if (list[0] && list[0].id === row.id) return KD.athlete.save({ weight_kg: row.weight_kg });
       }).then(function () { return noRefresh ? [] : G.refresh(); }).then(function (hits) {
-        (hits || []).forEach(function (g) { KD.haptic('success'); KD.toast('Goal hit: ' + g.title); });
+        (hits || []).forEach(function (g) { KD.haptic('success'); KD.toast(KD.voice.pick('win', g.id) + '. Goal hit: ' + g.title); });
         return row;
       });
     },

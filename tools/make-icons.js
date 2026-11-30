@@ -22,7 +22,7 @@ const jobs = [
   for (const j of jobs) {
     await page.setViewportSize({ width: j.size, height: j.size });
     const inner = j.pad
-      ? `<div style="width:100%;height:100%;background:#ff6a3d;display:flex;align-items:center;justify-content:center"><div style="width:80%;height:80%">${j.svg}</div></div>`
+      ? `<div style="width:100%;height:100%;background:#15161a;display:flex;align-items:center;justify-content:center"><div style="width:80%;height:80%">${j.svg}</div></div>`
       : j.svg;
     await page.setContent(`<style>html,body{margin:0;width:100%;height:100%;background:transparent}svg{display:block;width:100%;height:100%}</style>${inner}`);
     await page.screenshot({ path: path.join(root, 'icons', j.file), omitBackground: true });

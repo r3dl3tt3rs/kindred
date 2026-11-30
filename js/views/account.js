@@ -35,7 +35,7 @@
       email.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
       main.appendChild(h('section.form',
         savedInvite() ? h('p.notice#invited', 'You have been invited to Kindred. Sign in with your email first; your invite code is saved for the next step.') : null,
-        h('p', 'Sign in to back up your workouts and, soon, train with friends. We email you a sign-in link. No password.'),
+        h('p', 'Sign in to back up your workouts and train with your friends. We email you a sign-in link. No password.'),
         h('label', 'Email', email), err, send));
       return;
     }
@@ -102,7 +102,7 @@
     var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, autocomplete: 'nickname', placeholder: 'What friends call you', 'aria-label': 'Your name' });
     var join = h('button.btn.primary.big.wide#join', {
       onclick: function () {
-        if (!invite.value.trim()) return showError(err, 'Enter your invite code.');
+        if (!invite.value.trim()) return showError(err, 'Drop in the invite code from your friend.');
         if (!name.value.trim()) return showError(err, 'Enter your name.');
         busy(join, true, 'Joining...');
         C.redeem(invite.value.trim(), name.value.trim()).then(function () {
@@ -118,7 +118,8 @@
     }, 'Join');
     [invite, name].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); join.click(); } }); });
     main.appendChild(h('section.form',
-      h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only: enter the invite code a member gave you (it is not the code from the sign-in email).'),
+      h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only.'),
+      h('p#drop-code', 'Got a code from a friend? Drop it here. It is not the code from the sign-in email.'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
       h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
       h('button.link', { onclick: signOut }, 'Sign out'),
@@ -185,6 +186,7 @@
         main.appendChild(h('p.sub', 'Connecting...'));
         return;
       }
+      if (!C.state.user || !C.isMember()) main.appendChild(KD.brand.lockup());
       if (!C.state.user) return signInForm(main);
       if (!C.isMember()) return joinForm(main);
       return memberView(main);
