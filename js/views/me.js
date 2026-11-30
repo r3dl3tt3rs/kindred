@@ -4,7 +4,8 @@
  * your stats card (KD.insights.card) with each part switchable here (prefs
  * 'share'). Height, weight and age come from the setup answers and are off
  * until switched on. Nothing is shared until the timeline exists; the
- * switches are ready for it. */
+ * switches are ready for it. Goals (#goals) sit here too: they are yours,
+ * and shared with members unless you make one private. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -55,8 +56,9 @@
 
   KD.views.me = {
     render: function (main) {
-      return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get()]).then(function (r) {
-        var sessions = r[1], sets = r[2], athlete = r[3];
+      return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get(),
+        KD.goals.refresh().then(KD.goals.list), KD.goals.context()]).then(function (r) {
+        var sessions = r[1], sets = r[2], athlete = r[3], goals = r[4], gctx = r[5];
         var member = C.isMember && C.isMember();
         var prof = member ? C.state.profile : null;
         var st = sessions.length ? KD.insights.trackedOnly(KD.insights.compute(sessions, sets, KD.library.get, Date.now()), KD.library.tracked) : null;
@@ -77,6 +79,15 @@
             h('div.stat', h('div.v', String(st.streak.current)), h('div.k', 'Week streak')),
             h('div.stat', h('div.v', String(st.records.length)), h('div.k', 'Lifts with a record'))));
         }
+
+        // Goals: in between, yours and (unless private) shared.
+        var openGoals = goals.filter(function (g) { return g.status === 'active'; });
+        var showGoals = (openGoals.length ? openGoals : goals.filter(function (g) { return g.status === 'achieved'; })).slice(0, 3);
+        main.appendChild(h('section#me-goals',
+          h('div.row', h('h3', 'Goals'), goals.length ? h('a.link#all-goals', { href: '#goals' }, 'See all ' + goals.length) : null),
+          showGoals.length ? showGoals.map(function (g) { return KD.goalsUI.card(g, gctx); })
+            : h('p.sub', 'Set a goal of your own: a lift, a habit or a body weight. Shared goals let friends cheer you on.'),
+          h('a.btn.wide#me-new-goal', { href: '#goal/new' }, 'Set a goal')));
 
         // What friends will see, and the switches.
         var a = athlete || {};

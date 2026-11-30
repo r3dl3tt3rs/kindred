@@ -26,10 +26,16 @@ Do these in the Supabase dashboard, in order.
    each person's app settings (units, rest, sound, the share switches on
    Profile, Dashboard lifts, machines whose weight varies), private to them.
 
-Already set up before version 0.4.0? Run steps 5, 6 and 7. Already on 0.4.0?
-Steps 6 and 7. On 0.4.1 to 0.12.x? Only step 7. Until a step has run, the
-app keeps everything on the phone, still backs up workouts, and Account shows
-"needs a database update".
+8. New query again, paste `007_goals.sql`, **Run**. This adds goals and
+   weigh-ins (private to their owner; friends read only the shareable part of
+   shared goals, through `member_goals`), makes a timeline post when a shared
+   goal is hit, and limits posts, cheers (likes) and comments to people who
+   can see the post.
+
+Already set up before version 0.4.0? Run steps 5 to 8. Already on 0.4.0?
+Steps 6 to 8. On 0.4.1 to 0.12.x? Steps 7 and 8. On 0.13.x? Only step 8.
+Until a step has run, the app keeps everything on the phone, still backs up
+workouts, and Account shows "needs a database update".
 
 ### 2. Create the owner's invite
 
@@ -73,7 +79,10 @@ Every table must have row level security. This must return no rows:
 Privacy: email addresses live only in Supabase auth (`auth.users`), which the
 app's rules never expose. Setup answers (`athlete_profiles`) and programs are
 readable only by their owner, and so are app settings (`user_settings`),
-including the switches for what friends will see. A profile set to "Only me" is hidden from other
+including the switches for what friends will see. Goals and weigh-ins are the owner's
+alone too; other members see only a shared goal's title, percent and one
+line (for body weight goals, the change, never the weight), through the
+`member_goals` view, and only from profiles that are not private. A profile set to "Only me" is hidden from other
 members, and so is its photo.
 
 ## Files
@@ -82,6 +91,7 @@ members, and so is its photo.
   invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
   programs, setup answers, set ratings, profile visibility and photos,
   `005_invite_notes.sql` a note on invites, `006_user_settings.sql` app
-  settings and share switches.
+  settings and share switches, `007_goals.sql` goals, weigh-ins, goal-hit
+  posts and who can see posts, cheers and comments.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

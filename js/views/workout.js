@@ -324,7 +324,9 @@
           var vals = timed
             ? { duration_s: d.duration_s || 0 }
             : { reps: d.reps || 0, weight: bw && !d.added ? null : KD.units.fromDisplay(d.weight, u) };
-          KD.workout.logSet(item, vals, mine.length).then(function () {
+          KD.workout.logSet(item, vals, mine.length).then(function (row) {
+            // A lift goal hit by this set: a toast and a haptic right away.
+            KD.goals.afterSet(row);
             if (navigator.vibrate && KD.prefs.get('vibrate')) navigator.vibrate(30);
             // Timed sets are not rated: move on as soon as the last one is in.
             if (timed && mine.length + 1 >= item.sets) return moveOn();
