@@ -1,5 +1,5 @@
 /* Goals you set, and weigh-ins for body weight goals. Local first: written to
- * the device at once, synced to goals and weigh_ins (supabase/007_goals.sql).
+ * the device at once, synced to goals and weigh_ins (supabase/008_goals.sql).
  *
  * Kindred never suggests a target; you type your own. KD.goalRules
  * (js/logic/goals.js) works out how far along each goal is.

@@ -91,6 +91,32 @@
       return b;
     }
 
+    /* Like supabase/007_delete_account.sql: refuse while photos remain, then
+     * delete every row the caller owns (the cascade) and their invites. */
+    function deleteAccount() {
+      var sess = session();
+      if (!sess) return Promise.resolve(err('Sign in first'));
+      if (window.KDFakeNoDelete) return Promise.resolve(err('Could not find the function public.delete_my_account without parameters in the schema cache', 'PGRST202'));
+      var id = sess.user.id;
+      var f = {};
+      try { f = JSON.parse(localStorage.getItem('fake-files')) || {}; } catch (e) {}
+      if (Object.keys(f).some(function (k) { return k.indexOf('avatars/' + id + '/') === 0; })) return Promise.resolve(err('Your photos are still stored. Try again.', 'P0001'));
+      var s = server(), t = s.tables;
+      var mySessions = (t.sessions || []).filter(function (r) { return r.user_id === id; }).map(function (r) { return r.id; });
+      Object.keys(t).forEach(function (name) {
+        t[name] = t[name].filter(function (r) {
+          if (name === 'profiles') return r.id !== id;
+          if (name === 'session_sets') return mySessions.indexOf(r.session_id) < 0;
+          if (name === 'invites') return r.created_by !== id && r.used_by !== id;
+          return r.user_id !== id && r.owner_id !== id;
+        });
+      });
+      Object.keys(s.invites).forEach(function (c) { if (s.invites[c].used_by === id) delete s.invites[c]; });
+      s.deleted = (s.deleted || []).concat(id);
+      save(s);
+      return Promise.resolve({ data: null, error: null });
+    }
+
     return {
       auth: {
         getSession: function () { return Promise.resolve({ data: { session: session() }, error: null }); },
@@ -136,6 +162,17 @@
               localStorage.setItem('fake-files', JSON.stringify(f));
               return Promise.resolve({ data: [], error: null });
             },
+            list: function (folder, opts) {
+              if (window.KDFakeFail) return Promise.resolve(err('Network request failed'));
+              var pre = bucket + '/' + folder + '/';
+              var names = Object.keys(files()).filter(function (k) { return k.indexOf(pre) === 0; }).map(function (k) { return { name: k.slice(pre.length) }; });
+              return Promise.resolve({ data: names.slice(0, (opts && opts.limit) || 100), error: null });
+            },
+            download: function (path) {
+              var u = files()[bucket + '/' + path];
+              if (!u) return Promise.resolve(err('Object not found'));
+              return fetch(u).then(function (r) { return r.blob(); }).then(function (b) { return { data: b, error: null }; });
+            },
             createSignedUrl: function (path) {
               var u = files()[bucket + '/' + path];
               return Promise.resolve(u ? { data: { signedUrl: u }, error: null } : err('Object not found'));
@@ -144,6 +181,8 @@
         }
       },
       rpc: function (name, args) {
+        if (window.KDFakeFail) return Promise.resolve(err('Network request failed'));
+        if (name === 'delete_my_account') return deleteAccount();
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();
         if (!sess) return Promise.resolve(err('Sign in first'));

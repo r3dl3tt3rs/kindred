@@ -553,11 +553,19 @@ async function accounts(browser, base) {
     await KD.sync.run();
   });
   check(await page.evaluate(async () => (await KD.workout.history()).length === 1 && !(await KD.db.all('session_sets')).some((x) => x.session_id === window.KDGone)), 'A workout deleted on another device is removed here with its sets');
+  // Signing out backs up first, then clears this phone.
   await page.goto(base + '/#account');
+  await page.waitForSelector('#sign-out');
   await page.click('#sign-out');
-  await page.waitForSelector('#send-code');
-  check(await page.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing out keeps workouts on the phone');
+  await page.click('.sheet-btn[data-action="sign-out"]');
+  await page.waitForSelector('#signed-out');
+  check(/backed up to your account/.test(await page.textContent('#signed-out')), 'Signing out says the workouts are backed up');
+  check(await page.evaluate(async () => (await KD.workout.history()).length + (await KD.plans.list()).length) === 0, 'Signing out clears workouts and plans from the phone');
+  check(await page.evaluate(() => KD.cloud.state.user) === null && await page.locator('#send-code').count() === 1, 'Signed out');
+  const afterOut = await page.evaluate(() => localStorage.getItem('fake-server'));
   await B.ctx.close();
+
+  await accountSwitch(afterOut);
 
   // The real supabase-js loads.
   const ctx = await browser.newContext();
@@ -569,6 +577,122 @@ async function accounts(browser, base) {
   await ctx.close();
 
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+
+  // Device C: two accounts on one phone never mix; download; delete.
+  async function accountSwitch(state) {
+    console.log('  Two accounts on one phone, download my data, delete my account');
+    const D = await device(state);
+    const pg = D.page;
+    const fakeSrv = () => pg.evaluate(() => JSON.parse(localStorage.getItem('fake-server')));
+    const settled = () => pg.waitForFunction(() => KD.account.mine() && KD.sync.state.lastSync && !KD.sync.state.syncing, null, { timeout: 8000 }).catch(() => {});
+    async function signIn(email, invite, name) {
+      await pg.goto(base + '/#account');
+      await pg.waitForSelector('#send-code');
+      await pg.fill('input[name="email"]', email);
+      await pg.click('#send-code');
+      await pg.waitForSelector('#verify-code');
+      await pg.fill('[name="code"]', '123456');
+      await pg.click('#verify-code');
+      if (invite) {
+        await pg.waitForSelector('#join');
+        await pg.fill('input[name="invite"]', invite);
+        await pg.fill('input[name="display-name"]', name);
+        await pg.click('#join');
+        await pg.waitForSelector('#save-profile');
+      } else await pg.waitForSelector('#sync-now');
+      await settled();
+    }
+    async function signOut() {
+      await pg.goto(base + '/#account');
+      await pg.waitForSelector('#sign-out');
+      await pg.click('#sign-out');
+      await pg.click('.sheet-btn[data-action="sign-out"]');
+      await pg.waitForSelector('#signed-out');
+    }
+    // Swap the signed-in account without signing out (like a session that changed under the app).
+    async function become(id, email) {
+      await pg.evaluate((s) => localStorage.setItem('fake-session', s), JSON.stringify({ user: { id, email }, access_token: 'fake' }));
+      await pg.reload();
+      await pg.waitForFunction((u) => KD.cloud.state.user && KD.cloud.state.user.id === u, id, { timeout: 8000 });
+      await settled();
+    }
+    const localNames = () => pg.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join());
+
+    await signIn('test.user.a@example.com');
+    const aId = await pg.evaluate(() => KD.cloud.state.user.id);
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing back in brings the workouts back');
+    await pg.evaluate(async () => { window.KDFakeFail = true; await KD.plans.create({ name: 'A offline' }); });
+    await signOut();
+    check(/1 change had not backed up/.test(await pg.textContent('#signed-out')), 'Signing out offline says what has not backed up');
+    check(await pg.evaluate(async () => (await KD.plans.list()).length + (await KD.sync.pending())) === 0, 'The unsynced change is put aside, not left in the phone\'s data');
+
+    await signIn('test.user.b@example.com', 'TEST-ADMIN', 'Test User B');
+    const bId = await pg.evaluate(() => KD.cloud.state.user.id);
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 0 && await localNames() === '', 'A second account starts with none of the first account\'s data');
+    await pg.evaluate(async () => {
+      const t = await KD.plans.create({ name: 'B plan', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 1, reps: 10 }] });
+      await KD.plans.start(t);
+      await KD.workout.logSet(KD.workout.current.items[0], { reps: 10 }, 0);
+      await KD.workout.finish({});
+      await KD.sync.run();
+      window.KDFakeFail = true;
+      await KD.plans.create({ name: 'B offline' });
+    });
+    let srv = await fakeSrv();
+    check(srv.tables.sessions.filter((s) => s.user_id === bId).length === 1 && srv.tables.sessions.filter((s) => s.user_id === aId).length === 1, 'Each account\'s workouts upload under that account');
+
+    // The phone switches to A without a sign-out: B's data leaves, A's comes back with its put-aside change.
+    await become(aId, 'test.user.a@example.com');
+    check(await localNames() === 'A offline,Made offline,Push day v2', 'Switching accounts shows only that account\'s plans, with its put-aside change back (' + await localNames() + ')');
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 1, 'Switching accounts shows only that account\'s workouts');
+    srv = await fakeSrv();
+    check(srv.tables.workout_templates.some((t) => t.name === 'A offline' && t.owner_id === aId), 'The put-aside change uploads to its own account');
+    check(!srv.tables.workout_templates.some((t) => t.name === 'B offline'), 'The other account\'s unsynced change is never uploaded to this account');
+    await become(bId, 'test.user.b@example.com');
+    srv = await fakeSrv();
+    check(srv.tables.workout_templates.some((t) => t.name === 'B offline' && t.owner_id === bId) && await localNames() === 'B offline,B plan', 'Switching back restores and uploads the other account\'s change');
+
+    // Download my data: everything the server holds for B, with the photo.
+    await pg.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = c.height = 4;
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg'));
+      await KD.cloud.uploadAvatar(blob);
+    });
+    await pg.goto(base + '/#account');
+    await pg.waitForSelector('#download-data');
+    const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 8000 }), pg.click('#download-data')]);
+    const text = fs.readFileSync(await dl.path(), 'utf8');
+    const data = JSON.parse(text);
+    check(/^kindred-my-data-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), 'Download my data saves a dated file');
+    check(data.kind === 'account-data' && data.counts.sessions === 1 && data.counts.session_sets === 1 && data.counts.workout_templates === 2 &&
+      data.counts.profiles === 1 && 'user_settings' in data.counts, 'The file holds the account\'s profile, settings, plans, workouts and sets');
+    check(Object.keys(data.notRead).length === 0 && data.notBackedUp === 0, 'Nothing was left out of the file');
+    check(data.tables.sessions.every((s) => s.user_id === bId) && !text.includes(aId), 'The file holds only this account\'s rows');
+    check(data.photo && /^data:image\//.test(data.photo.dataUrl), 'The file includes the profile photo');
+    check(!text.includes('test.user.b@example.com') && data.account.email === 't\u2022\u2022\u2022@example.com', 'The file shows the email masked only');
+
+    // Delete my account. Before 007 has run, the app says the database needs an update.
+    await pg.evaluate(() => { window.KDFakeNoDelete = true; });
+    await pg.click('#delete-account');
+    await pg.click('.sheet-btn[data-action="delete"]');
+    await pg.click('.sheet-btn[data-action="confirm"]');
+    await pg.waitForSelector('.toast');
+    check(/database update/.test(await pg.textContent('.toast')), 'Delete before the SQL update explains what is needed');
+    check(await pg.evaluate(() => !!KD.cloud.state.user) && (await fakeSrv()).tables.sessions.some((s) => s.user_id === bId), 'A refused delete keeps the account');
+    await pg.evaluate(() => { window.KDFakeNoDelete = false; });
+    await pg.click('#delete-account');
+    await pg.click('.sheet-btn[data-action="delete"]');
+    await pg.click('.sheet-btn[data-action="confirm"]');
+    await pg.waitForSelector('#deleted', { timeout: 8000 });
+    srv = await fakeSrv();
+    const left = Object.keys(srv.tables).filter((t) => srv.tables[t].some((r) => [r.id, r.user_id, r.owner_id, r.created_by, r.used_by].includes(bId)));
+    check(left.length === 0, 'Deleting removes every row of the account from the server' + (left.length ? ' (left: ' + left.join() + ')' : ''));
+    check(!Object.keys(await pg.evaluate(() => JSON.parse(localStorage.getItem('fake-files') || '{}'))).some((k) => k.includes(bId)), 'Deleting removes the account\'s photos');
+    check(srv.tables.sessions.filter((s) => s.user_id === aId).length === 1 && srv.tables.profiles.some((p) => p.id === aId), 'Other accounts are untouched');
+    check(await pg.evaluate(async () => !KD.cloud.state.user && (await KD.workout.history()).length === 0 && (await KD.plans.list()).length === 0 && (await KD.sync.pending()) === 0),
+      'After deleting, the phone is signed out and empty');
+    await D.ctx.close();
+  }
 }
 
 

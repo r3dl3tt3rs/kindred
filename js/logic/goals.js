@@ -2,7 +2,7 @@
  * no DOM, no storage. Kindred never suggests a target: you set your own,
  * and the app shows your current numbers for context.
  *
- * A goal (store and table 'goals', supabase/007_goals.sql):
+ * A goal (store and table 'goals', supabase/008_goals.sql):
  *   { id, kind: 'lift' | 'consistency' | 'body', title, target, progress,
  *     public, visibility: 'members' | 'private',
  *     status: 'active' | 'achieved' | 'missed' | 'ended',

@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.14.0';
+  KD.VERSION = '0.15.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -16,7 +16,8 @@
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
           if (v === 'account' || v === 'settings' || v === 'profile') KD.nav.refresh();
-          if (KD.cloud.isMember()) KD.sync.run();
+          // First settle whose data this phone holds, so accounts never mix.
+          KD.account.claim().then(function (ok) { if (ok && KD.cloud.isMember()) KD.sync.run(); });
         });
         // Show rows that arrived from another device on screens that list them.
         KD.sync.onChange(function (st) {

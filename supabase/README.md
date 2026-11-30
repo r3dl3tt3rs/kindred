@@ -26,16 +26,23 @@ Do these in the Supabase dashboard, in order.
    each person's app settings (units, rest, sound, the share switches on
    Profile, Dashboard lifts, machines whose weight varies), private to them.
 
-8. New query again, paste `007_goals.sql`, **Run**. This adds goals and
+8. New query again, paste `007_delete_account.sql`, **Run**. This lets
+   people delete their own account from the app (Settings > Account > Delete
+   my account), which App Store apps must offer. It deletes the sign-in and
+   every row the person owns; the app removes their photos first.
+
+9. New query again, paste `008_goals.sql`, **Run**. This adds goals and
    weigh-ins (private to their owner; friends read only the shareable part of
    shared goals, through `member_goals`), makes a timeline post when a shared
    goal is hit, and limits posts, cheers (likes) and comments to people who
    can see the post.
 
-Already set up before version 0.4.0? Run steps 5 to 8. Already on 0.4.0?
-Steps 6 to 8. On 0.4.1 to 0.12.x? Steps 7 and 8. On 0.13.x? Only step 8.
+Already set up before version 0.4.0? Run steps 5 to 9. Already on 0.4.0?
+Steps 6 to 9. On 0.4.1 to 0.12.x? Steps 7 to 9. On 0.13.x? Steps 8 and 9.
+On 0.14.x? Only step 9.
 Until a step has run, the app keeps everything on the phone, still backs up
-workouts, and Account shows "needs a database update".
+workouts, and Account shows "needs a database update" (Delete my account
+says so too, and deletes nothing).
 
 ### 2. Create the owner's invite
 
@@ -85,13 +92,20 @@ line (for body weight goals, the change, never the weight), through the
 `member_goals` view, and only from profiles that are not private. A profile set to "Only me" is hidden from other
 members, and so is its photo.
 
+Deleting an account: `delete_my_account()` can only ever delete the person
+calling it (`auth.uid()`). Every table with personal rows points at
+`profiles` with `on delete cascade`, so a new table that holds personal data
+must do the same (or be cleared in that function), or deletion leaves it
+behind.
+
 ## Files
 
 - `001_schema.sql` tables, `002_policies.sql` access rules, `003_accounts.sql`
   invite roles, inline plan items and `redeem_invite()`, `004_programs_profiles.sql`
   programs, setup answers, set ratings, profile visibility and photos,
   `005_invite_notes.sql` a note on invites, `006_user_settings.sql` app
-  settings and share switches, `007_goals.sql` goals, weigh-ins, goal-hit
-  posts and who can see posts, cheers and comments.
+  settings and share switches, `007_delete_account.sql` delete my account,
+  `008_goals.sql` goals, weigh-ins, goal-hit posts and who can see posts,
+  cheers and comments.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

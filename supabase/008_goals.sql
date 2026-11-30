@@ -1,4 +1,4 @@
--- Kindred goals, file 7. Run after 001 to 006.
+-- Kindred goals, file 8. Run after 001 to 007.
 -- Adds:
 --   goals         goals you set: a lift (weight or reps on one exercise),
 --                 consistency (workouts a week for some weeks, or a total)
