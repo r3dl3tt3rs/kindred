@@ -56,7 +56,17 @@ jobs:
           fi
           case "$SUPABASE_DB_URL" in
             *'[YOUR-PASSWORD]'*) echo "::error::SUPABASE_DB_URL still has [YOUR-PASSWORD] in it. Put the database password there."; exit 1 ;;
+            *'['*|*']'*) echo "::error::SUPABASE_DB_URL has square brackets in it. Remove the [ ] around the password; only the password itself goes between : and @."; exit 1 ;;
           esac
+
+      - name: Test the connection
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+        run: |
+          psql "$SUPABASE_DB_URL" -tAc "select 'connected as ' || current_user" || {
+            echo "::error::Supabase rejected the connection string. Check the password in SUPABASE_DB_URL."
+            exit 1
+          }
 
       - uses: supabase/setup-cli@v1
         with:
