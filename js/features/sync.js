@@ -6,7 +6,7 @@
  *       sets; deletes the other way round), and removed from the outbox only
  *       once the server accepts them. Any failure leaves the rest queued.
  * pull: brings the member's own setup answers, settings, plans, programs, sessions, sets,
- *       goals and weigh-ins down, so a new
+ *       goals, weigh-ins and your posts down, so a new
  *       device, a reinstall or a new app gets everything back. Every table is
  *       read page by page (PAGE rows, ordered by id) until a page comes back
  *       empty, so nothing is cut off at the server's row limit. Rows with changes still
@@ -28,7 +28,7 @@
   var ORDER = ['athlete_profiles', 'workout_templates', 'programs', 'sessions', 'session_sets', 'user_settings'];
   // Tables added by later SQL files go after everything else, so a database
   // that has not run that file yet still takes workouts and settings.
-  var LATE = ['goals', 'weigh_ins'];
+  var LATE = ['goals', 'weigh_ins', 'posts'];
   var PAGE = 500;
   var timer = null;
   var running = null;
@@ -62,6 +62,12 @@
         public: r.public || {}, visibility: r.visibility || 'members', status: r.status || 'active',
         starts_on: r.starts_on, due_on: r.due_on || null, achieved_at: r.achieved_at || null,
         created_at: r.created_at, updated_at: r.updated_at };
+    },
+    // Your posts: workouts and notes. Goal-hit posts are made by the database.
+    posts: function (r, uid) {
+      var note = r.kind === 'note';
+      return { id: r.id, user_id: uid, kind: note ? 'note' : 'workout', session_id: note ? null : r.session_id, caption: r.caption || null,
+        body: r.body || {}, visibility: r.visibility || 'members', created_at: r.created_at, updated_at: r.updated_at };
     },
     weigh_ins: function (r, uid) {
       return { id: r.id, user_id: uid, weight_kg: Math.round(r.weight_kg * 10) / 10, measured_at: r.measured_at,
@@ -306,6 +312,13 @@
         // Goals and weigh-ins last (008_goals.sql).
         .then(table('goals', 'owner_id', true))
         .then(table('weigh_ins', 'user_id', true))
+        // Your workout posts and notes (posts exist since 008).
+        .then(function () {
+          return every(function () { return sb.from('posts').select('*').eq('user_id', uid).in('kind', ['workout', 'note']); }).then(function (rows) {
+            rows = rows || [];
+            return merge('posts', rows).then(function (n) { got += n; return prune('posts', rows); });
+          });
+        })
         .then(function () { S.state.lastRemoved = removed; return got + removed; });
     });
   }

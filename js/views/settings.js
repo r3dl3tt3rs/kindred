@@ -1,4 +1,5 @@
-/* Settings: units, rest default, sound, backup, version. */
+/* Settings: units, rest default, posting workouts, sound, backup, version.
+ * Opens from the gear on Profile (#settings sits under the Profile tab). */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -18,7 +19,7 @@
     render: function (main) {
       return KD.sync.pending().then(function (pending) {
         var p = KD.prefs.values;
-        main.appendChild(h('header.page', h('h1', 'Settings')));
+        main.appendChild(h('header.page', h('a.back', { href: '#me' }, 'Profile'), h('h1', 'Settings')));
 
         if (KD.cloud.configured()) {
           var c = KD.cloud.state;
@@ -46,6 +47,14 @@
           }),
           h('div.label', 'Default rest between sets'),
           seg('rest', [[60, '60 s'], [90, '90 s'], [120, '2 min'], [180, '3 min']], p.restSeconds, function (v) { KD.prefs.set('restSeconds', v).then(KD.nav.refresh); }),
+          h('div.label', 'Post finished workouts'),
+          seg('post-workouts', [['auto', 'Automatically'], ['choose', 'Only if I choose']], KD.social.shareByDefault() ? 'auto' : 'choose', function (v) {
+            var sh = Object.assign({}, KD.config.defaults.share, KD.prefs.get('share') || {}, { activity: v === 'auto' });
+            KD.prefs.set('share', sh).then(KD.nav.refresh);
+          }),
+          h('p.hint#post-workouts-hint', KD.social.shareByDefault()
+            ? 'Each finished workout goes on the Friends timeline. Switch one off on the finish screen, or make it private later.'
+            : 'Finished workouts stay private unless you switch on Share with friends when you finish.'),
           toggle('Sound when rest ends', 'sound'),
           toggle('Vibrate when rest ends', 'vibrate')));
 

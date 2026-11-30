@@ -37,11 +37,18 @@ Do these in the Supabase dashboard, in order.
    goal is hit, and limits posts, cheers (likes) and comments to people who
    can see the post.
 
-Already set up before version 0.4.0? Run steps 5 to 9. Already on 0.4.0?
-Steps 6 to 9. On 0.4.1 to 0.12.x? Steps 7 to 9. On 0.13.x? Steps 8 and 9.
-On 0.14.x? Only step 9.
+10. New query again, paste `009_timeline.sql`, **Run**. This turns on the
+   Friends timeline: the paged feed, comments, posts of your own words
+   (notes) and friend cards (`member_cards`, which shows only the parts each
+   person switched on, applied by the database). It also stops members from
+   reading the full workout behind a post, notes included; a post carries
+   its own summary instead.
+
+Already set up before version 0.4.0? Run steps 5 to 10. Already on 0.4.0?
+Steps 6 to 10. On 0.4.1 to 0.12.x? Steps 7 to 10. On 0.13.x? Steps 8 to 10.
+On 0.14.x? Steps 9 and 10. On 0.15.x? Only step 10.
 Until a step has run, the app keeps everything on the phone, still backs up
-workouts, and Account shows "needs a database update" (Delete my account
+workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).
 
 ### 2. Create the owner's invite

@@ -124,8 +124,28 @@
     return out;
   }
 
+  /* On the timeline or not: one switch, and a link to the post. */
+  function shareRow(s, post) {
+    var on = !!post && post.visibility === 'members';
+    var box = h('div.card.sharebox#history-share');
+    var input = h('input.switch#history-share-switch', { type: 'checkbox', checked: on, name: 'history-share', onchange: function () {
+      KD.social.setVisibility(s.id, input.checked ? 'members' : 'private').then(function (p) {
+        KD.toast(input.checked ? 'Shared with friends' : 'Only you can see this workout');
+        KD.sync.run({ pull: false });
+        box.replaceWith(shareRow(s, p));
+      });
+    } });
+    box.appendChild(h('label.switchrow', h('span.sw-text', h('span.sw-title', 'Shared with friends'),
+      h('span.sw-sub', on ? 'On the Friends timeline. Notes and effort stay private.' : 'Only you can see this workout.')), input));
+    if (on) box.appendChild(h('a.link#open-post', { href: KD.nav.href('post', s.id) }, 'See the post, cheers and comments'));
+    return box;
+  }
+
   function renderOne(main, id, justDone) {
-    return Promise.all([KD.db.get('sessions', id), KD.workout.sets(id), KD.db.all('session_sets'), KD.workout.history(), KD.plans.list()]).then(function (r) {
+    // A shared workout's post follows edits to its sets (no write when unchanged).
+    return KD.social.refresh(id).catch(function () {}).then(function () {
+      return Promise.all([KD.db.get('sessions', id), KD.workout.sets(id), KD.db.all('session_sets'), KD.workout.history(), KD.plans.list(), null, KD.social.postFor(id)]);
+    }).then(function (r) {
       // Goals this workout hit: celebrated right under the header.
       return (justDone && r[0] ? KD.goals.hitSince(r[0].started_at) : Promise.resolve([])).then(function (hits) { r[5] = hits; return r; });
     }).then(function (r) {
@@ -158,6 +178,7 @@
         stat('Volume', KD.units.formatVolume(sum.volume, u)),
         stat('Effort', s.effort || '-')));
       if (s.paused_seconds >= 60) main.appendChild(h('p.sub', 'Paused for ' + U.duration(s.paused_seconds)));
+      if (KD.cloud.isMember()) main.appendChild(shareRow(s, r[6]));
       if (sets.length) {
         main.appendChild(h('a.card.tap.vizcard#open-viz', { href: KD.nav.href('viz', s.id) },
           h('div.row', h('div.grow', h('div.label', 'Your workout, visualized'), h('div.title', 'See every set on a timeline')), h('span.chev', '\u203a')),

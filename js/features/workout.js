@@ -205,7 +205,8 @@
     deleteSession: function (id) {
       return W.sets(id).then(function (sets) {
         return Promise.all(sets.map(function (r) { return KD.db.del('session_sets', r.id); }));
-      }).then(function () { return KD.db.del('sessions', id); });
+      }).then(function () { return KD.social.remove(id); })
+        .then(function () { return KD.db.del('sessions', id); });
     }
   };
 })();

@@ -61,6 +61,11 @@
           return { data: null, error: null };
         }
         if (q.mode === 'insert') {
+          // likes: one per person per post, like the primary key.
+          if (table === 'likes' && q.rows.some(function (row) { return t.some(function (r) { return r.post_id === row.post_id && r.user_id === row.user_id; }); })) {
+            return err('duplicate key value violates unique constraint "likes_pkey"', '23505');
+          }
+          if ((table === 'likes' || table === 'comments') && window.KDFakeNoTimeline) return err('relation does not exist', '42P01');
           q.rows.forEach(function (row) { t.push(Object.assign({ created_at: new Date().toISOString(), used_by: null, used_at: null }, row)); });
           save(s);
           return { data: null, error: null };
@@ -79,6 +84,10 @@
           save(s);
           return { data: null, error: null };
         }
+        if (table === 'member_cards') {
+          if (window.KDFakeNoTimeline) return err('relation "member_cards" does not exist', '42P01');
+          t = memberCards(s);
+        }
         var rows = JSON.parse(JSON.stringify(t.filter(match)));
         if (q.order) rows.sort(function (a, c) { return String(a[q.order]) < String(c[q.order]) ? -1 : String(a[q.order]) > String(c[q.order]) ? 1 : 0; });
         // Like PostgREST: a range is cut to the server's row limit (window.KDFakeMaxRows, default 1000).
@@ -89,6 +98,70 @@
         return { data: q.single ? (rows[0] || null) : rows, error: null };
       }
       return b;
+    }
+
+    /* Like supabase/009_timeline.sql. Who can see a post: its author, or
+     * members when it is shared and its author's profile is not private. */
+    function me() { var x = session(); return x ? x.user.id : null; }
+    function profilesById(s) { var o = {}; (s.tables.profiles || []).forEach(function (p) { o[p.id] = p; }); return o; }
+    function canSee(p, profs, uid) {
+      var a = profs[p.user_id];
+      if (!a || !profs[uid]) return false;
+      return p.user_id === uid || (p.visibility !== 'private' && a.visibility !== 'private' && !a.disabled);
+    }
+    function feed(args) {
+      var uid = me(), s = server(), t = s.tables, profs = profilesById(s);
+      var likes = t.likes || [], comments = t.comments || [];
+      var rows = (t.posts || []).filter(function (p) {
+        if (!canSee(p, profs, uid)) return false;
+        if (args.author && p.user_id !== args.author) return false;
+        if (args.one_post && p.id !== args.one_post) return false;
+        if (p.visibility === 'private' && !(p.user_id === uid && (args.author === uid || args.one_post))) return false;
+        if (args.before_at && !(p.created_at < args.before_at || (p.created_at === args.before_at && p.id < args.before_id))) return false;
+        return true;
+      }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1; });
+      rows = rows.slice(0, Math.min(Math.max(args.page_size || 20, 1), 50)).map(function (p) {
+        var a = profs[p.user_id];
+        return Object.assign({ caption: null, goal_id: null, session_id: null }, JSON.parse(JSON.stringify(p)), {
+          author_name: a.display_name, author_handle: a.handle || null, author_avatar: a.avatar_path || null,
+          like_count: String(likes.filter(function (l) { return l.post_id === p.id; }).length),   // bigint comes back as text
+          comment_count: comments.filter(function (c) { return c.post_id === p.id; }).length,
+          liked: likes.some(function (l) { return l.post_id === p.id && l.user_id === uid; }) });
+      });
+      window.KDFakeFeedCalls = (window.KDFakeFeedCalls || 0) + 1;
+      return { data: rows, error: null };
+    }
+    function postComments(args) {
+      var uid = me(), s = server(), t = s.tables, profs = profilesById(s);
+      var post = (t.posts || []).filter(function (p) { return p.id === args.pid; })[0];
+      if (!post || !canSee(post, profs, uid)) return { data: [], error: null };
+      var rows = (t.comments || []).filter(function (c) {
+        return c.post_id === args.pid && (!args.after_at || c.created_at > args.after_at || (c.created_at === args.after_at && c.id > args.after_id));
+      }).sort(function (a, b) { return a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : a.id < b.id ? -1 : 1; });
+      rows = rows.slice(0, Math.min(Math.max(args.page_size || 50, 1), 100)).map(function (c) {
+        var a = profs[c.user_id];
+        return Object.assign({}, c, { author_name: a ? a.display_name : 'A member', author_handle: a ? a.handle : null, author_avatar: a ? a.avatar_path : null });
+      });
+      return { data: rows, error: null };
+    }
+    function memberCards(s) {
+      var uid = me(), t = s.tables, profs = profilesById(s);
+      if (!profs[uid]) return [];
+      var by = function (name, key) { var o = {}; (t[name] || []).forEach(function (r) { o[r[key]] = r; }); return o; };
+      var settings = by('user_settings', 'user_id'), cards = by('profile_cards', 'user_id'), ath = by('athlete_profiles', 'user_id');
+      return (t.profiles || []).filter(function (p) { return p.id === uid || (p.visibility !== 'private' && !p.disabled); }).map(function (p) {
+        var sh = (settings[p.id] && settings[p.id].share) || {}, c = (cards[p.id] && cards[p.id].card) || {}, a = ath[p.id] || {};
+        var on = function (k) { return sh[k] !== false; };
+        var st = {};
+        if (on('workouts') && c.workouts != null) st.workouts = c.workouts;
+        if (on('streak') && c.streak != null) st.streak = c.streak;
+        if (on('perWeek') && c.perWeek != null) st.perWeek = c.perWeek;
+        if (on('lifts') && c.top) st.top = c.top;
+        if (sh.height === true && a.height_cm != null) st.height_cm = a.height_cm;
+        if (sh.weight === true && a.weight_kg != null) st.weight_kg = String(a.weight_kg);   // numeric comes back as text
+        if (sh.age === true && a.birth_year) st.age = new Date().getFullYear() - a.birth_year;
+        return { id: p.id, display_name: p.display_name, handle: p.handle, bio: p.bio, avatar_path: p.avatar_path, visibility: p.visibility, stats: st };
+      });
     }
 
     /* Like supabase/007_delete_account.sql: refuse while photos remain, then
@@ -183,6 +256,11 @@
       rpc: function (name, args) {
         if (window.KDFakeFail) return Promise.resolve(err('Network request failed'));
         if (name === 'delete_my_account') return deleteAccount();
+        if ((name === 'feed' || name === 'post_comments') && window.KDFakeNoTimeline) {
+          return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));
+        }
+        if (name === 'feed') return Promise.resolve(feed(args || {}));
+        if (name === 'post_comments') return Promise.resolve(postComments(args || {}));
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();
         if (!sess) return Promise.resolve(err('Sign in first'));

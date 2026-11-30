@@ -3,7 +3,7 @@
  * and desktop widths, and fails on any script error.
  *   node tools/test.js            run everything
  *   node tools/test.js --shots    also save screenshots to screenshots/
- *   --accounts, --programs, --updates, --goals   run only that part (after the logic checks)
+ *   --accounts, --programs, --updates, --goals, --timeline   run only that part (after the logic checks)
  * Exercise images are faked so tests never depend on the network. */
 const http = require('http');
 const fs = require('fs');
@@ -242,7 +242,10 @@ async function run(browser, base, name, viewport, touch) {
   check(await page.locator('.day.done').count() >= 1, 'Progress marks today as a workout day');
   await shot('7-progress');
   check(await page.evaluate(() => KD.workout.current) === null, 'No workout left in progress');
-  await page.click('#tabs a[data-view="settings"]');
+  check(await page.locator('#tabs a[data-view="settings"]').count() === 0 && await page.locator('#tabs a[data-view="friends"]').count() === 1, 'Tabs have Friends; Settings is not a tab');
+  await page.click('#tabs a[data-view="me"]');
+  await page.click('#settings-link');
+  await page.waitForSelector('.seg button[data-value="lb"]');
   await page.click('.seg button[data-value="lb"]');
   await page.evaluate(() => { location.hash = '#history'; });
   await page.locator('a.card.tap[href^="#history/"]').first().click();
@@ -1469,7 +1472,7 @@ async function overlay(browser, base) {
 
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Profile,This week,Dashboard,Settings', 'Tabs: Today, Profile, This week, Dashboard, Settings');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Friends,This week,Dashboard,Profile', 'Tabs: Today, Friends, This week, Dashboard, Profile');
   check(!(await visible('#mini-player')), 'No mini player without a workout');
 
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
@@ -1634,7 +1637,7 @@ async function stats(browser, base) {
   await page.evaluate(() => KD.athlete.save({ sex: 'male', weight_kg: 80, birth_year: 1990, goal: 'strength', experience: 'intermediate', days_per_week: 3, session_minutes: 60, equipment: ['barbell', 'dumbbell', 'none'] }));
   await page.evaluate(() => KD.nav.refresh());
   await page.waitForSelector('#viz-latest');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Profile,This week,Dashboard,Settings', 'Tabs: Today, Profile, This week, Dashboard, Settings');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Friends,This week,Dashboard,Profile', 'Tabs: Today, Friends, This week, Dashboard, Profile');
   check(await page.locator('#viz-latest .vz-flow path').count() > 3, 'The latest workout shows a small session-flow preview');
   check(await page.locator('#viz-others .vizchip').count() >= 5, 'Earlier workouts can be visualized too');
   check(await page.locator('#dashboard-kpis .kpi').count() === 4, 'Four headline numbers');
@@ -1698,7 +1701,7 @@ async function stats(browser, base) {
   await page.click('#tabs a[data-view="me"]');
   await page.waitForSelector('#friend-card');
   check(/12/.test(await page.textContent('#friend-card .sc-big')), 'Profile previews the card friends will see');
-  check(await page.locator('#share .switchrow').count() === 8, 'Each part of it has its own switch, body stats included');
+  check(await page.locator('#share .switchrow').count() === 7, 'Each part of it has its own switch, body stats included');
   check(await page.locator('#friend-card .fc-body').count() === 0, 'Height, weight and age are off until you turn them on');
   check(await page.locator('.switchrow[data-share="height"] input:checked').count() === 0 && /Not in your setup answers/.test(await page.textContent('.switchrow[data-share="height"]')), 'Height says when there is no answer yet');
   await page.click('.switchrow[data-share="weight"] input');
@@ -2032,6 +2035,236 @@ async function engine(browser, base) {
   check(lbv > 100 && Math.abs(lbv / 5 - Math.round(lbv / 5)) < 0.02, 'In pounds, weights go up in 5 lb steps (100 -> ' + lbv + ' lb)');
   await ctx.close();
 }
+async function timeline(browser, base) {
+  console.log('\nFriends timeline (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  const A = 'aaaaaaaa-0000-4000-8000-00000000000a', B = 'bbbbbbbb-0000-4000-8000-00000000000b', Cp = 'cccccccc-0000-4000-8000-00000000000c';
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const posts = [
+    { id: id(1), user_id: B, kind: 'workout', session_id: id(101), visibility: 'members', caption: 'Felt strong', created_at: iso(2 * 3600e3),
+      body: { v: 1, name: 'Leg day', seconds: 3000, sets: 12, volume_kg: 4200, exercises: [{ name: 'Barbell Squat', sets: 4, weight: 100, reps: 5, best: true }], more: 0 } },
+    { id: id(2), user_id: B, kind: 'goal_hit', goal_id: id(201), visibility: 'members', created_at: iso(3600e3), body: { title: 'Squat 100 kg', kind: 'lift', line: 'Hit on Monday' } },
+    { id: id(3), user_id: Cp, kind: 'workout', session_id: id(103), visibility: 'members', created_at: iso(1800e3), body: { name: 'Hidden profile workout' } },
+    { id: id(4), user_id: B, kind: 'workout', session_id: id(104), visibility: 'private', created_at: iso(1200e3), body: { name: 'Private of B' } }
+  ];
+  for (let i = 0; i < 24; i++) {
+    posts.push({ id: id(500 + i), user_id: B, kind: 'workout', session_id: id(600 + i), visibility: 'members', created_at: iso((3 + i) * 86400e3),
+      body: { v: 1, name: 'Older workout ' + i, seconds: 1800, sets: 6, volume_kg: 1000, exercises: [], more: 0 } });
+  }
+  const state = JSON.stringify({
+    tables: {
+      profiles: [
+        { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
+        { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: 'Squats on Mondays', avatar_path: null },
+        { id: Cp, display_name: 'Test User C', role: 'member', visibility: 'private', disabled: false, handle: null, bio: null, avatar_path: null }],
+      workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [{ user_id: B, height_cm: 180, weight_kg: 70, birth_year: 1995 }], programs: [],
+      user_settings: [{ user_id: B, prefs: {}, share: { streak: false, weight: true }, stamps: {} }], invites: [],
+      posts, likes: [], comments: [{ id: id(900), post_id: id(1), user_id: B, body: 'Thanks all', created_at: iso(5000e3) }],
+      profile_cards: [{ user_id: B, card: { workouts: 12, streak: 3, perWeek: 2, top: [{ name: 'Barbell Squat', weight: 100, reps: 5 }] } }]
+    },
+    invites: {}, users: {}
+  });
+  async function device(signedIn) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    await ctx.addInitScript((st) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', st); }, state);
+    if (signedIn) await ctx.addInitScript((a) => { if (!localStorage.getItem('fake-session')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: a, email: 'test.user.a@example.com' }, access_token: 'fake' })); }, A);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  const server = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables);
+  const shot = async (page, n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'timeline-' + n + '.png') }); };
+
+  // Signed out: the tab explains and links to sign in.
+  const out = await device(false);
+  await out.page.goto(base + '/#friends');
+  await out.page.waitForSelector('#feed-join');
+  check(/Sign in/.test(await out.page.textContent('#feed-join')), 'Signed out, Friends offers sign-in');
+  check(await out.page.locator('.post').count() === 0, 'Signed out, no posts are shown');
+  await out.ctx.close();
+
+  const { ctx, page } = await device(true);
+  await page.goto(base + '/#friends');
+  await page.waitForSelector('.post');
+  check(await page.locator('.post').count() === 20, 'Timeline loads one page of 20 posts');
+  const names = await page.locator('.post .post-title').allTextContents();
+  check(names[0] === 'Squat 100 kg' && names[1] === 'Leg day', 'Newest first: the goal hit, then the workout');
+  check(!names.some((n) => /Hidden profile|Private of B/.test(n)), 'Posts from private profiles and private posts never show');
+  check(/Felt strong/.test(await page.textContent('#feed')) && /New best/.test(await page.textContent('#feed')), 'A workout post shows its caption and a new best');
+  check(/top 100 kg x 5/.test(await page.textContent('[data-post="' + id(1) + '"]')), 'Exercises show the top set in your units');
+  await shot(page, '1-feed');
+  await page.locator('#feed-load-more').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelectorAll('.post').length === 26);
+  check(await page.locator('.post').count() === 26, 'Scrolling to the end loads the next page (26 in all)');
+  await page.waitForSelector('.feed-end');
+  check(new Set(await page.locator('.post').evaluateAll((l) => l.map((x) => x.dataset.post))).size === 26, 'Pages never repeat a post');
+
+  // Cheer: double-tap the card, then tap the heart to take it back.
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const legs = page.locator('[data-post="' + id(1) + '"]');
+  await legs.locator('.post-title').dblclick();
+  await page.waitForFunction((pid) => JSON.parse(localStorage.getItem('fake-server')).tables.likes.some((l) => l.post_id === pid), id(1));
+  check(await legs.locator('.pa.cheer.on').count() === 1 && (await legs.locator('.pa.cheer .pa-count').textContent()) === '1', 'Double-tap cheers the post (count 1)');
+  await legs.locator('.pa.cheer').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fake-server')).tables.likes.length === 0);
+  check(await legs.locator('.pa.cheer.on').count() === 0, 'Tapping the heart takes the cheer back');
+  await legs.locator('.pa.cheer').click();
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fake-server')).tables.likes.length === 1);
+  check(await legs.locator('.post-more').count() === 0, 'Someone else’s post has no options menu');
+
+  // Comments
+  await legs.locator('a.pa.comments').click();
+  await page.waitForSelector('#comments .comment');
+  check(/Thanks all/.test(await page.textContent('#comments')), 'A post shows its comments');
+  check(await page.locator('.post .pa.cheer.on').count() === 1, 'The post page keeps your cheer');
+  await page.fill('#comment-text', 'Great session!');
+  await page.click('#send-comment');
+  await page.waitForFunction(() => document.querySelectorAll('#comments .comment').length === 2);
+  const tables = await server(page);
+  check(tables.comments.length === 2 && tables.comments[1].user_id === A && tables.comments[1].body === 'Great session!', 'A comment is saved as you');
+  check((await page.locator('.post .pa.static .pa-count').textContent()) === '2', 'Comment count goes up');
+  await shot(page, '2-post');
+
+  // A friend card shows only what its owner switched on (applied on the server).
+  await page.locator('#comments .comment .c-name').first().click();
+  await page.waitForSelector('#friend-card');
+  const card = await page.textContent('#friend-card');
+  check(/Test User B/.test(card) && /12/.test(card) && /Squats on Mondays/.test(card), 'Friend card shows name, bio and workouts');
+  check(!/week streak/.test(card), 'A stat switched off (streak) is not on the friend card');
+  check(await page.locator('#fc-weight').count() === 1 && await page.locator('#fc-height').count() === 0, 'Body weight shows only because it was switched on; height stays hidden');
+  check(await page.locator('#person-feed .post').count() === 20 && await page.locator('#person-more').count() === 1, 'Their posts page 20 at a time');
+  check(await page.evaluate(() => KD.nav.parent(KD.nav.route())[0]) === 'friends' && await page.locator('.navbar .back, header.page .back, .navbar a').count() >= 1, 'Person sits under Friends with a back link');
+  await shot(page, '3-person');
+
+  // Share a workout from the finish screen.
+  await page.evaluate(async () => {
+    const t = await KD.plans.create({ name: 'Push day', items: [{ exercise_key: 'free-exercise-db:Barbell_Bench_Press_-_Medium_Grip', sets: 2, reps: 5 }] });
+    await KD.plans.start(t);
+    const it = KD.workout.current.items[0];
+    await KD.workout.logSet(it, { reps: 5, weight: 80, rir: 2 }, 0);
+    await KD.workout.logSet(it, { reps: 5, weight: 85, rir: 1 }, 1);
+  });
+  await page.goto(base + '/#workout/finish');
+  await page.waitForSelector('#share-workout');
+  check(await page.isChecked('#share-workout'), 'Share with friends is on by default');
+  await page.click('#share-box .switchrow');
+  check(!(await page.isChecked('#share-workout')) && await page.locator('input[name="caption"]').isHidden(), 'The switch turns sharing off for this workout (caption hides)');
+  await page.click('#share-box .switchrow');
+  await page.fill('input[name="caption"]', 'New bench best');
+  await page.fill('textarea[name="notes"]', 'private note about my shoulder');
+  await shot(page, '4-finish');
+  await page.click('#save-workout');
+  await page.waitForSelector('header.page.done');
+  await page.evaluate(() => KD.sync.run());
+  let t2 = await server(page);
+  const mine = t2.posts.filter((p) => p.user_id === A);
+  check(mine.length === 1 && mine[0].visibility === 'members' && mine[0].caption === 'New bench best', 'The workout posts once, shared, with its caption');
+  check(mine[0].id === mine[0].session_id && t2.sessions.some((s) => s.id === mine[0].session_id), 'The post is the workout’s own (same id), uploaded after it');
+  const bodyText = JSON.stringify(mine[0].body);
+  check(!/shoulder|effort|rir|notes|weight_kg/.test(bodyText) && mine[0].body.exercises[0].weight === 85 && mine[0].body.sets === 2, 'Post body has the sets and top weight, never notes, effort or ratings');
+  await page.waitForFunction(() => (JSON.parse(localStorage.getItem('fake-server')).tables.profile_cards || []).some((c) => c.user_id === 'aaaaaaaa-0000-4000-8000-00000000000a'), null, { timeout: 8000 }).catch(() => {});
+  t2 = await server(page);
+  const myCard = (t2.profile_cards || []).filter((c) => c.user_id === A)[0];
+  check(myCard && myCard.card.workouts === 1 && !('weight_kg' in myCard.card) && !('height_cm' in myCard.card) && !('age' in myCard.card), 'Your card is saved for friends, without body stats');
+
+  // History detail: one switch makes it private.
+  check(await page.locator('#history-share-switch').isChecked(), 'The workout summary says it is shared');
+  await page.click('#history-share .switchrow');
+  await page.waitForFunction(() => /Only you/.test(document.querySelector('#history-share .sw-sub').textContent));
+  await page.evaluate(async () => { await KD.sync.run({ pull: false }); await KD.sync.run({ pull: false }); });
+  t2 = await server(page);
+  check(t2.posts.filter((p) => p.user_id === A)[0].visibility === 'private', 'Making it private updates the server');
+  await page.click('#tabs a[data-view="friends"]');
+  await page.waitForSelector('.post');
+  check(!/Push day/.test(await page.textContent('#feed')), 'A private post is not on the timeline');
+  await page.evaluate((a) => { location.hash = '#person/' + a; }, A);
+  await page.waitForSelector('#person-feed .post.private');
+  check(/Only you/.test(await page.textContent('#person-feed .post.private')), 'Your own page shows your private post, marked Only you');
+  await page.click('#person-feed .post.private .post-more');
+  await page.click('.sheet [data-action="visibility"]');
+  await page.waitForFunction(() => !document.querySelector('#person-feed .post.private'));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  t2 = await server(page);
+  check(t2.posts.filter((p) => p.user_id === A)[0].visibility === 'members', 'The post menu shares it again');
+  await page.click('#tabs a[data-view="friends"]');
+  await page.waitForFunction(() => /Push day/.test(document.querySelector('#feed').textContent));
+  check((await page.locator('.post .post-title').first().textContent()) === 'Push day', 'Your shared workout tops the timeline');
+
+  // Remove a post: gone from the server, the workout stays.
+  await page.click('.post .post-more');
+  await page.click('.sheet [data-action="remove"]');
+  await page.click('.sheet [data-action="confirm"]');
+  await page.waitForFunction(() => !/Push day/.test(document.querySelector('#feed').textContent));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  t2 = await server(page);
+  check(!t2.posts.some((p) => p.user_id === A) && t2.sessions.length === 1, 'Remove from timeline deletes the post, not the workout');
+
+  // Settings now open from the gear on Profile.
+  await page.click('#tabs a[data-view="me"]');
+  await page.click('#settings-link');
+  await page.waitForSelector('#export');
+  check(KD_tab(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view')) === 'me', 'Settings sits under Profile');
+
+  // A database without 009: a clear message, nothing breaks.
+  await page.evaluate(() => { window.KDFakeNoTimeline = true; KD.social.forget(); location.hash = '#friends'; });
+  await page.waitForSelector('#feed-error');
+  check(/database update/.test(await page.textContent('#feed-error')), 'Before the SQL update, Friends says the database needs updating');
+  await page.evaluate(() => { window.KDFakeNoTimeline = false; });
+  await page.click('#feed-error button');
+  await page.waitForSelector('.post');
+  check(await page.locator('.post').count() === 20, 'Try again loads the timeline');
+
+  // A post of your own words.
+  check(await page.locator('#post-note').isHidden(), 'The Post button shows once you start writing');
+  await page.click('#note-text');
+  await page.fill('#note-text', 'Who is in for Saturday?');
+  await page.click('#post-note');
+  await page.waitForFunction(() => (document.querySelector('.post .post-note') || {}).textContent === 'Who is in for Saturday?');
+  t2 = await server(page);
+  const note = t2.posts.filter((p) => p.user_id === A && p.kind === 'note')[0];
+  check(note && note.caption === 'Who is in for Saturday?' && note.session_id === null && note.visibility === 'members', 'A note posts to the timeline as you, not tied to a workout');
+  check((await page.locator('.post').first().getAttribute('data-kind')) === 'note', 'Your note tops the timeline');
+  await shot(page, '5-note');
+  await page.click('.post .post-more');
+  check(await page.locator('.sheet [data-action="open-workout"]').count() === 0, 'A note has no Open workout');
+  await page.click('.sheet [data-action="remove"]');
+  await page.click('.sheet [data-action="confirm"]');
+  await page.waitForFunction(() => !document.querySelector('.post .post-note'));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  t2 = await server(page);
+  check(!t2.posts.some((p) => p.kind === 'note'), 'Deleting a note removes it from the server');
+
+  // Settings: post finished workouts only when you choose.
+  await page.evaluate(() => { location.hash = '#settings'; });
+  await page.waitForSelector('.seg button[data-value="choose"]');
+  check(await page.locator('.seg button[data-value="auto"].on').count() === 1, 'Workouts post automatically by default');
+  await page.click('.seg button[data-value="choose"]');
+  await page.waitForFunction(() => KD.prefs.get('share').activity === false);
+  await page.evaluate(async () => {
+    const t = await KD.plans.create({ name: 'Quiet day', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 1, reps: 10 }] });
+    await KD.plans.start(t);
+    await KD.workout.logSet(KD.workout.current.items[0], { reps: 10 }, 0);
+  });
+  await page.goto(base + '/#workout/finish');
+  await page.waitForSelector('#share-workout');
+  check(!(await page.isChecked('#share-workout')), 'With Only if I choose, the finish screen starts with sharing off');
+  await page.click('#save-workout');
+  await page.waitForSelector('header.page.done');
+  await page.evaluate(() => KD.sync.run());
+  t2 = await server(page);
+  check(!t2.posts.some((p) => p.user_id === A), 'and the workout is not posted');
+
+  check(errors.length === 0, 'No script errors in the timeline' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+function KD_tab(v) { return v; }
 function KD_round(n) { return Math.round(n * 10) / 10; }
 
 (async () => {
@@ -2048,6 +2281,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--goals')) { await goals(browser, base); return; }
+    if (process.argv.includes('--timeline')) { await timeline(browser, base); return; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
@@ -2061,6 +2295,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await overlay(browser, base);
     await stats(browser, base);
     await goals(browser, base);
+    await timeline(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

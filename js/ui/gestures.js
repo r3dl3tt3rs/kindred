@@ -3,8 +3,9 @@
  *   Swipe back      drag right anywhere on a screen that has a back; the page
  *                   follows your finger and lets go like iOS. Only in the
  *                   installed app (Safari and Android have their own back).
- *   Pull to refresh pull down at the top of Today, Progress, Program, Account
- *                   and Invites: syncs, then redraws.
+ *   Pull to refresh pull down at the top of Today, Friends (and a post or a
+ *                   person), Progress, Program, Account and Invites: syncs,
+ *                   then redraws.
  *   KD.gestures.longPress(el, fn)   press and hold (or right click)
  *   KD.gestures.doubleTap(el, fn)   two quick taps
  *   KD.gestures.swipe(el, { left, right })   a horizontal flick on one element
@@ -216,7 +217,7 @@
   }
 
   /* ---------- Pull to refresh ---------- */
-  var PULL_VIEWS = { today: true, week: true, history: true, program: true, account: true, invites: true };
+  var PULL_VIEWS = { today: true, week: true, history: true, program: true, account: true, invites: true, friends: true, post: true, person: true };
   var ptr, pull = null, busy = false;
   var PULL_AT = 70;
 

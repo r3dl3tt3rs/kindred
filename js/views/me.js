@@ -3,8 +3,8 @@
  * The editor for name, handle, bio and photo is #profile. What friends see is
  * your stats card (KD.insights.card) with each part switchable here (prefs
  * 'share'). Height, weight and age come from the setup answers and are off
- * until switched on. Nothing is shared until the timeline exists; the
- * switches are ready for it. Goals (#goals) sit here too: they are yours,
+ * until switched on. The server applies the switches (member_cards,
+ * supabase/009_timeline.sql). Settings open from the gear. Goals (#goals) sit here too: they are yours,
  * and shared with members unless you make one private. */
 (function () {
   var KD = window.KD;
@@ -19,29 +19,23 @@
       h('input.switch', { type: 'checkbox', checked: on, name: 'share-' + item.id, onchange: function (e) { onchange(e.target.checked); } }));
   }
 
-  /* The card a friend would see. */
+  /* The card a friend would see (drawn by KD.friendCard, js/ui/post.js). */
   function friendCard(prof, st, sh, athlete) {
-    var c = KD.insights.card(st, sh, athlete);
-    var u = KD.prefs.get('units');
-    var nums = [];
-    if (c && c.workouts != null) nums.push(h('div', h('div.v', String(c.workouts)), h('div.k', 'workouts')));
-    if (c && c.streak != null) nums.push(h('div', h('div.v', String(c.streak)), h('div.k', 'week streak')));
-    if (c && c.perWeek != null) nums.push(h('div', h('div.v', String(c.perWeek)), h('div.k', 'a week')));
-    var body = [];
-    if (c.height_cm) body.push(h('span.chip#fc-height', KD.units.formatHeight(c.height_cm, u)));
-    if (c.weight_kg) body.push(h('span.chip#fc-weight', KD.units.format(c.weight_kg, u)));
-    if (c.age) body.push(h('span.chip#fc-age', c.age + ' years old'));
     var priv = prof && prof.visibility === 'private';
-    return h('div.card.statcard.friendcard#friend-card',
-      h('div.row', KD.avatar(prof),
-        h('div.grow', h('div.sc-name', (prof && prof.display_name) || 'You'), prof && prof.handle ? h('div.sub', '@' + prof.handle) : null),
-        h('span.badge' + (priv ? '' : '.best'), priv ? 'Only you' : prof ? 'Members' : 'Preview')),
-      prof && prof.bio ? h('p.small.bio', prof.bio) : null,
-      body.length ? h('div.chips.fc-body', body) : null,
-      nums.length ? h('div.sc-big', nums) : h('p.small.muted', st ? 'No stats shown.' : 'Your stats appear here after your first workout.'),
-      c.top.length ? h('div.sc-lifts', c.top.map(function (t) {
-        return h('div.sc-lift', h('span', t.name), h('strong', KD.units.format(t.weight, u) + ' x ' + t.reps));
-      })) : null);
+    return KD.friendCard(prof, KD.insights.card(st, sh, athlete), {
+      badge: priv ? 'Only you' : prof ? 'Members' : 'Preview', best: !priv,
+      none: st ? 'No stats shown.' : 'Your stats appear here after your first workout.' });
+  }
+
+  function gear() {
+    var NS = 'http://www.w3.org/2000/svg';
+    var svg = document.createElementNS(NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('aria-hidden', 'true');
+    var p = document.createElementNS(NS, 'path');
+    p.setAttribute('d', 'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 2.3l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 0 1-1.7 1l-.3 2H12h-4.1l-.3-2a7.6 7.6 0 0 1-1.7-1l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 0 1 0-2l-1.6-1.2 2-3.4 1.9.7a7.6 7.6 0 0 1 1.7-1l.3-2h8.2l.3 2a7.6 7.6 0 0 1 1.7 1l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 0 1 0 2z');
+    svg.appendChild(p);
+    return svg;
   }
 
   function shareList(items, sh, redraw) {
@@ -66,6 +60,7 @@
 
         // Who you are.
         main.appendChild(h('header.page.mehead',
+          h('a.gear#settings-link', { href: '#settings', 'aria-label': 'Settings' }, gear()),
           h('div.me-top', KD.avatar(prof, 'big'),
             h('div.grow', h('h1#me-name', (prof && prof.display_name) || 'Your profile'),
               prof && prof.handle ? h('div.sub', '@' + prof.handle) : h('div.sub', member ? 'Add a handle so friends can find you' : 'Sign in to set up a profile friends can see'))),
@@ -97,10 +92,10 @@
           cardBox.appendChild(friendCard(prof, st, sh, a));
         }
         main.appendChild(h('section#share',
-          h('h3', 'What friends will see'),
-          h('p.sub', 'Friends are not on Kindred yet, so nothing is shared. When they join, this card is what they see. Switch off anything you want to keep to yourself.'),
+          h('h3', 'What friends see'),
+          h('p.sub', 'Members see this card when they tap your name on the Friends timeline. Switch off anything you want to keep to yourself.'),
           cardBox,
-          shareList(KD.config.shareItems.filter(function (it) { return !it.body; }), sh, redraw),
+          shareList(KD.config.shareItems.filter(function (it) { return !it.body && !it.settings; }), sh, redraw),
           h('h4.sw-head', 'Body stats'),
           h('p.small', 'Off unless you turn them on. Change the numbers in your setup answers.'),
           shareList(KD.config.shareItems.filter(function (it) { return it.body; }).map(function (it) {

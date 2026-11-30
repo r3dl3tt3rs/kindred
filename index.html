@@ -20,10 +20,10 @@
     <main id="main" aria-live="polite"></main>
     <nav id="tabs" aria-label="Main">
       <a href="#today" data-view="today"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg><span>Today</span></a>
-      <a href="#me" data-view="me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.5-8 5.5V21h16v-1.5c0-3-3.6-5.5-8-5.5z"/></svg><span>Profile</span></a>
+      <a href="#friends" data-view="friends"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm8 0a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM9 13c-4 0-7 2.2-7 5v2h14v-2c0-2.8-3-5-7-5zm8 0c-.6 0-1.2.1-1.7.2 1.6 1.1 2.7 2.7 2.7 4.8v2h4v-2c0-2.8-2.2-5-5-5z"/></svg><span>Friends</span></a>
       <a href="#week" data-view="week"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zM5 9v10h14V9zm2 2h3v3H7zm5 0h3v3h-3z"/></svg><span>This week</span></a>
       <a href="#dashboard" data-view="dashboard"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z"/></svg><span>Dashboard</span></a>
-      <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.4 2.3l1.6 1.2-2 3.4-1.9-.7a7.6 7.6 0 0 1-1.7 1l-.3 2H12h-4.1l-.3-2a7.6 7.6 0 0 1-1.7-1l-1.9.7-2-3.4 1.6-1.2a7.7 7.7 0 0 1 0-2l-1.6-1.2 2-3.4 1.9.7a7.6 7.6 0 0 1 1.7-1l.3-2h8.2l.3 2a7.6 7.6 0 0 1 1.7 1l1.9-.7 2 3.4-1.6 1.2a7.7 7.7 0 0 1 0 2z"/></svg><span>Settings</span></a>
+      <a href="#me" data-view="me"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.5-8 5.5V21h16v-1.5c0-3-3.6-5.5-8-5.5z"/></svg><span>Profile</span></a>
     </nav>
     <div id="version" hidden></div>
   </div>
@@ -45,6 +45,7 @@
   <script src="js/logic/schedule.js"></script>
   <script src="js/logic/insights.js"></script>
   <script src="js/logic/goals.js"></script>
+  <script src="js/logic/posts.js"></script>
   <script src="js/ui/el.js"></script>
   <script src="js/ui/feedback.js"></script>
   <script src="js/ui/week.js"></script>
@@ -52,6 +53,7 @@
   <script src="js/ui/gestures.js"></script>
   <script src="js/ui/sheet.js"></script>
   <script src="js/ui/player.js"></script>
+  <script src="js/ui/post.js"></script>
   <script src="js/features/library/free-exercise-db.js"></script>
   <script src="js/features/library.js"></script>
   <script src="js/features/workout.js"></script>
@@ -59,6 +61,7 @@
   <script src="js/features/athlete.js"></script>
   <script src="js/features/programs.js"></script>
   <script src="js/features/goals.js"></script>
+  <script src="js/features/social.js"></script>
   <script src="js/features/sync.js"></script>
   <script src="js/features/account.js"></script>
   <script src="js/views/today.js"></script>
@@ -80,6 +83,9 @@
   <script src="js/views/me.js"></script>
   <script src="js/views/dashboard.js"></script>
   <script src="js/views/viz.js"></script>
+  <script src="js/views/friends.js"></script>
+  <script src="js/views/post.js"></script>
+  <script src="js/views/person.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>
