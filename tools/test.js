@@ -1439,6 +1439,9 @@ async function early(browser, base) {
 
   await go('#history', '.week');
   check(/1 of 3 done/.test(await page.locator('.week').nth(1).textContent()), 'Progress counts it for this week');
+  await go('#dashboard', '.chart-readout');
+  const readout = await page.locator('.chart-readout').first().textContent();
+  check(/^This week: 1 workout/.test(readout), 'The Dashboard counts it for this week too (' + readout + ')');
 
   // Next Monday, nothing else done: only the two not done are missed.
   await page.clock.setFixedTime(at(2026, 12, 7));
@@ -2224,6 +2227,11 @@ async function timeline(browser, base) {
   // A post of your own words.
   check(await page.locator('#post-note').isHidden(), 'The Post button shows once you start writing');
   await page.click('#note-text');
+  check(await page.evaluate(() => document.body.classList.contains('kb-open')) && await page.locator('#tabs').isHidden(), 'While typing, the tab bar steps aside (keyboard up)');
+  const y0 = await page.evaluate(() => window.scrollY);
+  await page.keyboard.type('Line one\nLine two\nLine three');
+  check(await page.evaluate(() => window.scrollY) === y0 && await page.evaluate(() => document.querySelector('#note-text').offsetHeight > 60), 'The box grows as you type and the page holds still');
+  await page.fill('#note-text', '');
   await page.fill('#note-text', 'Who is in for Saturday?');
   await page.click('#post-note');
   await page.waitForFunction(() => (document.querySelector('.post .post-note') || {}).textContent === 'Who is in for Saturday?');
@@ -2240,6 +2248,13 @@ async function timeline(browser, base) {
   await page.evaluate(() => KD.sync.run({ pull: false }));
   t2 = await server(page);
   check(!t2.posts.some((p) => p.kind === 'note'), 'Deleting a note removes it from the server');
+  check(await page.evaluate(() => !document.body.classList.contains('kb-open')) && await page.locator('#tabs').isVisible(), 'After posting, the tab bar is back');
+  // Leaving a screen while typing puts the keyboard away and brings the tabs back.
+  await page.click('#note-text');
+  await page.evaluate(() => { location.hash = '#dashboard'; });
+  await page.waitForSelector('#dashboard-title');
+  await page.waitForTimeout(150);
+  check(await page.evaluate(() => !document.body.classList.contains('kb-open') && document.activeElement === document.body) && await page.locator('#tabs').isVisible(), 'Leaving a screen while typing closes the keyboard; the tabs come back');
 
   // Settings: post finished workouts only when you choose.
   await page.evaluate(() => { location.hash = '#settings'; });

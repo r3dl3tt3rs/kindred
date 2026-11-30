@@ -1087,3 +1087,9 @@ html, body { overflow-x: clip; }
 .note-composer .nc-foot { display: none; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .note-composer.open .nc-foot { display: flex; }
 .post-note { margin: 0; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+/* Keyboard up (js/ui/keyboard.js): tabs and the mini player step aside, like a native app. */
+@media (pointer: coarse) {
+  body.kb-open #tabs, body.kb-open #mini-player { display: none; }
+  body.kb-open .composer { bottom: 8px; }
+}
+.toggle input.switch { width: 46px; height: 28px; }

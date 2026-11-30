@@ -208,6 +208,18 @@
       return out;
     },
 
+    /* { session id: planned day key } for program workouts done on another
+     * day, so week counts put them in their planned week. */
+    plannedDays: function (p, st) {
+      var out = {};
+      if (!p || !st) return out;
+      var cal = R.calendar(p, st);
+      Object.keys(cal).forEach(function (date) {
+        cal[date].forEach(function (e) { if (e.session && e.when) out[e.session.id] = date; });
+      });
+      return out;
+    },
+
     /* The calendar as week strip marks: { day key: class }. 'early' and 'late'
      * mean the day's workout is done, on another day; 'covered' done that day. */
     marks: function (cal) {

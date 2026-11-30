@@ -98,7 +98,7 @@
             KD.haptic();
           }, function (e) { KD.toast(e.message); }).then(function () { send.disabled = false; });
         } }, 'Send');
-        box.addEventListener('input', function () { box.style.height = ''; box.style.height = Math.min(140, box.scrollHeight) + 'px'; });
+        KD.autosize(box, 140);
         main.appendChild(h('div.composer', box, send));
         return load();
       }, function (e) {
