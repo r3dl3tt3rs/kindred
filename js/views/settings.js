@@ -83,6 +83,7 @@
 
         main.appendChild(h('section',
           h('h3', 'About'),
+          KD.brand.lockup({ small: true }),
           h('p.sub', 'Kindred version ' + KD.VERSION),
           h('p.attribution', KD.library.meta ? KD.library.meta.attribution : 'Exercise data from Free Exercise DB, public domain.'),
           h('button.btn.wide', { onclick: function () { KD.update.check(true); } }, 'Check for updates')));

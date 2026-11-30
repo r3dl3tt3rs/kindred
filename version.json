@@ -1,4 +1,4 @@
 {
-  "version": "0.16.1",
-  "notes": "Fixes: the tab bar no longer floats after typing, the page holds still while you write a post, and a program workout done early counts for its planned week on the Dashboard."
+  "version": "0.17.0",
+  "notes": "New look: the High five K icon and \"Lift each other.\" A missed workout offers to move to another day, and wins and cheers speak in Kindred's voice."
 }

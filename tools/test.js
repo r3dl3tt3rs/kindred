@@ -1378,6 +1378,70 @@ async function weekly(browser, base) {
 
 /* A program workout done early (Monday's, on the Sunday before) counts for
  * its planned day everywhere, and says when it was done. */
+const KD_WIN = ['Hell yeah', 'Killing it', 'LFG'];
+
+async function slipped(browser, base) {
+  console.log('\nA program workout whose day slipped by, and the brand (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `slipped-${n}.png`), fullPage: true }); };
+  const at = (y, m, d, hr) => new Date(y, m - 1, d, hr || 10);
+
+  // Sunday 29 November: a Monday, Wednesday, Friday program from Monday.
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'beginner',
+    days_per_week: 3, session_minutes: 45, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await page.evaluate(() => { location.hash = '#program/preview'; });
+  await page.waitForSelector('#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+  const name = await page.evaluate(() => KD.programs.active().then((p) => p.data.phase.days[0].name));
+
+  // Thursday: Monday's workout slipped by. Today offers Thursday to Sunday.
+  await page.clock.setFixedTime(at(2026, 12, 3));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#slipped');
+  await shot(1);
+  const txt = await page.textContent('#slipped');
+  check(txt.includes(name + ' slipped by. Move it to another day this week?'), 'Today says the workout slipped by and offers to move it');
+  check(await page.locator('#slipped .chip').count() === 4, 'It offers today through Sunday (4 days)');
+  check(await page.locator('#slip-pass').count() === 1, 'And a way to let it go');
+  // Not this week: fresh start on Monday, and the offer goes away.
+  await page.click('#slip-pass');
+  await page.waitForSelector('#slipped-let');
+  check(/New week, fresh start on Monday\./.test(await page.textContent('#slipped-let')), 'Letting it go says new week, fresh start on Monday');
+  check(await page.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /No problem\. New week, fresh start on Monday\./.test(t.textContent))), 'With a toast');
+  check(await page.locator('#slipped').count() === 0, 'The offer does not come back');
+
+  // Changed their mind (the choice is a synced pref): move it to today.
+  await page.evaluate(() => KD.prefs.set('letSlide', '').then(() => KD.nav.refresh()));
+  await page.waitForSelector('#slipped');
+  await page.click('#slipped .chip[data-day="2026-12-03"]');
+  await page.waitForSelector('#program-card');
+  await page.waitForTimeout(300);
+  check(await page.locator('#slipped').count() === 0, 'Moving it to today clears the offer');
+  check(/Up next · today/.test(await page.textContent('#program-card')), 'The workout is now up next today');
+
+  // The brand: lockup in About, the new icon, and lines picked the same way each time.
+  await page.evaluate(() => { location.hash = '#settings'; });
+  await page.waitForSelector('#brand');
+  check(/Lift each other\./.test(await page.textContent('#brand')) && /Fitness for you and your people\./.test(await page.textContent('#brand')), 'About shows the tagline and the line under it');
+  const icon = await page.evaluate(() => fetch('icons/icon.svg').then((r) => r.text()));
+  check(/#ff6a3d/.test(icon) && /#15161a/.test(icon), 'The app icon is the High five K');
+  const v = await page.evaluate(() => [KD.voice.pick('win', 'goal-a'), KD.voice.pick('win', 'goal-a'), KD.voice.pick('props', 'post-b')]);
+  check(v[0] === v[1] && KD_WIN.includes(v[0]), 'A win line is picked the same way every time (' + v[0] + ')');
+  check(/\.$/.test(v[2]), 'Cheer nudges are full sentences (' + v[2] + ')');
+  check(!errors.length, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function early(browser, base) {
   console.log('\nA program workout done early (phone)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -1861,14 +1925,14 @@ async function goals(browser, base) {
   }
   await page.click('#player-sheet #done-set');
   await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /Goal hit/.test(t.textContent)), null, { timeout: 4000 }).catch(() => {});
-  check(await page.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /Goal hit: Barbell Squat: 225 lb x 5/.test(t.textContent))), 'Logging the set that hits it says so mid-workout');
+  check(await page.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /(Hell yeah|Killing it|LFG)\. Goal hit: Barbell Squat: 225 lb x 5/.test(t.textContent))), 'Logging the set that hits it says so mid-workout');
   const hit = await page.evaluate((id) => KD.goals.get(id), liftId);
   check(hit.status === 'achieved' && hit.achieved_at && hit.public.pct === 1, 'The goal is marked hit, with when');
   await page.goto(base + '/#workout/finish');
   await page.waitForSelector('#save-workout');
   await page.click('#save-workout');
   await page.waitForSelector('.goalhit');
-  check(/Goal hit/.test(await page.textContent('.goalhit')) && /friends can cheer/.test(await page.textContent('.goalhit')), 'The workout summary celebrates the goal');
+  check(/Goal hit/.test(await page.textContent('.goalhit')) && /(Hell yeah|Killing it|LFG)\. Applause incoming\./.test(await page.textContent('.goalhit')), 'The workout summary celebrates the goal, in Kindred\'s voice');
   await shot('4-summary');
   await page.click('.goalhit');
   await page.waitForSelector('#goal-hero.party');
@@ -2292,7 +2356,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await engine(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
-    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); return; }
+    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--goals')) { await goals(browser, base); return; }
@@ -2307,6 +2371,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await programs(browser, base);
     await weekly(browser, base);
     await early(browser, base);
+    await slipped(browser, base);
     await overlay(browser, base);
     await stats(browser, base);
     await goals(browser, base);

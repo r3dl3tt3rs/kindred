@@ -72,7 +72,7 @@
       h('div.gp-title', g.title),
       h('div.gbar', h('span', { style: { width: Math.round(v.pct * 100) + '%' } })),
       h('div.small', v.share),
-      hit ? h('div.gp-cheer', h('span.gp-heart', { 'aria-hidden': 'true' }, '♥'), h('span', 'Friends cheer this with a double tap once the timeline opens.')) : null);
+      hit ? h('div.gp-cheer', h('span.gp-heart', { 'aria-hidden': 'true' }, '♥'), h('span', 'Friends cheer this with a double tap on the timeline.')) : null);
   }
 
   /* Celebration card for the workout summary. */
@@ -80,7 +80,7 @@
     return h('a.card.tap.goalhit', { href: KD.nav.href('goal', g.id, { hit: 1 }), dataset: { goal: g.id } },
       h('div.gh-burst', { 'aria-hidden': 'true' }, ring(1, true, 'big')),
       h('div.grow', h('div.label', 'Goal hit'), h('div.title', g.title),
-        h('div.sub', g.visibility === 'private' ? 'Private: only you see it.' : 'Shared: friends can cheer it on the timeline.')),
+        h('div.sub', KD.voice.pick('win', g.id) + '. ' + (g.visibility === 'private' ? 'Private: only you see it.' : 'Applause incoming.'))),
       h('span.chev', '›'));
   }
 
@@ -361,7 +361,7 @@
         hit && party ? confetti() : null,
         ring(v.pct, v.done, 'big'),
         hit ? h('div.label.gh-label', 'Goal hit') : null,
-        h('div.gh-line#goal-line', hit ? 'You did it. ' + v.line + '.' : v.line),
+        h('div.gh-line#goal-line', hit ? KD.voice.win(g.id, v.line, g.visibility !== 'private').trim() : v.line),
         h('div.small.muted#goal-meta', meta(g, ctx.now)));
       main.appendChild(hero);
       if (hit && party) KD.haptic('success');

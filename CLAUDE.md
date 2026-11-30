@@ -157,6 +157,14 @@ until then everything is local on the device.
   `member_cards`, which applies the share switches on the server; the phone
   saves only workouts, streak, workouts a week and top lifts to
   `profile_cards`. Likes are cheers (double-tap).
+- Brand (`js/ui/brand.js`): the High five K icon (`icons/icon.svg`; PNGs from
+  `node tools/make-icons.js`), the name, "Lift each other." and "Fitness for
+  you and your people." on sign in, join and About. Voice: the friend who
+  spots you; hype for real wins, never corny. Rotating lines live in
+  `KD.config.voice` and are picked by id (`KD.voice.pick`, `js/logic/voice.js`)
+  so one moment always reads the same. A program workout whose day slipped by
+  offers to move to a day left this week, or "Not this week" (prefs
+  `letSlide`); never a skip.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.

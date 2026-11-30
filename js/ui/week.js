@@ -48,7 +48,7 @@
       var n = ph.notice;
       if (n && n.week === pos.week - 1 && S.monday(Date.parse(n.at)) === S.monday(now)) {
         lines.push('Week ' + (n.week + 1) + ' wrapped up' + (n.missed ? ' with ' + n.missed + ' workout' + (n.missed === 1 ? '' : 's') + ' missed' : '') +
-          '. Week ' + (pos.week + 1) + ' is built from what you logged.');
+          '. ' + (n.missed ? 'New week, fresh start. ' : '') + 'Week ' + (pos.week + 1) + ' is built from what you logged.');
       }
       if (!lines.length) return null;
       return h('div.notice.soft.reminder#week-reminder', lines.map(function (l) { return h('p', l); }));

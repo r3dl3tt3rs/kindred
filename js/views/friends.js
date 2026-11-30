@@ -21,7 +21,7 @@
     var signed = C.state.user;
     main.appendChild(h('div.card.feed-join#feed-join',
       h('div.title', signed ? 'Join Kindred to see your friends' : 'Your friends are here'),
-      h('p.sub', signed ? 'You are signed in. Enter your invite code to join and see the timeline.'
+      h('p.sub', signed ? 'You are signed in. Got a code from a friend? Drop it in to join and see the timeline.'
         : 'Sign in to see your friends’ workouts, cheer them on and share your own. Kindred is invite only.'),
       h('a.btn.primary.wide#feed-signin', { href: '#account' }, signed ? 'Enter invite code' : 'Sign in or join')));
   }

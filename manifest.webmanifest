@@ -1,7 +1,7 @@
 {
   "name": "Kindred",
   "short_name": "Kindred",
-  "description": "Train, log and cheer each other on.",
+  "description": "Lift each other. Fitness for you and your people.",
   "start_url": "./#today",
   "scope": "./",
   "display": "standalone",

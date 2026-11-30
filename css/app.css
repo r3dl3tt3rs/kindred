@@ -1058,6 +1058,7 @@ html, body { overflow-x: clip; }
 .pa.cheer.on { color: var(--accent); }
 .pa.cheer.on svg { fill: currentColor; }
 .pa.cheer.pop svg { animation: kd-heart-pop .35s ease; }
+.pa-hint { margin-left: auto; align-self: center; font-size: 13px; color: var(--muted); padding-right: 6px; text-align: right; }
 @keyframes kd-heart-pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
 .post-burst { position: absolute; left: 50%; top: 45%; width: 96px; height: 96px; margin: -48px 0 0 -48px; pointer-events: none; opacity: 0; }
 .post-burst svg { width: 100%; height: 100%; fill: var(--accent); filter: drop-shadow(0 4px 12px rgba(0,0,0,.25)); }
@@ -1087,6 +1088,19 @@ html, body { overflow-x: clip; }
 .note-composer .nc-foot { display: none; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .note-composer.open .nc-foot { display: flex; }
 .post-note { margin: 0; font-size: 17px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+
+/* Brand lockup (js/ui/brand.js) */
+.brand { display: flex; align-items: center; gap: 16px; margin: 8px 0 20px; }
+.brand-mark { width: 64px; height: 64px; border-radius: 15px; flex: none; }
+.brand-name { color: var(--text); font-size: 30px; font-weight: 850; letter-spacing: -.03em; line-height: 1; }
+.brand-tag { font-size: 17px; font-weight: 750; color: var(--accent); margin-top: 4px; }
+.brand-line { font-size: 14px; color: var(--muted); margin-top: 2px; }
+.brand.small { margin: 4px 0 10px; gap: 12px; }
+.brand.small .brand-mark { width: 44px; height: 44px; border-radius: 10px; }
+.brand.small .brand-name { font-size: 22px; }
+.brand.small .brand-tag { font-size: 15px; margin-top: 2px; }
+.slip-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
+.slipped .link { padding-left: 0; }
 /* Keyboard up (js/ui/keyboard.js): tabs and the mini player step aside, like a native app. */
 @media (pointer: coarse) {
   body.kb-open #tabs, body.kb-open #mini-player { display: none; }
