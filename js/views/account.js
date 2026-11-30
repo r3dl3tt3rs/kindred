@@ -121,6 +121,7 @@
       h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only.'),
       h('p#drop-code', 'Got a code from a friend? Drop it here. It is not the code from the sign-in email.'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
+      h('p.hint#join-usage-note', 'Kindred records how the app is used, to make it better. Never what you write.'),
       h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
       h('button.link', { onclick: signOut }, 'Sign out'),
       h('button.link#delete-account', { onclick: function (e) { deleteAccount(e.currentTarget); } }, 'Delete my sign-in')));

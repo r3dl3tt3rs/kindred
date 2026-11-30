@@ -67,6 +67,7 @@
       }, fields || {}));
       t.items = t.items.map(normItem);
       refresh(t);
+      KD.usage && KD.usage.track('plan_create', { exercises: t.items.length });
       return KD.db.put('workout_templates', t);
     },
 

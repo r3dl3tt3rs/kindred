@@ -85,6 +85,7 @@
       if (!uid) return Promise.reject(new Error('Sign in first.'));
       if (!!row.liked === !!on) return Promise.resolve(row);
       row.liked = !!on;
+      if (on) KD.usage && KD.usage.track('cheer', { own: row.user_id === uid });
       row.like_count = Math.max(0, row.like_count + (on ? 1 : -1));
       var q = on ? sb().from('likes').insert({ post_id: row.id, user_id: uid })
         : sb().from('likes').delete().eq('post_id', row.id).eq('user_id', uid);
@@ -116,6 +117,7 @@
       if (!body) return Promise.reject(new Error('Write something first.'));
       var row = { id: KD.util.uuid(), post_id: postId, user_id: me(), body: body };
       return sb().from('comments').insert(row).then(check).then(function () {
+        KD.usage && KD.usage.track('comment');
         var p = KD.cloud.state.profile || {};
         return Object.assign(row, { created_at: KD.util.nowIso(), author_name: p.display_name, author_handle: p.handle, author_avatar: p.avatar_path });
       });
@@ -149,6 +151,7 @@
         if (opts.caption !== undefined) row.caption = String(opts.caption || '').trim().slice(0, 500) || null;
         if (old && old.visibility === row.visibility && (old.caption || null) === (row.caption || null) && JSON.stringify(old.body) === JSON.stringify(body)) return old;
         S.forget();
+        if (!old) KD.usage && KD.usage.track('post_workout', { private: row.visibility === 'private', caption: !!row.caption });
         return KD.db.put('posts', row);
       });
     },
@@ -163,13 +166,17 @@
       return S.postFor(id).then(function (p) {
         if (!p) return visibility === 'members' ? S.share(id, { visibility: 'members' }) : null;
         S.forget();
+        if (visibility === 'private') KD.usage && KD.usage.track('post_private');
         return KD.db.put('posts', Object.assign({}, p, { visibility: visibility }));
       });
     },
 
     remove: function (id) {
       S.forget();
-      return S.postFor(id).then(function (p) { return p ? KD.db.del('posts', id) : null; });
+      return S.postFor(id).then(function (p) {
+        if (p) KD.usage && KD.usage.track('post_remove', { kind: p.kind || 'workout' });
+        return p ? KD.db.del('posts', id) : null;
+      });
     },
 
     /* A post of your own words, not tied to a workout. Saved here first,
@@ -179,6 +186,7 @@
       if (!caption) return Promise.reject(new Error('Write something first.'));
       var row = { id: KD.util.uuid(), kind: 'note', session_id: null, caption: caption, body: {}, visibility: 'members', created_at: KD.util.nowIso() };
       S.forget();
+      KD.usage && KD.usage.track('post_note');
       return KD.db.put('posts', row).then(function () { return KD.sync.run({ pull: false }); })
         .then(function () { return KD.sync.pending(); })
         .then(function (left) { return { row: row, sent: !left }; });

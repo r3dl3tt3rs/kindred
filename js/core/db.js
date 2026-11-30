@@ -15,6 +15,8 @@
  *   settings       device-only key/value pairs (nothing personal; the old
  *                  'prefs' key is moved into user_settings once)
  *   outbox         pending writes for the future Supabase sync, in order
+ *   events         usage events waiting to be sent (js/features/usage.js);
+ *                  a queue of its own, sent and removed by sync, never pulled
  *
  * Writes to synced tables stamp updated_at and append to the outbox in the
  * same transaction, so nothing done offline can be lost before sync exists.
@@ -22,7 +24,7 @@
 (function () {
   var KD = window.KD;
   var NAME = 'kindred';
-  var VERSION = 6;
+  var VERSION = 7;
   var SYNCED = { sessions: true, session_sets: true, workout_templates: true, athlete_profiles: true, programs: true, user_settings: true, goals: true, weigh_ins: true, posts: true };
   var dbp = null;
 
@@ -66,6 +68,7 @@
         if (!db.objectStoreNames.contains('goals')) db.createObjectStore('goals', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('weigh_ins')) db.createObjectStore('weigh_ins', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('posts')) db.createObjectStore('posts', { keyPath: 'id' });
+        if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       };
       r.onsuccess = function () { res(r.result); };

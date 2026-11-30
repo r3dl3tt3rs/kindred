@@ -48,6 +48,7 @@
         if (window.KDFakeFail) return err('Network request failed');
         var s = server(), t = s.tables[table] = s.tables[table] || [];
         var match = function (r) { return q.filters.every(function (f) { return f(r); }); };
+        if (q.mode === 'upsert' && table === 'app_events' && window.KDFakeNoUsage) return err('relation "app_events" does not exist', '42P01');
         if (q.mode === 'upsert') {
           var now = new Date().toISOString();
           q.rows.forEach(function (row) {
@@ -164,6 +165,96 @@
       });
     }
 
+    /* Like supabase/010_usage.sql: summaries for the admin only. */
+    function isAdmin(s) { var p = profilesById(s)[me()]; return !!p && p.role === 'admin' && !p.disabled; }
+    function local(e) { var d = new Date(Date.parse(e.at) + (e.utc_offset || 0) * 60000); return d; }
+    function lday(e) { return local(e).toISOString().slice(0, 10); }
+    function monday(day) { var d = new Date(day + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7)); return d.toISOString().slice(0, 10); }
+    function group(list, keyFn, make) {
+      var by = {}, out = [];
+      list.forEach(function (e) { var k = keyFn(e); if (!by[k]) { by[k] = { k: k, rows: [] }; out.push(by[k]); } by[k].rows.push(e); });
+      return out.map(function (g) { return make(g.k, g.rows); });
+    }
+    function uniq(list, f) { var o = {}; list.forEach(function (x) { o[f(x)] = true; }); return Object.keys(o).length; }
+    function adminUsage(args) {
+      var s = server();
+      if (window.KDFakeNoUsage) return err('Could not find the function public.admin_usage in the schema cache', 'PGRST202');
+      if (!isAdmin(s)) return err('Only the admin can see Insights', '42501');
+      var days = Math.min(Math.max(args.days || 30, 1), 730), now = Date.now(), since = now - days * 86400000;
+      var people = (s.tables.profiles || []).filter(function (p) { return !p.disabled && (args.include_me !== false || p.id !== me()); });
+      var ids = {}; people.forEach(function (p) { ids[p.id] = true; });
+      var all = (s.tables.app_events || []).filter(function (e) { return ids[e.user_id]; });
+      var ev = all.filter(function (e) { return Date.parse(e.at) >= since; });
+      var done = (s.tables.sessions || []).filter(function (x) { return ids[x.user_id] && x.status === 'done' && x.ended_at && Date.parse(x.ended_at) >= since; });
+      var within = function (ms) { return uniq(all.filter(function (e) { return Date.parse(e.at) >= now - ms; }), function (e) { return e.user_id; }); };
+      var uw = {};
+      ev.forEach(function (e) { uw[e.user_id + '|' + monday(lday(e))] = true; });
+      var weeksSeen = Object.keys(uw).map(function (k) { return k.split('|'); });
+      var thisMon = monday(new Date(now).toISOString().slice(0, 10));
+      var plus7 = function (d) { var x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + 7); return x.toISOString().slice(0, 10); };
+      var returning = group(weeksSeen.filter(function (x) { return plus7(x[1]) <= thisMon; }), function (x) { return x[1]; }, function (w, rows) {
+        return { week: w, prev: rows.length, back: rows.filter(function (x) { return uw[x[0] + '|' + plus7(w)]; }).length };
+      });
+      var visits = group(ev.filter(function (e) { return e.app_session; }), function (e) { return e.app_session; }, function (k, rows) {
+        var t = rows.map(function (e) { return Date.parse(e.at); });
+        return (Math.max.apply(null, t) - Math.min.apply(null, t)) / 60000;
+      }).sort(function (a, b) { return a - b; });
+      var data = {
+        days: days, since: new Date(since).toISOString(), now: new Date(now).toISOString(),
+        totals: { members: people.length, active1: within(86400000), active7: within(7 * 86400000), active30: within(30 * 86400000),
+          events: ev.length, visits: uniq(ev.filter(function (e) { return e.app_session; }), function (e) { return e.app_session; }), workouts: done.length,
+          everyone: (s.tables.profiles || []).filter(function (p) { return !p.disabled; }).length },
+        daily: group(ev, lday, function (k, r) { return { day: k, people: uniq(r, function (e) { return e.user_id; }), events: r.length, visits: uniq(r, function (e) { return e.app_session; }) }; }),
+        weekly: group(ev, function (e) { return monday(lday(e)); }, function (k, r) { return { week: k, people: uniq(r, function (e) { return e.user_id; }), events: r.length }; }),
+        monthly: group(ev, function (e) { return lday(e).slice(0, 7) + '-01'; }, function (k, r) { return { month: k, people: uniq(r, function (e) { return e.user_id; }), events: r.length }; }),
+        returning: returning,
+        workoutsWeekly: group(done, function (x) { return monday(x.ended_at.slice(0, 10)); }, function (k, r) { return { week: k, workouts: r.length, people: uniq(r, function (x) { return x.user_id; }) }; }),
+        features: group(ev.filter(function (e) { return e.name !== 'screen'; }), function (e) { return e.name; }, function (k, r) { return { name: k, events: r.length, people: uniq(r, function (e) { return e.user_id; }) }; })
+          .sort(function (a, b) { return b.events - a.events || (a.name < b.name ? -1 : 1); }),
+        screens: group(ev.filter(function (e) { return e.name === 'screen' && e.screen; }), function (e) { return e.screen; }, function (k, r) { return { screen: k, events: r.length, people: uniq(r, function (e) { return e.user_id; }) }; })
+          .sort(function (a, b) { return b.events - a.events; }),
+        heat: group(ev, function (e) { var d = local(e); return ((d.getUTCDay() + 6) % 7) + '|' + d.getUTCHours(); }, function (k, r) {
+          var x = k.split('|'); return { dow: +x[0], hour: +x[1], events: r.length, visits: uniq(r, function (e) { return e.app_session; }) };
+        }),
+        visitMinutes: { count: visits.length, median: visits.length ? visits[Math.floor(visits.length / 2)] : 0, mean: visits.length ? visits.reduce(function (a, b) { return a + b; }, 0) / visits.length : 0 },
+        peopleTotal: people.length,
+        people: people.map(function (p) {
+          var mine = all.filter(function (e) { return e.user_id === p.id; });
+          var last = mine.map(function (e) { return e.at; }).sort().pop() || null;
+          var weeks = [];
+          for (var k = 0; k < 12; k++) {
+            weeks.push(uniq(mine.filter(function (e) { var a = (now - Date.parse(e.at)) / 604800000; return a >= k && a < k + 1; }), lday));
+          }
+          var inRange = mine.filter(function (e) { return Date.parse(e.at) >= since; });
+          return { id: p.id, name: p.display_name, avatar_path: p.avatar_path || null, joined: p.created_at || null, last_seen: last, weeks: weeks,
+            events: inRange.length, visits: uniq(inRange, function (e) { return e.app_session; }), workouts: done.filter(function (x) { return x.user_id === p.id; }).length };
+        }).sort(function (a, b) { return (b.last_seen || '') < (a.last_seen || '') ? -1 : (b.last_seen || '') > (a.last_seen || '') ? 1 : 0; }).slice(0, args.max_people || 200)
+      };
+      window.KDFakeUsageCalls = (window.KDFakeUsageCalls || 0) + 1;
+      return { data: JSON.parse(JSON.stringify(data)), error: null };
+    }
+    function adminUsagePerson(args) {
+      var s = server();
+      if (!isAdmin(s)) return err('Only the admin can see Insights', '42501');
+      var p = profilesById(s)[args.member];
+      if (!p) return { data: null, error: null };
+      var days = Math.min(Math.max(args.days || 30, 1), 730), now = Date.now(), since = now - days * 86400000;
+      var all = (s.tables.app_events || []).filter(function (e) { return e.user_id === p.id; });
+      var ev = all.filter(function (e) { return Date.parse(e.at) >= since; });
+      return { data: JSON.parse(JSON.stringify({
+        days: days, now: new Date(now).toISOString(), id: p.id, name: p.display_name, avatar_path: p.avatar_path || null, joined: p.created_at || null,
+        last_seen: all.map(function (e) { return e.at; }).sort().pop() || null, events: ev.length, visits: uniq(ev, function (e) { return e.app_session; }),
+        workouts: (s.tables.sessions || []).filter(function (x) { return x.user_id === p.id && x.status === 'done' && x.ended_at && Date.parse(x.ended_at) >= since; }).length,
+        daily: group(ev, lday, function (k, r) { return { day: k, events: r.length, visits: uniq(r, function (e) { return e.app_session; }) }; }),
+        features: group(ev.filter(function (e) { return e.name !== 'screen'; }), function (e) { return e.name; }, function (k, r) { return { name: k, events: r.length }; }).sort(function (a, b) { return b.events - a.events; }),
+        screens: group(ev.filter(function (e) { return e.name === 'screen' && e.screen; }), function (e) { return e.screen; }, function (k, r) { return { screen: k, events: r.length }; }).sort(function (a, b) { return b.events - a.events; }),
+        heat: group(ev, function (e) { var d = local(e); return ((d.getUTCDay() + 6) % 7) + '|' + d.getUTCHours(); }, function (k, r) { var x = k.split('|'); return { dow: +x[0], hour: +x[1], events: r.length }; }),
+        recent: ev.slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 50).map(function (e) {
+          return { at: e.at, local_at: local(e).toISOString().slice(0, 19).replace('T', ' '), name: e.name, screen: e.screen, props: e.props };
+        })
+      })), error: null };
+    }
+
     /* Like supabase/007_delete_account.sql: refuse while photos remain, then
      * delete every row the caller owns (the cascade) and their invites. */
     function deleteAccount() {
@@ -260,6 +351,8 @@
           return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));
         }
         if (name === 'feed') return Promise.resolve(feed(args || {}));
+        if (name === 'admin_usage') return Promise.resolve(adminUsage(args || {}));
+        if (name === 'admin_usage_person') return Promise.resolve(adminUsagePerson(args || {}));
         if (name === 'post_comments') return Promise.resolve(postComments(args || {}));
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();

@@ -15,6 +15,10 @@
  *       on another device) are removed here too, unless they still have
  *       changes queued. The count is kept in state.lastRemoved.
  *
+ * events: usage events (js/features/usage.js) go after the outbox, from their
+ *       own queue, and are never pulled. A failure there keeps them queued
+ *       and does not stop the backup.
+ *
  * Settings (user_settings, js/core/prefs.js) are merged key by key, newest
  * change wins, both ways: before upload with the server's row, and on pull.
  * They go last, so workouts still upload if 006_user_settings.sql has not run.
@@ -352,6 +356,9 @@
       status({ syncing: true });
       var result = { sent: 0, got: 0 };
       running = push().then(function (n) { result.sent = n; })
+        // Usage events (js/features/usage.js): their own queue, never blocks a backup.
+        .then(function () { return KD.usage ? KD.usage.send(KD.cloud.client(), KD.cloud.state.user.id) : 0; })
+        .then(function (n) { result.events = n || 0; })
         .then(function () { return opts.pull === false ? 0 : pull(); })
         .then(function (n) { result.got = n || 0; return S.pending(); })
         .then(function (left) {

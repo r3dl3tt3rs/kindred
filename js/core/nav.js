@@ -8,6 +8,7 @@
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *   #goals  #goal/<id>[?edit=1|hit=1]  #goal/new[?kind=lift|consistency|body]
  *   #friends (the timeline)  #post/<id>  #person/<member id>
+ *   #insights[?days=&me=0]  #insights/<member id> (admin only)
  *
  * Like a native app, screens form a stack inside each tab:
  *  - each history entry remembers its depth (history.state.kd), so the app
@@ -22,7 +23,7 @@
   var current = null;
   // Screens that live under another tab.
   var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', settings: 'me', account: 'me', invites: 'me',
-    post: 'friends', person: 'friends', profile: 'me', answers: 'me', goals: 'me', goal: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
+    post: 'friends', person: 'friends', profile: 'me', answers: 'me', goals: 'me', goal: 'me', insights: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -87,6 +88,7 @@
       case 'goals': return ['me'];
       case 'goal': return a !== 'new' && r.query.edit ? ['goal', a] : ['goals'];
       case 'invites': return ['account'];
+      case 'insights': return a ? ['insights'] : ['me'];
       default: return ['today'];
     }
   }

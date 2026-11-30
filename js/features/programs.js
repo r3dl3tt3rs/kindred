@@ -60,6 +60,7 @@
       var ph = p.data.phase, k = w + '/' + d;
       ph.moves = ph.moves || {};
       if (weekday === R.schedule(p)[d]) delete ph.moves[k]; else ph.moves[k] = weekday;
+      KD.usage && KD.usage.track('workout_move', { every: false });
       return R.save(p);
     },
 
@@ -67,6 +68,7 @@
     moveEvery: function (p, w, d, weekday) {
       var sched = R.schedule(p).slice();
       sched[d] = weekday;
+      KD.usage && KD.usage.track('workout_move', { every: true });
       p.data.schedule = sched;
       var ph = p.data.phase;
       Object.keys(ph.moves || {}).forEach(function (k) {
@@ -89,6 +91,7 @@
           data: { version: 1, inputs: info, phase: phase, past: [], schedule: KD.schedule.fit(schedule, phase.days.length) },
           started_at: U.nowIso(), ended_at: null
         };
+        KD.usage && KD.usage.track('program_create', { goal: info.goal || null, days: phase.days.length, replaced: ending.length > 0 });
         return (ending.length ? KD.db.put('programs', ending) : Promise.resolve()).then(function () {
           return KD.db.put('programs', row);
         });
@@ -361,6 +364,7 @@
           lifts: review.lifts.map(function (l) { return { name: l.name, start: l.start, end: l.end, change: l.change }; })
         }]);
         p.data.phase = next;
+        KD.usage && KD.usage.track('program_advance', { phase: review.phase + 1 });
         return R.save(p);
       });
     }
