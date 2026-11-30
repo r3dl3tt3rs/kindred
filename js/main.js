@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.13.0';
+  KD.VERSION = '0.15.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -16,7 +16,8 @@
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
           if (v === 'account' || v === 'settings' || v === 'profile') KD.nav.refresh();
-          if (KD.cloud.isMember()) KD.sync.run();
+          // First settle whose data this phone holds, so accounts never mix.
+          KD.account.claim().then(function (ok) { if (ok && KD.cloud.isMember()) KD.sync.run(); });
         });
         // Show rows that arrived from another device on screens that list them.
         KD.sync.onChange(function (st) {
@@ -25,14 +26,19 @@
           // Settings from another device (units, share switches...) show on every list screen.
           if (st.prefsChanged) {
             st.prefsChanged = false; st.lastGot = 0;
-            if (['today', 'history', 'me', 'settings', 'dashboard', 'week', 'stats', 'day', 'viz'].indexOf(v) >= 0) KD.nav.refresh();
+            if (['today', 'history', 'me', 'settings', 'dashboard', 'week', 'stats', 'day', 'viz', 'goals', 'goal'].indexOf(v) >= 0) KD.nav.refresh();
             return;
           }
           if (!st.lastGot) return;
           st.lastGot = 0;
-          if (v === 'today' || v === 'history') KD.nav.refresh();
+          // Workouts or weigh-ins from another device can move goals along.
+          KD.goals.refresh().then(function (hits) {
+            if (hits.length || ['today', 'history', 'me', 'dashboard', 'goals', 'goal'].indexOf(v) >= 0) KD.nav.refresh();
+          }).catch(function (e) { console.warn(e); });
         });
         KD.cloud.init();
+        // Goals catch up with the calendar (a date passing) in the background.
+        KD.goals.refresh().catch(function (e) { console.warn(e); });
         // Library loads in the background so the first screen is quick.
         KD.library.load().catch(function (e) { console.warn(e); });
       })

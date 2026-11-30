@@ -85,6 +85,10 @@
     // Rough timing used to estimate how long a planned workout takes.
     estimate: { secondsPerRep: 3, setupSeconds: 30 },
 
+    // Goals (js/features/goals.js). Kindred never suggests a target: people
+    // type their own. New goals are shared with members unless switched off.
+    goalSetting: { visibility: 'members' },
+
     // How long an invite code from the app stays valid.
     inviteDays: 30,
 

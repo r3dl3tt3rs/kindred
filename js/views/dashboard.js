@@ -1,6 +1,6 @@
 /* Dashboard: your training, summed up and drawn.
  *   #dashboard?range=1m|3m|1y|all
- * Top to bottom: your latest workout visualized (#viz, every exercise),
+ * Top to bottom: your open goals (#goals), your latest workout visualized (#viz, every exercise),
  * headline numbers, core lift progress over a range, strength for your size,
  * the statistics sections (js/views/stats.js) and a way into Progress
  * (#history). Lift stats cover only tracked lifts (KD.library.tracked: bench,
@@ -73,11 +73,14 @@
 
   KD.views.dashboard = {
     render: function (main, route) {
-      return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get()]).then(function (r) {
+      return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get(),
+        KD.goals.refresh().then(KD.goals.list), KD.goals.context()]).then(function (r) {
         var sessions = r[1], sets = r[2], athlete = r[3] || {};
         var u = units();
         main.appendChild(h('header.page', h('h1#dashboard-title', 'Dashboard'),
           h('p.sub', 'Your training, summed up and drawn. Worked out on this phone.')));
+        // Your goals at a glance.
+        main.appendChild(KD.goalsUI.strip(r[4], r[5]));
         if (!sessions.length) {
           main.appendChild(h('div.empty#dashboard-empty',
             h('p', 'Finish a workout and this fills in: your workout visualized, lift progress, streaks, records and more.'),

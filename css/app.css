@@ -950,3 +950,64 @@ html, body { overflow-x: clip; }
 .db-lift.empty p { margin: 4px 0 0; }
 #choose-lifts { margin-top: 12px; }
 .liftpick { max-height: 52vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; }
+
+/* ---------- Goals ---------- */
+.gring { width: 48px; height: 48px; flex: none; }
+.gring.small { width: 34px; height: 34px; }
+.gring.big { width: 104px; height: 104px; }
+.gr-track { fill: none; stroke: var(--surface-2); stroke-width: 6; }
+.gr-fill { fill: none; stroke: var(--accent); stroke-width: 6; stroke-linecap: round; transition: stroke-dashoffset .6s ease; }
+.gring.done .gr-fill { stroke: var(--good); }
+.gr-text { font-size: 13px; font-weight: 800; fill: var(--text); font-variant-numeric: tabular-nums; }
+.gring.small .gr-text { font-size: 15px; }
+.gring.done .gr-text { fill: var(--good); font-size: 20px; }
+.goalcard { display: flex; align-items: center; gap: 12px; color: var(--text); }
+.goalcard .title { font-weight: 700; }
+.goalcard .grow { min-width: 0; }
+.goals h3 { margin-bottom: 8px; }
+.goalchip { flex-direction: row; align-items: center; gap: 8px; max-width: 220px; }
+.goalchip .vc-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 14px; }
+.goalchip.add { color: var(--accent); border-style: dashed; }
+.gc-plus { font-size: 22px; font-weight: 700; line-height: 1; width: 34px; text-align: center; }
+.goalstrip { margin: 4px 0 14px; }
+.goalhero { position: relative; overflow: hidden; text-align: center; padding: 22px 16px 18px; }
+.goalhero .gring { margin: 0 auto 10px; display: block; }
+.goalhero.hit { background: linear-gradient(180deg, color-mix(in srgb, var(--good) 14%, var(--surface)), var(--surface)); }
+.gh-label { color: var(--good); }
+.gh-line { font-size: 17px; font-weight: 700; margin: 4px 0; }
+.goalhero.party .gring { animation: kd-goal-pop .7s cubic-bezier(.2, 1.4, .4, 1) both; }
+@keyframes kd-goal-pop { from { transform: scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+.confetti { position: absolute; inset: 0; pointer-events: none;
+  --v1: #257de0; --v2: #f47230; --v3: #00b894; --v4: #f2a600; --v5: #ee7fac; --v6: #008a17; --v7: #6a4ce2; --v8: #ec4647; }
+.confetti i { position: absolute; top: -12px; width: 7px; height: 12px; border-radius: 2px; background: var(--c);
+  opacity: 0; animation: kd-goal-confetti 1.8s ease-in var(--d) 1 both; transform: rotate(var(--r)); }
+@keyframes kd-goal-confetti {
+  0% { opacity: 1; transform: translateY(0) rotate(var(--r)); }
+  100% { opacity: 0; transform: translateY(260px) rotate(calc(var(--r) + 540deg)); }
+}
+.goalhit { display: flex; align-items: center; gap: 12px; color: var(--text);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--good) 14%, var(--surface)), var(--surface)); border-color: color-mix(in srgb, var(--good) 40%, var(--line)); }
+.goalhit .label { color: var(--good); }
+.goalhit .title { font-weight: 800; }
+.goalhit .gring.big { width: 56px; height: 56px; animation: kd-goal-pop .7s cubic-bezier(.2, 1.4, .4, 1) both; }
+.goalpost .row { gap: 10px; }
+.gp-title { font-weight: 800; font-size: 17px; margin: 10px 0 8px; }
+.gbar { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; margin-bottom: 6px; }
+.gbar span { display: block; height: 100%; background: var(--accent); border-radius: 4px; }
+.goalpost.hit .gbar span { background: var(--good); }
+.gp-cheer { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); }
+.gp-heart { color: var(--accent); font-size: 18px; }
+.expick-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 4px; }
+.gctx { color: var(--muted); }
+.goalform .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.goalform .grid2 label { margin-top: 14px; }
+.goalform input.text { width: 100%; }
+.goalform label.check { display: flex; align-items: center; gap: 8px; text-transform: none; letter-spacing: 0; font-size: 15px; font-weight: 600; color: var(--text); }
+.goalform .switches { margin-top: 18px; }
+#me-goals .goalcard { margin-bottom: 8px; }
+#weigh-ins .row h3 { margin: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .confetti { display: none; }
+  .goalhero.party .gring, .goalhit .gring.big { animation: none; }
+}
+.goalform label.switchrow { display: flex; margin: 0; text-transform: none; letter-spacing: 0; font-size: inherit; font-weight: inherit; color: var(--text); }

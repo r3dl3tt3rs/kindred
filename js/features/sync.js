@@ -5,7 +5,8 @@
  *       per row, uploaded per table in dependency order (plans, sessions,
  *       sets; deletes the other way round), and removed from the outbox only
  *       once the server accepts them. Any failure leaves the rest queued.
- * pull: brings the member's own setup answers, settings, plans, programs, sessions and sets down, so a new
+ * pull: brings the member's own setup answers, settings, plans, programs, sessions, sets,
+ *       goals and weigh-ins down, so a new
  *       device, a reinstall or a new app gets everything back. Every table is
  *       read page by page (PAGE rows, ordered by id) until a page comes back
  *       empty, so nothing is cut off at the server's row limit. Rows with changes still
@@ -25,6 +26,9 @@
   var KD = window.KD;
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   var ORDER = ['athlete_profiles', 'workout_templates', 'programs', 'sessions', 'session_sets', 'user_settings'];
+  // Tables added by later SQL files go after everything else, so a database
+  // that has not run that file yet still takes workouts and settings.
+  var LATE = ['goals', 'weigh_ins'];
   var PAGE = 500;
   var timer = null;
   var running = null;
@@ -53,6 +57,16 @@
       return { id: r.id, owner_id: uid, name: r.name, status: r.status, data: r.data || {},
         started_at: r.started_at || null, ended_at: r.ended_at || null, created_at: r.created_at, updated_at: r.updated_at };
     },
+    goals: function (r, uid) {
+      return { id: r.id, owner_id: uid, kind: r.kind, title: r.title, target: r.target || {}, progress: r.progress || {},
+        public: r.public || {}, visibility: r.visibility || 'members', status: r.status || 'active',
+        starts_on: r.starts_on, due_on: r.due_on || null, achieved_at: r.achieved_at || null,
+        created_at: r.created_at, updated_at: r.updated_at };
+    },
+    weigh_ins: function (r, uid) {
+      return { id: r.id, user_id: uid, weight_kg: Math.round(r.weight_kg * 10) / 10, measured_at: r.measured_at,
+        created_at: r.created_at, updated_at: r.updated_at };
+    },
     sessions: function (r, uid) {
       return { id: r.id, user_id: uid, template_id: UUID.test(r.template_id || '') ? r.template_id : null,
         program_id: UUID.test(r.program_id || '') ? r.program_id : null,
@@ -77,7 +91,10 @@
   var FROM_SERVER = {
     athlete_profiles: function (r) { var x = Object.assign({}, r, { id: 'me' }); delete x.user_id; return x; },
     user_settings: function (r) { var x = Object.assign({}, r, { id: 'me' }); delete x.user_id; return x; },
-    sessions: function (r) { return Object.assign({}, r, { cursor: 0, rest_until: null }); }
+    sessions: function (r) { return Object.assign({}, r, { cursor: 0, rest_until: null }); },
+    goals: function (r) { var x = Object.assign({}, r); delete x.owner_id; return x; },
+    // numeric columns can come back as strings
+    weigh_ins: function (r) { var x = Object.assign({}, r, { weight_kg: Number(r.weight_kg) }); delete x.user_id; return x; }
   };
   // Tables whose server key is not "id".
   var KEY = { athlete_profiles: 'user_id', user_settings: 'user_id' };
@@ -155,6 +172,7 @@
       var chain = Promise.resolve();
       ORDER.forEach(function (t) { chain = chain.then(function () { return upserts(t); }); });
       ORDER.slice().reverse().forEach(function (t) { chain = chain.then(function () { return deletes(t); }); });
+      LATE.forEach(function (t) { chain = chain.then(function () { return upserts(t).then(function () { return deletes(t); }); }); });
       return chain.then(function () { return sent; });
     });
   }
@@ -284,7 +302,11 @@
             if (!srv) return;
             return keepSettings(srv).then(function (changed) { if (changed) { got++; S.state.prefsChanged = true; } });
           });
-        }).then(function () { S.state.lastRemoved = removed; return got + removed; });
+        })
+        // Goals and weigh-ins last (008_goals.sql).
+        .then(table('goals', 'owner_id', true))
+        .then(table('weigh_ins', 'user_id', true))
+        .then(function () { S.state.lastRemoved = removed; return got + removed; });
     });
   }
 
@@ -293,7 +315,9 @@
     listeners: [],
     onChange: function (fn) { S.listeners.push(fn); },
 
-    enabled: function () { return KD.cloud.configured() && KD.cloud.isMember(); },
+    /* Only once this phone's data belongs to the signed-in account (js/features/account.js). */
+    enabled: function () { return KD.cloud.configured() && KD.cloud.isMember() && KD.account.mine(); },
+    every: every,
     pending: function () { return KD.db.all('outbox').then(function (l) { return l.length; }); },
 
     /* Push soon after a change, batching quick edits together. */

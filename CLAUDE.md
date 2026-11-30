@@ -71,7 +71,7 @@ until then everything is local on the device.
   `KD.viewer`.
 - Local first: every write goes to IndexedDB at once. Synced tables
   (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`,
-  `user_settings`) also append to the
+  `user_settings`, `goals`, `weigh_ins`) also append to the
   `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
   members. Local stores use the Supabase column names. Rows brought down from
   the server are written with `KD.db.putRaw` so they are not re-queued.
@@ -89,6 +89,16 @@ until then everything is local on the device.
   link, then membership by invite (`redeem_invite`), then profile setup. The
   app never waits on the network. The email is never shown to anyone but its
   owner, and then masked; body stats and programs are owner-only (body stats can be shared later only by their own switch).
+- One phone, one account (`js/features/account.js`): the device setting
+  `owner` is the account the local data belongs to. Sync runs only once
+  `KD.account.claim()` has settled it (`KD.account.mine()`). Signing in as
+  another account, or signing out, puts that account's unsynced changes
+  aside (`stash:<id>`, restored when it signs in again) and clears the
+  synced stores. Download my data (`KD.account.collect`) reads every
+  personal table page by page and lists any it could not read. Delete my
+  account removes photos, then calls `delete_my_account()`
+  (`supabase/007_delete_account.sql`); a new table with personal rows must
+  cascade from `profiles` and be added to `MINE` in account.js.
 - Programs: setup answers (`js/features/athlete.js`) feed the rule engine
   (`js/logic/program.js`), whose numbers, exercise lists and splits live in
   `js/core/training.js`. Program workouts are worked out fresh from the plan
@@ -122,6 +132,15 @@ until then everything is local on the device.
   exercise at a time) plus lifts added with Choose lifts (prefs `tracked`,
   `KD.library.tracked`, via `KD.insights.trackedOnly`). Totals, volume,
   streaks, muscle balance and the workout visualized count every exercise.
+- Goals (`js/features/goals.js`, rules in `js/logic/goals.js`, screens in
+  `js/views/goals.js`): lift, consistency and body weight goals at `#goals`
+  and `#goal/<id>` under Profile, a strip on the Dashboard, a celebration on
+  the workout summary and a toast when a set hits one. Never suggest or
+  prefill a target (the owner's rule); show the person's own numbers only.
+  Goals are shared with members by default and can be private. Friends read
+  only `member_goals` (title, `public` { pct, line }); body weight goals share
+  the change, never the weight. A hit shared goal becomes a `goal_hit` post
+  made by a database trigger; `likes` are the cheers.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
@@ -148,7 +167,8 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    Accounts and sync run against `tools/fake-supabase.js`, never a real
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
-   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--stats` the statistics.
+   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--stats` the statistics,
+   `--goals` goals.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

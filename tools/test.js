@@ -3,7 +3,7 @@
  * and desktop widths, and fails on any script error.
  *   node tools/test.js            run everything
  *   node tools/test.js --shots    also save screenshots to screenshots/
- *   --accounts, --programs, --updates   run only that part (after the logic checks)
+ *   --accounts, --programs, --updates, --goals   run only that part (after the logic checks)
  * Exercise images are faked so tests never depend on the network. */
 const http = require('http');
 const fs = require('fs');
@@ -553,11 +553,19 @@ async function accounts(browser, base) {
     await KD.sync.run();
   });
   check(await page.evaluate(async () => (await KD.workout.history()).length === 1 && !(await KD.db.all('session_sets')).some((x) => x.session_id === window.KDGone)), 'A workout deleted on another device is removed here with its sets');
+  // Signing out backs up first, then clears this phone.
   await page.goto(base + '/#account');
+  await page.waitForSelector('#sign-out');
   await page.click('#sign-out');
-  await page.waitForSelector('#send-code');
-  check(await page.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing out keeps workouts on the phone');
+  await page.click('.sheet-btn[data-action="sign-out"]');
+  await page.waitForSelector('#signed-out');
+  check(/backed up to your account/.test(await page.textContent('#signed-out')), 'Signing out says the workouts are backed up');
+  check(await page.evaluate(async () => (await KD.workout.history()).length + (await KD.plans.list()).length) === 0, 'Signing out clears workouts and plans from the phone');
+  check(await page.evaluate(() => KD.cloud.state.user) === null && await page.locator('#send-code').count() === 1, 'Signed out');
+  const afterOut = await page.evaluate(() => localStorage.getItem('fake-server'));
   await B.ctx.close();
+
+  await accountSwitch(afterOut);
 
   // The real supabase-js loads.
   const ctx = await browser.newContext();
@@ -569,6 +577,122 @@ async function accounts(browser, base) {
   await ctx.close();
 
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+
+  // Device C: two accounts on one phone never mix; download; delete.
+  async function accountSwitch(state) {
+    console.log('  Two accounts on one phone, download my data, delete my account');
+    const D = await device(state);
+    const pg = D.page;
+    const fakeSrv = () => pg.evaluate(() => JSON.parse(localStorage.getItem('fake-server')));
+    const settled = () => pg.waitForFunction(() => KD.account.mine() && KD.sync.state.lastSync && !KD.sync.state.syncing, null, { timeout: 8000 }).catch(() => {});
+    async function signIn(email, invite, name) {
+      await pg.goto(base + '/#account');
+      await pg.waitForSelector('#send-code');
+      await pg.fill('input[name="email"]', email);
+      await pg.click('#send-code');
+      await pg.waitForSelector('#verify-code');
+      await pg.fill('[name="code"]', '123456');
+      await pg.click('#verify-code');
+      if (invite) {
+        await pg.waitForSelector('#join');
+        await pg.fill('input[name="invite"]', invite);
+        await pg.fill('input[name="display-name"]', name);
+        await pg.click('#join');
+        await pg.waitForSelector('#save-profile');
+      } else await pg.waitForSelector('#sync-now');
+      await settled();
+    }
+    async function signOut() {
+      await pg.goto(base + '/#account');
+      await pg.waitForSelector('#sign-out');
+      await pg.click('#sign-out');
+      await pg.click('.sheet-btn[data-action="sign-out"]');
+      await pg.waitForSelector('#signed-out');
+    }
+    // Swap the signed-in account without signing out (like a session that changed under the app).
+    async function become(id, email) {
+      await pg.evaluate((s) => localStorage.setItem('fake-session', s), JSON.stringify({ user: { id, email }, access_token: 'fake' }));
+      await pg.reload();
+      await pg.waitForFunction((u) => KD.cloud.state.user && KD.cloud.state.user.id === u, id, { timeout: 8000 });
+      await settled();
+    }
+    const localNames = () => pg.evaluate(async () => (await KD.plans.list()).map((p) => p.name).sort().join());
+
+    await signIn('test.user.a@example.com');
+    const aId = await pg.evaluate(() => KD.cloud.state.user.id);
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 1, 'Signing back in brings the workouts back');
+    await pg.evaluate(async () => { window.KDFakeFail = true; await KD.plans.create({ name: 'A offline' }); });
+    await signOut();
+    check(/1 change had not backed up/.test(await pg.textContent('#signed-out')), 'Signing out offline says what has not backed up');
+    check(await pg.evaluate(async () => (await KD.plans.list()).length + (await KD.sync.pending())) === 0, 'The unsynced change is put aside, not left in the phone\'s data');
+
+    await signIn('test.user.b@example.com', 'TEST-ADMIN', 'Test User B');
+    const bId = await pg.evaluate(() => KD.cloud.state.user.id);
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 0 && await localNames() === '', 'A second account starts with none of the first account\'s data');
+    await pg.evaluate(async () => {
+      const t = await KD.plans.create({ name: 'B plan', items: [{ exercise_key: 'free-exercise-db:Pushups', sets: 1, reps: 10 }] });
+      await KD.plans.start(t);
+      await KD.workout.logSet(KD.workout.current.items[0], { reps: 10 }, 0);
+      await KD.workout.finish({});
+      await KD.sync.run();
+      window.KDFakeFail = true;
+      await KD.plans.create({ name: 'B offline' });
+    });
+    let srv = await fakeSrv();
+    check(srv.tables.sessions.filter((s) => s.user_id === bId).length === 1 && srv.tables.sessions.filter((s) => s.user_id === aId).length === 1, 'Each account\'s workouts upload under that account');
+
+    // The phone switches to A without a sign-out: B's data leaves, A's comes back with its put-aside change.
+    await become(aId, 'test.user.a@example.com');
+    check(await localNames() === 'A offline,Made offline,Push day v2', 'Switching accounts shows only that account\'s plans, with its put-aside change back (' + await localNames() + ')');
+    check(await pg.evaluate(async () => (await KD.workout.history()).length) === 1, 'Switching accounts shows only that account\'s workouts');
+    srv = await fakeSrv();
+    check(srv.tables.workout_templates.some((t) => t.name === 'A offline' && t.owner_id === aId), 'The put-aside change uploads to its own account');
+    check(!srv.tables.workout_templates.some((t) => t.name === 'B offline'), 'The other account\'s unsynced change is never uploaded to this account');
+    await become(bId, 'test.user.b@example.com');
+    srv = await fakeSrv();
+    check(srv.tables.workout_templates.some((t) => t.name === 'B offline' && t.owner_id === bId) && await localNames() === 'B offline,B plan', 'Switching back restores and uploads the other account\'s change');
+
+    // Download my data: everything the server holds for B, with the photo.
+    await pg.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = c.height = 4;
+      const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg'));
+      await KD.cloud.uploadAvatar(blob);
+    });
+    await pg.goto(base + '/#account');
+    await pg.waitForSelector('#download-data');
+    const [dl] = await Promise.all([pg.waitForEvent('download', { timeout: 8000 }), pg.click('#download-data')]);
+    const text = fs.readFileSync(await dl.path(), 'utf8');
+    const data = JSON.parse(text);
+    check(/^kindred-my-data-\d{4}-\d{2}-\d{2}\.json$/.test(dl.suggestedFilename()), 'Download my data saves a dated file');
+    check(data.kind === 'account-data' && data.counts.sessions === 1 && data.counts.session_sets === 1 && data.counts.workout_templates === 2 &&
+      data.counts.profiles === 1 && 'user_settings' in data.counts, 'The file holds the account\'s profile, settings, plans, workouts and sets');
+    check(Object.keys(data.notRead).length === 0 && data.notBackedUp === 0, 'Nothing was left out of the file');
+    check(data.tables.sessions.every((s) => s.user_id === bId) && !text.includes(aId), 'The file holds only this account\'s rows');
+    check(data.photo && /^data:image\//.test(data.photo.dataUrl), 'The file includes the profile photo');
+    check(!text.includes('test.user.b@example.com') && data.account.email === 't\u2022\u2022\u2022@example.com', 'The file shows the email masked only');
+
+    // Delete my account. Before 007 has run, the app says the database needs an update.
+    await pg.evaluate(() => { window.KDFakeNoDelete = true; });
+    await pg.click('#delete-account');
+    await pg.click('.sheet-btn[data-action="delete"]');
+    await pg.click('.sheet-btn[data-action="confirm"]');
+    await pg.waitForSelector('.toast');
+    check(/database update/.test(await pg.textContent('.toast')), 'Delete before the SQL update explains what is needed');
+    check(await pg.evaluate(() => !!KD.cloud.state.user) && (await fakeSrv()).tables.sessions.some((s) => s.user_id === bId), 'A refused delete keeps the account');
+    await pg.evaluate(() => { window.KDFakeNoDelete = false; });
+    await pg.click('#delete-account');
+    await pg.click('.sheet-btn[data-action="delete"]');
+    await pg.click('.sheet-btn[data-action="confirm"]');
+    await pg.waitForSelector('#deleted', { timeout: 8000 });
+    srv = await fakeSrv();
+    const left = Object.keys(srv.tables).filter((t) => srv.tables[t].some((r) => [r.id, r.user_id, r.owner_id, r.created_by, r.used_by].includes(bId)));
+    check(left.length === 0, 'Deleting removes every row of the account from the server' + (left.length ? ' (left: ' + left.join() + ')' : ''));
+    check(!Object.keys(await pg.evaluate(() => JSON.parse(localStorage.getItem('fake-files') || '{}'))).some((k) => k.includes(bId)), 'Deleting removes the account\'s photos');
+    check(srv.tables.sessions.filter((s) => s.user_id === aId).length === 1 && srv.tables.profiles.some((p) => p.id === aId), 'Other accounts are untouched');
+    check(await pg.evaluate(async () => !KD.cloud.state.user && (await KD.workout.history()).length === 0 && (await KD.plans.list()).length === 0 && (await KD.sync.pending()) === 0),
+      'After deleting, the phone is signed out and empty');
+    await D.ctx.close();
+  }
 }
 
 
@@ -1545,6 +1669,232 @@ async function stats(browser, base) {
   await ctx.close();
 }
 
+async function goals(browser, base) {
+  console.log('\nGoals (phone, fake Supabase)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  await ctx.addInitScript(fake);
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `goals-${n}.png`), fullPage: true }); };
+  const S = 'free-exercise-db:Barbell_Squat';
+  await page.clock.setFixedTime(new Date(2026, 11, 3, 12));   // Thursday 3 December 2026
+  await page.goto(base + '/#goals');
+  await page.waitForSelector('#goals-empty');
+  check(true, 'Goals explains itself when there are none');
+  check(await page.evaluate(() => document.querySelector('a.back').getAttribute('href')) === '#me', 'Goals sits under Profile');
+
+  // Rules, worked out without the screen.
+  const L = await page.evaluate(async (S) => {
+    await KD.prefs.set('units', 'lb');
+    const R = KD.goalRules;
+    const ses = (id, d, status) => ({ id, status: status || 'done', started_at: new Date(2026, 10, d, 18).toISOString(), ended_at: new Date(2026, 10, d, 19).toISOString() });
+    const set = (sid, reps, kg, d) => ({ id: sid + reps + kg, session_id: sid, exercise_key: S, reps, weight: kg, done_at: new Date(2026, 10, d, 18, 30).toISOString() });
+    const now = new Date(2026, 11, 3, 12).getTime();
+    const base = { sessions: [ses('a', 20), ses('b', 27), ses('x', 28, 'abandoned')], sets: [set('a', 5, 100, 20), set('b', 5, 105, 27), set('b', 3, 112, 27), set('x', 5, 115, 28)], weighIns: [], units: 'lb', now };
+    const lift = { kind: 'lift', status: 'active', starts_on: '2026-11-25', target: { exercise_key: S, exercise_name: 'Barbell Squat', reps: 5, weight_kg: 110, start: 100 } };
+    const l1 = R.evaluate(lift, base);
+    const hitCtx = Object.assign({}, base, { sets: base.sets.concat([set('b', 6, 110, 27)]) });
+    const l2 = R.evaluate(lift, hitCtx);
+    const old = R.evaluate(Object.assign({}, lift, { starts_on: '2026-11-28' }), hitCtx);
+    const reps = R.evaluate({ kind: 'lift', starts_on: '2026-11-01', target: { exercise_key: S, reps: 15, weight_kg: null, start: 10 } },
+      Object.assign({}, base, { sets: [set('a', 12, null, 20)] }));
+    const wk = (days) => days.map((d, i) => ses('w' + i, d));
+    const weekly = { kind: 'consistency', status: 'active', starts_on: '2026-11-16', target: { mode: 'weekly', per_week: 3, weeks: 2 } };
+    const short = R.evaluate(weekly, Object.assign({}, base, { sessions: wk([16, 18, 20, 23, 25, 30]).concat([ses('d1', 30), ses('d2', 30)]) }));
+    const two = R.evaluate(weekly, Object.assign({}, base, { sessions: wk([16, 18, 20, 23, 25, 27]) }));
+    const midweek = R.evaluate(Object.assign({}, weekly, { starts_on: '2026-11-18' }), Object.assign({}, base, { sessions: wk([19, 23, 24, 25]) }));
+    const total = R.evaluate({ kind: 'consistency', starts_on: '2026-11-20', target: { mode: 'total', workouts: 5 } }, Object.assign({}, base, { sessions: wk([19, 20, 22, 24, 26]).concat([ses('ab', 27, 'abandoned')]) }));
+    const body = { kind: 'body', status: 'active', starts_on: '2026-11-01', target: { direction: 'lose', start_kg: 90, weight_kg: 85 } };
+    const b1 = R.evaluate(body, Object.assign({}, base, { weighIns: [{ weight_kg: 89, measured_at: new Date(2026, 10, 10).toISOString() }, { weight_kg: 88, measured_at: new Date(2026, 10, 20).toISOString() }] }));
+    const late = R.status({ status: 'active', due_on: '2026-12-01' }, { done: false }, now);
+    const onTime = R.status({ status: 'active', due_on: '2026-12-03' }, { done: false }, now);
+    return { l1, l2, old, reps, short, two, midweek, total, b1, late, onTime,
+      bodyNow: KD.units.format(88, 'lb'), bodyGoal: KD.units.format(85, 'lb'), bodyStart: KD.units.format(90, 'lb'),
+      title: R.title('lift', lift.target, 'lb'), titleBody: R.title('body', body.target, 'lb'), titleW: R.title('consistency', weekly.target, 'lb') };
+  }, S);
+  check(!L.l1.done && Math.abs(L.l1.pct - 0.5) < 0.01 && /Best 231.5 lb x 5/.test(L.l1.line), 'Lift goal: best weight for the target reps, half way from where you started (' + L.l1.line + ')');
+  check(L.l2.done && L.l2.pct === 1, 'A set at the target weight for the reps hits it');
+  check(!L.old.done, 'Sets from before the goal was set do not count as hitting it');
+  check(Math.abs(L.reps.pct - 0.4) < 0.01 && /12 reps/.test(L.reps.line), 'Reps-only goal counts reps in a set');
+  check(L.l1.share && !/to go/.test(L.l1.share), 'Friends see the best so far, not how far to go');
+  check(L.short.have === 1 && !L.short.done, 'Weekly goal: a short week starts the count again (' + L.short.line + ')');
+  check(L.two.done && L.two.pct === 1, 'Two full weeks in a row hits it');
+  check(L.midweek.have === 1, 'The week a goal starts in never breaks the run');
+  check(L.total.have === 4 && Math.abs(L.total.pct - 0.8) < 0.01, 'Total goal counts finished workouts from the start, not discarded ones (' + L.total.line + ')');
+  check(Math.abs(L.b1.pct - 0.4) < 0.01 && /Lost 4.4 lb of 11 lb/.test(L.b1.share), 'Body weight goal: progress from weigh-ins (' + L.b1.share + ')');
+  check([L.bodyNow, L.bodyGoal, L.bodyStart].every((w) => L.b1.share.indexOf(w) < 0), 'Friends never see a body weight, only the change');
+  check(L.late === 'missed' && L.onTime === 'active', 'A goal past its date is missed; on the day it is still open');
+  check(L.title === 'Barbell Squat: 242.5 lb x 5' && L.titleBody === 'Lose 11 lb' && L.titleW === '3 workouts a week for 2 weeks', 'Titles say the target plainly (' + [L.title, L.titleBody, L.titleW].join('; ') + ')');
+
+  // A squat history to set a goal against.
+  await page.evaluate(async (S) => {
+    const day = new Date(2026, 10, 26, 18).toISOString();
+    await KD.db.put('sessions', [{ id: 'g-1', name: 'Legs', status: 'done', items: [], started_at: day, ended_at: day, active_seconds: 3000, paused_seconds: 0 }]);
+    await KD.db.put('session_sets', [{ id: 'g-1-1', session_id: 'g-1', item_id: 'a', exercise_key: S, exercise_name: 'Barbell Squat', set_no: 1, reps: 5, weight: 100, rir: 2, done_at: day }]);
+  }, S);
+
+  // Set a lift goal.
+  await page.goto(base + '/#goal/new');
+  await page.waitForSelector('#goal-kinds');
+  check(await page.locator('#goal-kinds .card').count() === 3, 'Three kinds of goal: lift, consistency, body weight');
+  await page.waitForTimeout(SHOTS ? 900 : 0);
+  await shot('1-kinds');
+  await page.click('#goal-kinds [data-kind="lift"]');
+  await page.waitForSelector('#goal-form');
+  await page.click('#save-goal');
+  check(/Pick an exercise/.test(await page.textContent('#goal-error')), 'Saving without an exercise says what is missing');
+  await page.click('#goal-exercise .chip[data-key="' + S + '"]');
+  await page.waitForSelector('#goal-exercise .chip.on');
+  check(/Your heaviest set: 220.5 lb x 5/.test(await page.textContent('#goal-context')), 'Your own numbers show for context');
+  check((await page.inputValue('input[name="goal-weight"]')) === '' && (await page.inputValue('input[name="goal-reps"]')) === '', 'No target is suggested: weight and reps start empty');
+  check(!/suggest|recommend/i.test(await page.textContent('#main')), 'Nothing on the form suggests a target');
+  await page.fill('input[name="goal-search"]', 'pull');
+  await page.waitForFunction(() => document.querySelectorAll('#goal-exercise .chip').length > 2);
+  check(await page.locator('#goal-exercise .chip.on').count() === 1, 'Searching keeps the chosen exercise');
+  await page.fill('input[name="goal-weight"]', '225');
+  await page.fill('input[name="goal-reps"]', '5');
+  await shot('2-lift-form');
+  await page.click('#save-goal');
+  await page.waitForSelector('#goal-hero');
+  const liftId = await page.evaluate(() => KD.nav.route().arg);
+  check((await page.textContent('#goal-title')) === 'Barbell Squat: 225 lb x 5', 'The goal is set and opens (' + (await page.textContent('#goal-title')) + ')');
+  check(/Best 220.5 lb x 5, 4.5 lb to go/.test(await page.textContent('#goal-line')), 'It shows the best so far and what is left');
+  check(await page.locator('#goal-preview').count() === 1 && /working toward a goal/.test(await page.textContent('#goal-preview')), 'Shared by default, with a preview of what friends see');
+  const lg = await page.evaluate((id) => KD.goals.get(id), liftId);
+  check(lg.visibility === 'members' && lg.status === 'active' && Math.abs(lg.target.start - 100) < 0.01, 'Saved shared, open, starting from your best');
+  check(lg.public && lg.public.line && !('need' in lg.public) && lg.progress.need, 'Friends get a percent and a line; the numbers stay in progress');
+  await page.waitForTimeout(SHOTS ? 900 : 0);
+  await shot('3-goal');
+
+  // Hit it in a workout: a toast right away, then a celebration.
+  await page.evaluate(async (S) => { await KD.workout.start({ name: 'Squat day', items: [{ exercise_key: S, sets: 2, reps: 5 }] }); }, S);
+  await page.goto(base + '/#workout');
+  await page.waitForSelector('#player-sheet #done-set');
+  for (const [n, v] of [['weight', '225'], ['reps', '5']]) {
+    await page.fill('#player-sheet input[name="' + n + '"]', v);
+    await page.dispatchEvent('#player-sheet input[name="' + n + '"]', 'change');
+  }
+  await page.click('#player-sheet #done-set');
+  await page.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /Goal hit/.test(t.textContent)), null, { timeout: 4000 }).catch(() => {});
+  check(await page.evaluate(() => [...document.querySelectorAll('.toast')].some((t) => /Goal hit: Barbell Squat: 225 lb x 5/.test(t.textContent))), 'Logging the set that hits it says so mid-workout');
+  const hit = await page.evaluate((id) => KD.goals.get(id), liftId);
+  check(hit.status === 'achieved' && hit.achieved_at && hit.public.pct === 1, 'The goal is marked hit, with when');
+  await page.goto(base + '/#workout/finish');
+  await page.waitForSelector('#save-workout');
+  await page.click('#save-workout');
+  await page.waitForSelector('.goalhit');
+  check(/Goal hit/.test(await page.textContent('.goalhit')) && /friends can cheer/.test(await page.textContent('.goalhit')), 'The workout summary celebrates the goal');
+  await shot('4-summary');
+  await page.click('.goalhit');
+  await page.waitForSelector('#goal-hero.party');
+  check(await page.locator('#goal-hero .confetti i').count() > 10, 'Opening it plays the celebration');
+  check(/Hit /.test(await page.textContent('#goal-meta')) && /hit a goal/.test(await page.textContent('#goal-preview')), 'It shows when, and the post friends will see');
+  check(/double tap/.test(await page.textContent('#goal-preview')), 'and says friends cheer with a double tap');
+  await page.waitForTimeout(900);
+  await shot('5-hit');
+
+  // Body weight goal: private numbers, the change for friends.
+  await page.goto(base + '/#goal/new?kind=body');
+  await page.waitForSelector('#goal-form');
+  check((await page.inputValue('input[name="goal-target"]')) === '', 'No goal weight is suggested');
+  await page.fill('input[name="goal-start"]', '200');
+  await page.fill('input[name="goal-target"]', '210');
+  await page.click('#save-goal');
+  check(/not below/.test(await page.textContent('#goal-error')), 'A goal weight above your weight is not a loss');
+  await page.fill('input[name="goal-target"]', '190');
+  await page.click('#save-goal');
+  await page.waitForSelector('#weigh-ins');
+  const bodyId = await page.evaluate(() => KD.nav.route().arg);
+  check((await page.textContent('#goal-title')) === 'Lose 10 lb', 'Body goal is titled by the change (' + (await page.textContent('#goal-title')) + ')');
+  await page.clock.setFixedTime(new Date(2026, 11, 3, 12, 30));   // weighed in a little later
+  await page.click('#log-weight');
+  await page.waitForSelector('input[name="weigh-in"]');
+  await page.fill('input[name="weigh-in"]', '196');
+  await page.click('.sheet-btn[data-action="save-weigh-in"]');
+  await page.waitForFunction(() => /Now 196 lb/.test((document.querySelector('#goal-line') || {}).textContent || ''));
+  const prev = await page.textContent('#goal-preview');
+  check(/Lost 4 lb of 10 lb/.test(prev), 'Friends see the change (' + prev.replace(/\s+/g, ' ') + ')');
+  check(!/196|200|190/.test(prev), 'and never the weight itself');
+  check(await page.locator('#weigh-ins .item').count() === 2, 'Weigh-ins are listed');
+  const bw = await page.evaluate(async () => ({ a: (await KD.athlete.get()).weight_kg }));
+  check(Math.abs(KD_round(bw.a * 2.20462262) - 196) < 0.2, 'The newest weigh-in updates your body weight');
+  await page.waitForTimeout(SHOTS ? 900 : 0);
+  await shot('6-body');
+  await page.click('#goal-sharing input[name="goal-share"]');
+  await page.waitForFunction(() => !document.querySelector('#goal-preview'));
+  check(await page.evaluate((id) => KD.goals.get(id).then((g) => g.visibility), bodyId) === 'private', 'A goal can be made private');
+
+  // Consistency goal.
+  await page.goto(base + '/#goal/new?kind=consistency');
+  await page.waitForSelector('#goal-mode');
+  await page.click('#goal-mode button[data-value="total"]');
+  await page.fill('input[name="goal-workouts"]', '12');
+  await page.fill('input[name="goal-due"]', '2026-12-31');
+  await page.click('#save-goal');
+  await page.waitForSelector('#goal-hero');
+  check((await page.textContent('#goal-title')) === '12 workouts' && /By .*Dec 31/.test(await page.textContent('#goal-meta')), 'Consistency goal with a date (' + (await page.textContent('#goal-meta')) + ')');
+  await page.click('#edit-goal');
+  await page.waitForSelector('#goal-form');
+  check((await page.inputValue('input[name="goal-workouts"]')) === '12', 'Changing a goal starts from its target');
+  await page.fill('input[name="goal-workouts"]', '10');
+  await page.click('#save-goal');
+  await page.waitForFunction(() => /^10 workouts$/.test((document.querySelector('#goal-title') || {}).textContent || ''));
+  check(true, 'and saves the new target');
+
+  // Where goals show.
+  await page.goto(base + '/#me');
+  await page.waitForSelector('#me-goals');
+  check(await page.locator('#me-goals .goalcard').count() === 2 && /See all 3/.test(await page.textContent('#all-goals')), 'Profile shows open goals and links to all');
+  check(await page.locator('#me-goals .gpriv').count() === 1 && await page.locator('#me-goals .gshared').count() === 1, 'each marked Shared or Private');
+  await page.goto(base + '/#dashboard');
+  await page.waitForSelector('#goal-strip');
+  check(await page.locator('#goal-strip .goalchip:not(.add)').count() === 2, 'Dashboard shows open goals at a glance');
+  await page.goto(base + '/#goals');
+  await page.waitForSelector('#goals-achieved');
+  check(await page.locator('#goals-active .goalcard').count() === 2 && await page.locator('#goals-achieved .goalcard').count() === 1, 'Goals lists open goals, then the ones hit');
+  check(!/—/.test(await page.textContent('body')), 'No em dashes');
+  await page.waitForTimeout(SHOTS ? 900 : 0);
+  await shot('7-list');
+
+  // Backed up for members, like everything else.
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#send-code');
+  await page.fill('input[name="email"]', 'test.user.g@example.com');
+  await page.click('#send-code');
+  await page.waitForSelector('#verify-code');
+  await page.fill('[name="code"]', '123456');
+  await page.click('#verify-code');
+  await page.waitForSelector('#join');
+  await page.fill('input[name="invite"]', 'TEST-INVITE');
+  await page.fill('input[name="display-name"]', 'Test User G');
+  await page.click('#join');
+  await page.waitForSelector('#save-profile');
+  await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('fake-server') || '{}'); return s.tables && (s.tables.goals || []).length === 3; }, null, { timeout: 8000 }).catch(() => {});
+  await page.waitForFunction(() => !KD.sync.state.syncing);
+  const srv = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables);
+  check((srv.goals || []).length === 3 && srv.goals.every((g) => g.owner_id && !('id' in g) === false), 'Goals upload, owned by the account');
+  check((srv.weigh_ins || []).length === 2 && srv.weigh_ins.every((w) => w.user_id), 'Weigh-ins upload');
+  const sb = (srv.goals || []).find((g) => g.kind === 'body') || { public: {} };
+  check(sb.visibility === 'private' && !/196|200|190/.test(JSON.stringify(sb.public)), 'The shareable part of a body goal holds no weight');
+  await page.goto(base + '/#goal/' + liftId);
+  await page.waitForSelector('#delete-goal');
+  await page.click('#delete-goal');
+  await page.click('.sheet-btn[data-action="confirm"]');
+  await page.waitForFunction(() => !/#goal\//.test(location.hash));
+  await page.waitForFunction(async () => { await KD.sync.run(); return JSON.parse(localStorage.getItem('fake-server')).tables.goals.length === 2; }, null, { timeout: 8000, polling: 500 }).catch(() => {});
+  check(await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.goals.length) === 2, 'Deleting a goal removes it from the server too');
+
+  const sw = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+  check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function engine(browser, base) {
   console.log('\nProgram rules');
   const ctx = await browser.newContext();
@@ -1623,6 +1973,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
+    if (process.argv.includes('--goals')) { await goals(browser, base); return; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
@@ -1634,6 +1985,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await weekly(browser, base);
     await overlay(browser, base);
     await stats(browser, base);
+    await goals(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {
