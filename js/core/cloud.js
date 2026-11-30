@@ -236,9 +236,10 @@
       return C.client().from('invites').delete().eq('code', code).then(fail);
     },
 
-    signOut: function () {
+    /* opts.scope 'local': forget the session here only (the account is gone). */
+    signOut: function (opts) {
       var sb = C.client();
-      return (sb ? sb.auth.signOut() : Promise.resolve()).then(function () {
+      return (sb ? sb.auth.signOut(opts) : Promise.resolve()).then(function () {
         C.state.user = null; C.state.profile = null; emit();
       });
     }

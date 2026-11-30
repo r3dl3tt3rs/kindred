@@ -89,6 +89,16 @@ until then everything is local on the device.
   link, then membership by invite (`redeem_invite`), then profile setup. The
   app never waits on the network. The email is never shown to anyone but its
   owner, and then masked; body stats and programs are owner-only (body stats can be shared later only by their own switch).
+- One phone, one account (`js/features/account.js`): the device setting
+  `owner` is the account the local data belongs to. Sync runs only once
+  `KD.account.claim()` has settled it (`KD.account.mine()`). Signing in as
+  another account, or signing out, puts that account's unsynced changes
+  aside (`stash:<id>`, restored when it signs in again) and clears the
+  synced stores. Download my data (`KD.account.collect`) reads every
+  personal table page by page and lists any it could not read. Delete my
+  account removes photos, then calls `delete_my_account()`
+  (`supabase/007_delete_account.sql`); a new table with personal rows must
+  cascade from `profiles` and be added to `MINE` in account.js.
 - Programs: setup answers (`js/features/athlete.js`) feed the rule engine
   (`js/logic/program.js`), whose numbers, exercise lists and splits live in
   `js/core/training.js`. Program workouts are worked out fresh from the plan

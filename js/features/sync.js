@@ -293,7 +293,9 @@
     listeners: [],
     onChange: function (fn) { S.listeners.push(fn); },
 
-    enabled: function () { return KD.cloud.configured() && KD.cloud.isMember(); },
+    /* Only once this phone's data belongs to the signed-in account (js/features/account.js). */
+    enabled: function () { return KD.cloud.configured() && KD.cloud.isMember() && KD.account.mine(); },
+    every: every,
     pending: function () { return KD.db.all('outbox').then(function (l) { return l.length; }); },
 
     /* Push soon after a change, batching quick edits together. */
