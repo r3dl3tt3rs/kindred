@@ -31,9 +31,11 @@ public repo.
 ### 2. Get the database connection string
 
 1. In Supabase, open the Kindred project and click **Connect** (top bar).
-2. Under **Connection String**, pick type **URI** and method **Session
-   pooler**. (The "Direct connection" only works over IPv6, which GitHub's
-   machines don't have.)
+2. Click the **Direct** tile ("Connection string"), then pick type **URI**
+   and method **Session pooler**. (The "Direct connection" method only works
+   over IPv6, which GitHub's machines don't have.) The same string is also
+   the `DIRECT_URL` line on the **ORM** tile; not `DATABASE_URL`, which is the
+   transaction pooler.
 3. Copy the string. It looks like
    `postgresql://postgres.<project-ref>:[YOUR-PASSWORD]@aws-0-<region>.pooler.supabase.com:5432/postgres`.
 4. Replace `[YOUR-PASSWORD]` (brackets included) with the database password.
