@@ -70,13 +70,21 @@ until then everything is local on the device.
   confirms are bottom sheets (`KD.sheet`, `KD.confirm`); photos open in
   `KD.viewer`.
 - Local first: every write goes to IndexedDB at once. Synced tables
-  (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`) also append to the
+  (`sessions`, `session_sets`, `workout_templates`, `programs`, `athlete_profiles`,
+  `user_settings`) also append to the
   `outbox` store, which `js/features/sync.js` drains to Supabase for signed-in
   members. Local stores use the Supabase column names. Rows brought down from
   the server are written with `KD.db.putRaw` so they are not re-queued.
   Rows missing from the server on a pull (deleted on another device) are
-  removed with `KD.db.delRaw`, unless they still have changes queued; a
-  table that returns a full 1000-row page is never pruned.
+  removed with `KD.db.delRaw`, unless they still have changes queued. Pulls
+  read every row page by page (`every()` in sync.js, until an empty page);
+  never write a bare select that a server row limit could cut short.
+- The server is the source of truth for everything a person would miss on a
+  new phone or app. Nothing personal stays device-only: preferences live in
+  `KD.prefs` (synced `user_settings` row, merged key by key with per-key
+  timestamps), never in localStorage or the `settings` store. A new setting
+  is a `KD.config.defaults` entry plus `KD.prefs.set`; a new switch map goes in
+  `MAPS` in `js/core/prefs.js`.
 - Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code or pasted
   link, then membership by invite (`redeem_invite`), then profile setup. The
   app never waits on the network. The email is never shown to anyone but its

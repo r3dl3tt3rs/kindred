@@ -5,12 +5,18 @@
  *       per row, uploaded per table in dependency order (plans, sessions,
  *       sets; deletes the other way round), and removed from the outbox only
  *       once the server accepts them. Any failure leaves the rest queued.
- * pull: brings the member's own setup answers, plans, programs, sessions and sets down, so a new
- *       device or a reinstall gets its history back. Rows with changes still
+ * pull: brings the member's own setup answers, settings, plans, programs, sessions and sets down, so a new
+ *       device, a reinstall or a new app gets everything back. Every table is
+ *       read page by page (PAGE rows, ordered by id) until a page comes back
+ *       empty, so nothing is cut off at the server's row limit. Rows with changes still
  *       queued, and the workout in progress, are never overwritten.
  *       Plans, programs and workouts that are gone from the server (deleted
  *       on another device) are removed here too, unless they still have
  *       changes queued. The count is kept in state.lastRemoved.
+ *
+ * Settings (user_settings, js/core/prefs.js) are merged key by key, newest
+ * change wins, both ways: before upload with the server's row, and on pull.
+ * They go last, so workouts still upload if 006_user_settings.sql has not run.
  *
  * Runs only for signed-in members, a few seconds after each change, when the
  * app opens or comes back online, and from Settings.
@@ -18,7 +24,8 @@
 (function () {
   var KD = window.KD;
   var UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  var ORDER = ['athlete_profiles', 'workout_templates', 'programs', 'sessions', 'session_sets'];
+  var ORDER = ['athlete_profiles', 'workout_templates', 'programs', 'sessions', 'session_sets', 'user_settings'];
+  var PAGE = 500;
   var timer = null;
   var running = null;
 
@@ -37,6 +44,10 @@
       out.equipment = r.equipment || [];
       out.limits = r.limits || [];
       return out;
+    },
+    user_settings: function (r, uid) {
+      return { user_id: uid, prefs: r.prefs || {}, share: r.share || {}, stamps: r.stamps || {},
+        created_at: r.created_at, updated_at: r.updated_at };
     },
     programs: function (r, uid) {
       return { id: r.id, owner_id: uid, name: r.name, status: r.status, data: r.data || {},
@@ -65,10 +76,11 @@
   /* Server row -> local row, where they differ. */
   var FROM_SERVER = {
     athlete_profiles: function (r) { var x = Object.assign({}, r, { id: 'me' }); delete x.user_id; return x; },
+    user_settings: function (r) { var x = Object.assign({}, r, { id: 'me' }); delete x.user_id; return x; },
     sessions: function (r) { return Object.assign({}, r, { cursor: 0, rest_until: null }); }
   };
   // Tables whose server key is not "id".
-  var KEY = { athlete_profiles: 'user_id' };
+  var KEY = { athlete_profiles: 'user_id', user_settings: 'user_id' };
 
   function check(res) {
     if (res && res.error) {
@@ -108,6 +120,13 @@
         return Promise.all(ks.map(function (k) { return KD.db.get(table, latest[k].row_id); })).then(function (rows) {
           var live = [], liveKeys = [], gone = [];
           rows.forEach(function (r, i) { if (r) { live.push(TO_SERVER[table](r, uid)); liveKeys.push(ks[i]); } else gone.push(ks[i]); });
+          if (table === 'user_settings' && live.length) return pushSettings(rows[0]).then(function () { return finish(); });
+          function finish() {
+            sent += live.length;
+            var done = [];
+            liveKeys.concat(gone).forEach(function (k) { done = done.concat(seqs[k]); });
+            return KD.db.outboxDone(done);
+          }
           var send = live.length ? sb.from(table).upsert(live).then(function (res) {
             // A session can point at a plan the server never saw (deleted first).
             if (res.error && table === 'sessions' && res.error.code === '23503') {
@@ -116,12 +135,7 @@
             }
             return res;
           }).then(check) : Promise.resolve();
-          return send.then(function () {
-            sent += live.length;
-            var done = [];
-            liveKeys.concat(gone).forEach(function (k) { done = done.concat(seqs[k]); });
-            return KD.db.outboxDone(done);
-          });
+          return send.then(finish);
         });
       }
 
@@ -143,6 +157,46 @@
       ORDER.slice().reverse().forEach(function (t) { chain = chain.then(function () { return deletes(t); }); });
       return chain.then(function () { return sent; });
     });
+  }
+
+  /* Settings: merge with the server's row (newest change per key wins),
+   * upload the result and keep it here too. */
+  function serverSettings(sb, uid) {
+    return sb.from('user_settings').select('*').eq('user_id', uid).maybeSingle().then(check)
+      .then(function (r) { return r ? FROM_SERVER.user_settings(r) : null; });
+  }
+  function keepSettings(merged) {
+    // Re-read: a change made while this ran is merged in, not lost.
+    return KD.db.get('user_settings', KD.prefs.ID).then(function (now) {
+      var row = KD.prefs.merge(now, merged);
+      if (now && KD.prefs.same(now, row)) return false;
+      row.updated_at = (now && now.updated_at) || merged.updated_at;
+      return KD.db.putRaw('user_settings', [row]).then(function () { KD.prefs.adopt(row); return true; });
+    });
+  }
+  function pushSettings(local) {
+    var sb = KD.cloud.client(), uid = KD.cloud.state.user.id;
+    return serverSettings(sb, uid).then(function (srv) {
+      var merged = KD.prefs.merge(local, srv);
+      return sb.from('user_settings').upsert([TO_SERVER.user_settings(merged, uid)]).then(check)
+        .then(function () { return keepSettings(merged); })
+        .then(function (changed) { if (changed) S.state.prefsChanged = true; });
+    });
+  }
+
+  /* Every row a query matches, PAGE at a time. make() builds a fresh query.
+   * Stops only on an empty page, so a server row limit smaller than PAGE
+   * cannot end the read early. */
+  function every(make, key) {
+    var out = [];
+    function next(from) {
+      return make().order(key || 'id').range(from, from + PAGE - 1).then(check).then(function (rows) {
+        rows = rows || [];
+        out = out.concat(rows);
+        return rows.length ? next(from + rows.length) : out;
+      });
+    }
+    return next(0);
   }
 
   function chunk(list, n) {
@@ -171,12 +225,10 @@
         });
       }
 
-      // Supabase returns at most 1000 rows a request; a full page may not be
-      // everything, so nothing is removed from a table that hit the cap.
-      var CAP = 1000;
+      // Reads are complete (every() pages to the end), so a row missing from
+      // the server was deleted there.
       var removed = 0;
       function prune(table, rows) {
-        if (rows.length >= CAP) return Promise.resolve([]);
         var have = {};
         rows.forEach(function (r) { have[r.id] = true; });
         return KD.db.all(table).then(function (locals) {
@@ -191,7 +243,7 @@
       var got = 0;
       function table(name, col, removeGone) {
         return function () {
-          return sb.from(name).select('*').eq(col, uid).then(check)
+          return every(function () { return sb.from(name).select('*').eq(col, uid); }, KEY[name])
             .then(function (rows) {
               rows = rows || [];
               return merge(name, rows).then(function (n) { got += n; return removeGone ? prune(name, rows) : null; });
@@ -202,7 +254,7 @@
         .then(table('athlete_profiles', 'user_id'))
         .then(table('workout_templates', 'owner_id', true))
         .then(table('programs', 'owner_id', true))
-        .then(function () { return sb.from('sessions').select('*').eq('user_id', uid).then(check); })
+        .then(function () { return every(function () { return sb.from('sessions').select('*').eq('user_id', uid); }); })
         .then(function (sessions) {
           sessions = sessions || [];
           return merge('sessions', sessions).then(function (n) {
@@ -220,10 +272,17 @@
             var ids = sessions.map(function (s) { return s.id; });
             return chunk(ids, 100).reduce(function (p, part) {
               return p.then(function () {
-                return sb.from('session_sets').select('*').in('session_id', part).then(check)
+                return every(function () { return sb.from('session_sets').select('*').in('session_id', part); })
                   .then(function (rows) { return merge('session_sets', rows || []); }).then(function (n2) { got += n2; });
               });
             }, Promise.resolve());
+          });
+        }).then(function () {
+          // Settings last: a database without 006_user_settings.sql still restores workouts.
+          if (queued['user_settings/' + KD.prefs.ID]) return;
+          return serverSettings(sb, uid).then(function (srv) {
+            if (!srv) return;
+            return keepSettings(srv).then(function (changed) { if (changed) { got++; S.state.prefsChanged = true; } });
           });
         }).then(function () { S.state.lastRemoved = removed; return got + removed; });
     });

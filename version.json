@@ -1,4 +1,4 @@
 {
-  "version": "0.12.1",
-  "notes": "No more Skip buttons on program workouts; the reminder to log weights now shows only when you finish a workout."
+  "version": "0.13.0",
+  "notes": "Your settings and share switches now back up to your account, so a new phone or app gets them back when you sign in."
 }
