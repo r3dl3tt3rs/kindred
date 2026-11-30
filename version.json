@@ -1,4 +1,4 @@
 {
-  "version": "0.14.0",
-  "notes": "Settings > Account can now download everything your account holds and delete your account. Signing out backs up and clears this phone, so two accounts never mix."
+  "version": "0.15.0",
+  "notes": "Goals: set your own lift, consistency or body weight goals on Profile, see them on the Dashboard, and celebrate when you hit one."
 }

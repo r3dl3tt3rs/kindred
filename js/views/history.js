@@ -124,6 +124,9 @@
 
   function renderOne(main, id, justDone) {
     return Promise.all([KD.db.get('sessions', id), KD.workout.sets(id), KD.db.all('session_sets'), KD.workout.history(), KD.plans.list()]).then(function (r) {
+      // Goals this workout hit: celebrated right under the header.
+      return (justDone && r[0] ? KD.goals.hitSince(r[0].started_at) : Promise.resolve([])).then(function (hits) { r[5] = hits; return r; });
+    }).then(function (r) {
       var s = r[0], sets = r[1];
       if (!s) {
         main.appendChild(h('div.empty', h('p', 'That workout is not on this device.'), h('a.btn', { href: '#history' }, 'Back to progress')));
@@ -138,6 +141,8 @@
           h('div.label', 'Workout complete'),
           h('h1', s.name),
           h('p.sub', 'Nice work. That is ' + thisWeek + ' workout' + (thisWeek === 1 ? '' : 's') + ' this week.')));
+        r[5].forEach(function (g) { main.appendChild(KD.goalsUI.hitCard(g)); });
+        if (r[5].length) KD.haptic('success');
       } else {
         main.appendChild(h('header.page',
           h('a.back', { href: '#history' }, 'Progress'),
