@@ -108,6 +108,7 @@
     usage: {
       events: {
         app_open:        { label: 'Opened the app', group: 'App' },
+        app_hide:        { label: 'Left the app', group: 'App' },
         screen:          { label: 'Opened a screen', group: 'App' },
         workout_start:   { label: 'Started a workout', group: 'Workouts' },
         set_log:         { label: 'Logged a set', group: 'Workouts' },
@@ -141,7 +142,7 @@
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',
         program: 'Your program', setup: 'Setup questions', answers: 'Setup answers', day: 'A day', goals: 'Goals', goal: 'A goal',
-        post: 'A post', person: 'A member', insights: 'Insights', 'insights/person': 'Insights: a member'
+        post: 'A post', person: 'A member', insights: 'Insights', 'insights/person': 'Insights: a member', drill: 'Insights: details'
       },
       visitGapMinutes: 30,   // away this long, and the next open is a new visit
       maxQueue: 3000,        // events kept on the phone while offline; the oldest go first, counted

@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.18.0';
+  KD.VERSION = '0.19.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -18,7 +18,7 @@
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
-          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights'].indexOf(v) >= 0) KD.nav.refresh();
+          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights', 'drill'].indexOf(v) >= 0) KD.nav.refresh();
           // First settle whose data this phone holds, so accounts never mix.
           KD.account.claim().then(function (ok) { if (ok && KD.cloud.isMember()) KD.sync.run(); });
         });

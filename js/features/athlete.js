@@ -7,6 +7,7 @@
  */
 (function () {
   var KD = window.KD;
+  var saving = Promise.resolve();
   var ID = 'me';
 
   var A = KD.athlete = {
@@ -20,12 +21,16 @@
       return !!(row && (row.sex === 'male' || row.sex === 'female') && row.goal && row.experience && row.days_per_week && row.session_minutes && row.equipment && row.equipment.length);
     },
 
+    /* One save at a time: quick answers in a row (sex, then height) each
+     * read the row the last one wrote, so none is lost. */
     save: function (fields) {
-      return A.get().then(function (row) {
+      var p = saving.then(function () { return A.get(); }).then(function (row) {
         row = Object.assign({ id: ID, equipment: [], limits: [] }, row || {});
         A.FIELDS.forEach(function (k) { if (k in fields) row[k] = fields[k]; });
         return KD.db.put('athlete_profiles', row);
       });
+      saving = p.catch(function () {});
+      return p;
     },
 
     /* The engine's view of the answers. */

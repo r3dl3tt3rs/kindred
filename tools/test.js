@@ -2359,6 +2359,13 @@ async function usage(browser, base) {
   [15, 22, 29, 36].forEach((d) => { events.push(ev(B, d, 'app_open', 'today'), ev(B, d, 'workout_start', 'overview')); });
   // C: active a month or two ago, not since: gone quiet.
   for (let d = 30; d < 60; d += 2) events.push(ev(Cp, d, 'app_open', 'today'), ev(Cp, d, 'screen', 'week'));
+  // One visit of B with times on screens: Today 40 s, Friends 100 s, then away.
+  const visit = '00000000-0000-4000-b000-000000000001';
+  [['app_open', 'today', 0], ['screen', 'today', 1], ['screen', 'friends', 41], ['cheer', 'friends', 60], ['app_hide', 'friends', 141]].forEach((x) => {
+    events.push({ id: '00000000-0000-4000-9000-' + String(++n).padStart(12, '0'), user_id: B, name: x[0], screen: x[1], props: {}, app_session: visit,
+      app_version: '0.18.0', utc_offset: -300, at: new Date(now - 3 * 3600e3 + x[2] * 1000).toISOString() });
+  });
+  for (let i = 0; i < 60; i++) events.push(ev(B, 5 + i / 100, 'set_log', 'workout'));
   const state = JSON.stringify({
     tables: {
       profiles: [
@@ -2507,6 +2514,90 @@ async function usage(browser, base) {
   await page.evaluate(() => KD.nav.back());
   await page.waitForSelector('#ins-people');
   check(/#insights/.test(page.url()) && !/insights\//.test(page.url()), 'Back returns to Insights');
+
+  // Drill-downs: double-tap any number, down to single events.
+  await page.goto(base + '/#insights?days=30');
+  await page.waitForSelector('#screen-bars');
+  check(/Friends \(\d+ (s|min)\)/.test(await page.textContent('#screen-bars')), 'Screens show average time on screen');
+  await page.locator('#screen-bars .hbar', { hasText: 'Friends' }).dblclick();
+  await page.waitForSelector('#drill-rows .drill-row');
+  check(/#drill\?/.test(page.url()) && /screen=friends/.test(page.url()) && /by=people/.test(page.url()), 'Double-tapping a screen opens who used it');
+  check(/Opened Friends/.test(await page.textContent('#drill-title')), 'The drill-down says what it shows (' + await page.textContent('#drill-title') + ')');
+  check(await page.locator('#drill-rows .drill-row', { hasText: 'Test User B' }).count() === 1, 'Who opened it is listed');
+  check(!/On screen\s*0/.test(await page.textContent('#drill-summary')), 'with time on the screen');
+  await shot(page, '3-drill-people');
+  await page.locator('#drill-rows .drill-row', { hasText: 'Test User B' }).click();
+  await page.waitForFunction(() => /by=visits/.test(location.hash) && /user=bbbbbbbb/.test(location.hash) && document.querySelector('#drill-rows a[data-visit]'));
+  const chipsText = await page.textContent('#drill-filters');
+  check(/Test User B/.test(chipsText), 'A person opens their visits, named in the filters (' + chipsText + ')');
+  const visits = await page.locator('#drill-rows .drill-row').count();
+  check(visits >= 2, 'Their visits are listed (' + visits + ')');
+  await page.locator('#drill-rows a.drill-row[data-visit="' + visit + '"]').click();
+  await page.waitForFunction((v) => location.hash.includes('visit=' + v) && /by=events/.test(location.hash) && document.querySelector('#drill-rows .event'), visit);
+  const ground = await page.locator('#drill-rows .event').allTextContents();
+  check(ground.some((t) => /Opened Friends/.test(t) && /1 min|100 s|1 min 40 s/.test(t)) && ground.some((t) => /Opened Today/.test(t) && /40 s here/.test(t)),
+    'A visit shows every event with time on each screen');
+  check(await page.locator('#drill-rows a.event').count() === 0, 'Single events are the ground level');
+  await shot(page, '4-drill-visit');
+  // Take a filter off to widen.
+  await page.locator('#drill-filters .unfilter').first().click();
+  await page.waitForFunction(() => !/visit=/.test(location.hash) && document.querySelector('#drill-rows .drill-row'));
+  check(true, 'Taking a filter off widens the view');
+  // Every event, a page at a time.
+  await page.goto(base + '/#insights?days=30');
+  await page.waitForSelector('#ins-totals');
+  await page.locator('#ins-totals .stat', { hasText: 'Things done' }).dblclick();
+  await page.waitForSelector('#drill-rows .event');
+  check(/by=events/.test(page.url()) && (await page.locator('#drill-rows .event').count()) === 50, 'Things done opens every event, 50 at a time');
+  await page.click('#drill-more');
+  await page.waitForFunction(() => document.querySelectorAll('#drill-rows .event').length > 50);
+  const evCount = await page.locator('#drill-rows .event').count();
+  check(evCount > 50, 'Show more loads the next page (' + evCount + ')');
+  await page.goto(base + '/#insights?days=30');
+  await page.waitForSelector('#ins-totals');
+  await page.locator('#ins-totals .stat', { hasText: 'Workouts' }).dblclick();
+  await page.waitForSelector('#drill-rows .drill-row');
+  check(/by=workouts/.test(page.url()) && /Test User B: Leg day/.test(await page.textContent('#drill-rows')), 'Workouts opens the workouts finished');
+  await page.goto(base + '/#insights?days=30');
+  await page.waitForSelector('#chart-heat');
+  await page.locator('#chart-heat .hm-cell:not(.zero)').first().click();
+  check(await page.locator('#chart-heat .chart-readout .see').count() === 1, 'A tapped square offers See who');
+  await page.locator('#chart-heat .hm-cell:not(.zero)').first().dblclick();
+  await page.waitForFunction(() => /dow=\d/.test(location.hash) && /hour=\d/.test(location.hash));
+  check(true, 'Double-tapping a square opens that weekday and hour');
+  await page.goto(base + '/#insights/' + B + '?days=30');
+  await page.waitForSelector('#person-head .stat');
+  await page.locator('#person-head .stat', { hasText: 'Things done' }).dblclick();
+  await page.waitForFunction(() => /by=events/.test(location.hash) && /user=bbbbbbbb/.test(location.hash));
+  check(true, 'A member\'s numbers open too');
+  await page.evaluate(() => KD.nav.back());
+  await page.waitForFunction(() => /#insights\/bbbbbbbb/.test(location.hash));
+  check(true, 'Back returns to the member');
+
+  // Reports by email.
+  await page.goto(base + '/#insights?days=30');
+  await page.waitForSelector('#ins-reports .report-buttons');
+  check(await page.locator('#reports-setup').count() === 1 && await page.locator('[data-report="weekly"]').isDisabled(), 'Before setup, Reports explains the one-time setup');
+  await page.evaluate(() => { window.KDFakeEmailReady = true; });
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('[data-report="weekly"]:not([disabled])');
+  await page.click('[data-report="weekly"]');
+  await page.waitForSelector('#report-log');
+  check(/This week/.test(await page.textContent('#report-log')) && /Sent/.test(await page.textContent('#report-log')), 'Email me sends a report and lists it');
+  await page.click('#report-schedule [data-kind="weekly"]');
+  await page.waitForSelector('#report-schedule [data-kind="weekly"].on');
+  const rep = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).reports);
+  check(rep.kind === 'weekly' && rep.utc_hour === (((8 * 60 + new Date().getTimezoneOffset()) / 60 % 24 + 24) % 24 | 0) && rep.labels && rep.labels.cheer === 'Cheered a post',
+    'Every Monday is scheduled at 8 AM local, with the app\'s labels');
+  await shot(page, '5-reports');
+  await page.click('#report-schedule [data-kind="off"]');
+  await page.waitForSelector('#report-schedule [data-kind="off"].on');
+  check(true, 'and can be switched off');
+
+  // Leaving the app ends the time on the last screen.
+  await page.evaluate(() => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' }); document.dispatchEvent(new Event('visibilitychange')); });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fake-server')).tables.app_events.some((e) => e.name === 'app_hide' && e.user_id.startsWith('aaaaaaaa')));
+  check(true, 'Leaving the app is recorded and sent');
   await ctx.close();
 
   // A member: no Insights.
@@ -2520,6 +2611,8 @@ async function usage(browser, base) {
   check(true, 'Members opening Insights are told it is for the admin');
   const refused = await M.page.evaluate(async () => (await KD.cloud.client().rpc('admin_usage', { days: 30 })).error);
   check(refused && /admin/i.test(refused.message), 'The server refuses the summary to members');
+  const refused2 = await M.page.evaluate(async () => (await KD.cloud.client().rpc('admin_usage_drill', { f: {}, by: 'events' })).error);
+  check(refused2 && /admin/i.test(refused2.message), 'and every drill-down');
   // Delete my account takes the events with it.
   await M.page.evaluate(() => KD.sync.run());
   await M.page.evaluate(() => KD.account.remove());

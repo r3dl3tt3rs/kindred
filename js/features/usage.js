@@ -42,6 +42,7 @@
     if (v === 'workout' && a === 'finish') return 'workout/finish';
     if (v === 'history' && a) return 'history/one';
     if (v === 'insights' && a) return 'insights/person';
+    if (v === 'drill') return 'drill';
     return v;
   }
 
@@ -93,7 +94,8 @@
       if (res && res.error) {
         var msg = res.error.message || 'Insights could not load';
         if (/schema cache|could not find the function|PGRST202|42883|42P01/i.test(msg + ' ' + res.error.code)) {
-          msg = 'Insights need the latest database update: run supabase/010_usage.sql (see supabase/README.md).';
+          msg = /drill|report/.test(fn) ? 'This needs the latest database update: run supabase/011_usage_drill.sql (see supabase/README.md).'
+            : 'Insights need the latest database update: run supabase/010_usage.sql (see supabase/README.md).';
         }
         throw new Error(msg);
       }
@@ -173,6 +175,28 @@
       return call('admin_usage_person', { member: id, days: days });
     },
 
+    /* One number opened up (admin_usage_drill in supabase/011_usage_drill.sql).
+     * f: { user, name, screen, dow, hour, day, week, month, visit }
+     * by: people | visits | events | workouts | screens. after: the 'next' cursor. */
+    drill: function (f, by, days, includeMe, after, pageSize) {
+      return call('admin_usage_drill', { f: f || {}, by: by || 'people', days: days || 30, include_me: includeMe !== false,
+        before_at: after ? after.at : null, before_id: after ? after.id : null, page_size: pageSize || 50 });
+    },
+
+    /* Emailed reports. Labels keep the email's names in step with this app. */
+    labels: function () {
+      var out = { screens: CFG.screens };
+      Object.keys(CFG.events).forEach(function (k) { out[k] = CFG.events[k].label; });
+      return out;
+    },
+    reportStatus: function () { return call('admin_report_status', {}); },
+    emailReport: function (kind) { return call('admin_email_report', { kind: kind, labels: U.labels() }); },
+    /* kind null turns the schedule off. localHour: the hour on this phone, Mondays. */
+    scheduleReport: function (kind, localHour) {
+      var utc = ((localHour * 60 + new Date().getTimezoneOffset()) / 60 % 24 + 24) % 24;
+      return call('admin_report_schedule', { kind: kind, utc_hour: Math.floor(utc), labels: U.labels() });
+    },
+
     /* Called once at boot, after navigation starts. */
     init: function () {
       startVisit(false);
@@ -180,8 +204,9 @@
       document.addEventListener('visibilitychange', function () {
         if (document.visibilityState === 'hidden') {
           hiddenAt = Date.now();
+          // Ends the time on the last screen (supabase/011_usage_drill.sql).
           // Send what is queued while the app goes away.
-          if (KD.sync.enabled()) KD.sync.run({ pull: false });
+          U.track('app_hide').then(function () { if (KD.sync.enabled()) KD.sync.run({ pull: false }); });
         } else if (hiddenAt && Date.now() - hiddenAt > CFG.visitGapMinutes * 60000) {
           startVisit(true);
         }

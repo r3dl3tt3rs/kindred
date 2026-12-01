@@ -172,6 +172,19 @@ until then everything is local on the device.
   `admin_usage()` and `admin_usage_person()`, which aggregate on the server
   and refuse non-admins; never select raw `app_events` for this. Thresholds
   for rising, steady and fading are `KD.config.usage.trend`.
+- Drill-downs (`#drill?by=&<filters>`, `js/views/drill.js`, SQL
+  `admin_usage_drill` in `supabase/011_usage_drill.sql`): every number,
+  bar, column and square on Insights opens on double-tap (single tap reads
+  it and offers See who). Levels: people, then a person's visits, then a
+  visit's events (ground level, with time on each screen). Filters live in
+  the address and show as removable chips. Lists are cursor-paged by
+  (time, id). Time on screen is worked out on the server from the event
+  order (next screen, `app_hide`, or the visit's last event; at most 30 min).
+- Reports by email (`admin_email_report`, `admin_report_schedule`): sent by
+  the database through Brevo's API with `pg_net`, Mondays with `pg_cron`.
+  The API key and sender are Vault secrets, recipients are admins' sign-in
+  emails; nothing personal in the repo. The email's labels come from
+  `KD.config.usage` (sent with each request).
 - Brand (`js/ui/brand.js`): the High five K icon (`icons/icon.svg`; PNGs from
   `node tools/make-icons.js`), the name, "Lift each other." and "Fitness for
   you and your people." on sign in, join and About. Voice: the friend who
