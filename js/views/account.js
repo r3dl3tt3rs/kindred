@@ -107,11 +107,13 @@
         busy(join, true, 'Joining...');
         C.redeem(invite.value.trim(), name.value.trim()).then(function () {
           keepInvite('');
-          KD.toast('Welcome to Kindred');
           return KD.account.claim().then(function () { return KD.sync.run(); });
         }).then(function () { return KD.athlete.get(); }).then(function (a) {
-          // New members set up their profile, then answer the training questions.
-          KD.nav.go('profile', null, { welcome: 1, next: KD.athlete.complete(a) ? '' : 'setup' }, true);
+          // New members see the intro once, set up their profile, then answer
+          // the training questions.
+          var setup = !KD.athlete.complete(a);
+          if ((KD.prefs.get('introSeen') || 0) < KD.config.intro.version) KD.nav.go('welcome', null, { next: 'profile', setup: setup ? 1 : '' }, true);
+          else { KD.toast('Welcome to Kindred'); KD.nav.go('profile', null, { welcome: 1, next: setup ? 'setup' : '' }, true); }
         },
           function (e) { busy(join, false, 'Join'); showError(err, e); });
       }

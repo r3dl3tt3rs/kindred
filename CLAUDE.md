@@ -193,6 +193,13 @@ until then everything is local on the device.
   so one moment always reads the same. A program workout whose day slipped by
   offers to move to a day left this week, or "Not this week" (prefs
   `letSlide`); never a skip.
+- Welcome to Kindred (`#welcome`, `js/views/welcome.js`): a full-screen,
+  swipeable intro new members see once after joining, before profile setup;
+  replayable from Settings. The cards' words live in `KD.config.intro.slides`
+  (each names a drawing in `KD.views.welcome.art`, plain HTML and CSS that
+  animate only on the card on screen; reduced motion shows them finished).
+  Finishing or skipping stores the version in prefs `introSeen` (synced);
+  raise `KD.config.intro.version` to show a changed intro again.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
