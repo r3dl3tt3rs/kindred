@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.22.0';
+  KD.VERSION = '0.23.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -15,6 +15,8 @@
         KD.nav.start();
         // Usage events for the admin's Insights (behavior only, never content).
         KD.usage.init();
+        // The Notifications badge, and reminders this phone works out (goals, phases).
+        KD.notify.init();
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
@@ -27,7 +29,7 @@
         var publish = KD.util.debounce(function () { KD.social.publishCard(); }, 4000);
         KD.sync.onChange(function (st) {
           if (st.syncing) return;
-          if (!st.error) publish();
+          if (!st.error) { publish(); KD.notify.check(); }
           var v = KD.nav.route().view;
           // Settings from another device (units, share switches...) show on every list screen.
           if (st.prefsChanged) {

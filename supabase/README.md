@@ -68,10 +68,18 @@ Do these in the Supabase dashboard, in order.
    3. In the app: Profile > Insights > Reports by email. Reports go to the
       admin's own sign-in email.
 
-Already set up before version 0.4.0? Run steps 5 to 12. Already on 0.4.0?
-Steps 6 to 12. On 0.4.1 to 0.12.x? Steps 7 to 12. On 0.13.x? Steps 8 to 12.
-On 0.14.x? Steps 9 to 12. On 0.15.x? Steps 10 to 12. On 0.16.x or 0.17.x?
-Steps 11 and 12. On 0.18.x? Only step 12.
+13. New query again, paste `012_notifications.sql`, **Run**. This turns on
+   notifications: the database makes one when someone cheers or comments on
+   your post, comments after you on a post, or joins with your invite, and
+   your phone adds goal deadlines and "next phase ready". Only the person a
+   notification is for can read it (admins included). Read ones older than
+   120 days are cleared nightly with `pg_cron` (step 12 turned it on; if it
+   is off, the file says so and keeps them).
+
+Already set up before version 0.4.0? Run steps 5 to 13. Already on 0.4.0?
+Steps 6 to 13. On 0.4.1 to 0.12.x? Steps 7 to 13. On 0.13.x? Steps 8 to 13.
+On 0.14.x? Steps 9 to 13. On 0.15.x? Steps 10 to 13. On 0.16.x or 0.17.x?
+Steps 11 to 13. On 0.18.x? Steps 12 and 13. On 0.19.x to 0.22.x? Only step 13.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).
@@ -138,7 +146,9 @@ behind.
   `005_invite_notes.sql` a note on invites, `006_user_settings.sql` app
   settings and share switches, `007_delete_account.sql` delete my account,
   `008_goals.sql` goals, weigh-ins, goal-hit posts and who can see posts,
-  cheers and comments.
+  cheers and comments, `009_timeline.sql` the timeline, `010_usage.sql` and
+  `011_usage_drill.sql` usage tracking and reports, `012_notifications.sql`
+  notifications.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 

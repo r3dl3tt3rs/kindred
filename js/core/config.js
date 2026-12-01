@@ -51,8 +51,20 @@
       // A slipped program workout the person chose not to move ('programId:week/day').
       letSlide: '',
       // The Welcome to Kindred intro version this account has seen (0: never).
-      introSeen: 0
+      introSeen: 0,
+      // Notification kinds switched on (Settings > Notifications); see notifyKinds.
+      notify: { cheer: true, comment: true, joined: true, goals: true, program: true }
     },
+
+    // Settings > Notifications, one switch each. The server reads the same
+    // switches (supabase/012_notifications.sql, notify_wanted).
+    notifyKinds: [
+      { id: 'cheer', label: 'Cheers', sub: 'Someone cheered your workout or post' },
+      { id: 'comment', label: 'Comments', sub: 'On your posts, and replies on posts you commented on' },
+      { id: 'joined', label: 'New members', sub: 'Someone joined with your invite' },
+      { id: 'goals', label: 'Goal deadlines', sub: 'A goal is due within a week' },
+      { id: 'program', label: 'Your program', sub: 'Your next phase is ready to review' }
+    ],
 
     // Welcome to Kindred: the intro new members see once after joining
     // (js/views/welcome.js), replayable from Settings. Edit the slides here;
@@ -174,6 +186,7 @@
         intro_done:      { label: 'Finished the welcome intro', group: 'App' },
         intro_skip:      { label: 'Skipped the welcome intro', group: 'App' },
         menu_open:       { label: 'Opened the side menu', group: 'App' },
+        notification_open: { label: 'Opened a notification', group: 'Friends' },
         events_dropped:  { label: 'Events not recorded (phone queue full)', group: 'App' }
       },
       // Screen names for Insights; a screen not listed shows its own name.

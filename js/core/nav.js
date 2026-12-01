@@ -26,10 +26,13 @@
   // The tabs, in order (index.html #tabs).
   var TABS = ['today', 'friends', 'week', 'notifications', 'chat'];
   // Screens that always live under one tab. Every other screen (the side
-  // menu's Profile, Dashboard, Library, Settings...) opens under the tab you
-  // were on, like X; opened straight from a link, under Home.
-  var TAB_OF = { post: 'friends', person: 'friends', day: 'week', welcome: 'today' };
+  // menu's Profile, Dashboard, Library, Settings, a post or a member...)
+  // opens under the tab you were on, like X; opened straight from a link,
+  // a post or member goes under Friends, anything else under Home.
+  var TAB_OF = { day: 'week', welcome: 'today' };
+  var LINKED = { post: 'friends', person: 'friends' };
   var lastTab = 'today';
+  var lastPainted = false;  // nothing drawn yet: the app opened on this screen
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -102,7 +105,7 @@
     }
   }
 
-  function tabOf(view) { return TABS.indexOf(view) >= 0 ? view : TAB_OF[view] || lastTab; }
+  function tabOf(view) { return TABS.indexOf(view) >= 0 ? view : TAB_OF[view] || (!lastPainted ? LINKED[view] : null) || lastTab; }
 
   function reduced() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
@@ -252,6 +255,7 @@
     Object.keys(cache).forEach(function (k) { if (stack.indexOf(k) < 0 && k !== mainKey) delete cache[k]; });
 
     var tab = lastTab = tabOf(view);
+    lastPainted = true;
     document.querySelectorAll('#tabs a').forEach(function (a) {
       a.classList.toggle('on', a.dataset.view === tab);
     });

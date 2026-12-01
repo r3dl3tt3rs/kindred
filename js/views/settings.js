@@ -58,6 +58,21 @@
           toggle('Sound when rest ends', 'sound'),
           toggle('Vibrate when rest ends', 'vibrate')));
 
+        // Notifications: each kind can be switched off (prefs 'notify').
+        // The server checks the same switches before it makes one.
+        var nt = Object.assign({}, KD.config.defaults.notify, KD.prefs.get('notify') || {});
+        main.appendChild(h('section#notify-settings',
+          h('h3', 'Notifications'),
+          h('div.switches', KD.config.notifyKinds.map(function (k) {
+            return h('label.switchrow', { dataset: { notify: k.id } },
+              h('span.sw-text', h('span.sw-title', k.label), h('span.sw-sub', k.sub)),
+              h('input.switch', { type: 'checkbox', checked: nt[k.id] !== false, name: 'notify-' + k.id, onchange: function (e) {
+                nt[k.id] = e.target.checked;
+                KD.prefs.set('notify', Object.assign({}, nt));
+                KD.usage.track('setting_change', { setting: 'notify.' + k.id });
+              } }));
+          }))));
+
         var armed = false;
         var erase = h('button.btn.danger.wide', {
           onclick: function () {

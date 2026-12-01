@@ -1,4 +1,4 @@
 {
-  "version": "0.22.0",
-  "notes": "New side menu (swipe right from any tab, or the menu button on Home), This week is now Schedule, and Notifications and Chat tabs."
+  "version": "0.23.0",
+  "notes": "Notifications: cheers, comments, new members with your invite, goal deadlines and your next phase, with an unread badge. Switch kinds off in Settings."
 }
