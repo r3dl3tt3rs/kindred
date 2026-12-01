@@ -1,4 +1,4 @@
 {
-  "version": "0.24.0",
-  "notes": "Chat: private messages between two members, with an unread badge, block, and Message on every profile."
+  "version": "0.24.1",
+  "notes": "Wording: \"your people\" is now \"your tribe\" (tagline, welcome intro, Chat)."
 }

@@ -1508,7 +1508,7 @@ async function slipped(browser, base) {
   // The brand: lockup in About, the new icon, and lines picked the same way each time.
   await page.evaluate(() => { location.hash = '#settings'; });
   await page.waitForSelector('#brand');
-  check(/Lift each other\./.test(await page.textContent('#brand')) && /Fitness for you and your people\./.test(await page.textContent('#brand')), 'About shows the tagline and the line under it');
+  check(/Lift each other\./.test(await page.textContent('#brand')) && /Fitness for you and your tribe\./.test(await page.textContent('#brand')), 'About shows the tagline and the line under it');
   const icon = await page.evaluate(() => fetch('icons/icon.svg').then((r) => r.text()));
   check(/#ff6a3d/.test(icon) && /#15161a/.test(icon), 'The app icon is the High five K');
   const v = await page.evaluate(() => [KD.voice.pick('win', 'goal-a'), KD.voice.pick('win', 'goal-a'), KD.voice.pick('props', 'post-b')]);

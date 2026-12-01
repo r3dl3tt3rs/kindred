@@ -74,12 +74,12 @@
       version: 1,
       slides: [
         { id: 'hello', art: 'brand', title: 'Welcome to Kindred', tag: 'Lift each other.',
-          body: 'Fitness for you and your people. Here is how it works.' },
+          body: 'Fitness for you and your tribe. Here is how it works.' },
         { id: 'plan', art: 'week', title: 'A plan built around your week',
           body: 'Answer a few questions and Kindred lays out your training days, lifts and targets. Weights go up from what you actually log.' },
         { id: 'log', art: 'log', title: 'Log every set as you go',
           body: 'Pick your workout and hit Start when you are ready. Tap each set when it is done, the rest timer runs, and the next lift is lined up.' },
-        { id: 'friends', art: 'cheer', title: 'Your people have your back',
+        { id: 'friends', art: 'cheer', title: 'Your tribe has your back',
           body: 'Finished workouts land on the Friends timeline. Double-tap a post to cheer someone on. You choose what gets shared.' },
         { id: 'progress', art: 'bars', title: 'Watch yourself get stronger',
           body: 'Your Dashboard turns every set into progress: lifts over time, new bests, streaks and goals you set yourself.' }

@@ -6,7 +6,7 @@
 
   KD.brand = {
     tagline: 'Lift each other.',
-    line: 'Fitness for you and your people.',
+    line: 'Fitness for you and your tribe.',
     /* opts: { small } for the compact row in Settings. */
     lockup: function (opts) {
       opts = opts || {};
