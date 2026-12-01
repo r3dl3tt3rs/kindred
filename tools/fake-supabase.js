@@ -67,6 +67,18 @@
             return err('duplicate key value violates unique constraint "likes_pkey"', '23505');
           }
           if ((table === 'likes' || table === 'comments') && window.KDFakeNoTimeline) return err('relation does not exist', '42P01');
+          if (table === 'messages') {
+            // Like supabase/013_chat.sql: only into your own conversation, not when blocked; the server sets the time.
+            var bad = q.rows.some(function (row) {
+              var c = (s.tables.conversations || []).filter(function (x) { return x.id === row.conversation_id; })[0];
+              return row.sender_id !== me() || !c || [c.a, c.b].indexOf(me()) < 0 || chatBlocked(s, c.a, c.b);
+            });
+            if (bad) return err('new row violates row-level security policy for table "messages"', '42501');
+            if (q.rows.some(function (row) { return t.some(function (r) { return r.id === row.id; }); })) return err('duplicate key value violates unique constraint "messages_pkey"', '23505');
+          }
+          if (table === 'blocks' && q.rows.some(function (row) { return t.some(function (r) { return r.blocker_id === row.blocker_id && r.blocked_id === row.blocked_id; }); })) {
+            return err('duplicate key value violates unique constraint "blocks_pkey"', '23505');
+          }
           if (table === 'notifications') {
             // Like the policy in supabase/012_notifications.sql: your phone adds only its own kinds, once per key.
             if (q.rows.some(function (row) { return row.user_id !== me() || ['goal_deadline', 'phase_ready'].indexOf(row.kind) < 0 || !row.key; })) {
@@ -83,6 +95,15 @@
             t.push(copy);
             // The database triggers in 012_notifications.sql.
             if (table === 'likes') notifyCheer(s, copy);
+            if (table === 'messages') {
+              copy.created_at = new Date(Math.max(Date.now(), Date.parse(lastStamp(s)) + 1)).toISOString();
+              s.lastStamp = copy.created_at;
+              (s.tables.conversations || []).forEach(function (c) {
+                if (c.id !== copy.conversation_id) return;
+                c.last_at = copy.created_at;
+                if (c.a === copy.sender_id) c.a_read_at = copy.created_at; else c.b_read_at = copy.created_at;
+              });
+            }
             if (table === 'comments') notifyComment(s, copy);
           });
           save(s);
@@ -155,6 +176,69 @@
         if (wanted(s, uid, 'comment')) addNote(s, { user_id: uid, kind: 'reply', actor_id: c.user_id, post_id: post.id, comment_id: c.id });
       });
     }
+    /* Like supabase/013_chat.sql. */
+    function lastStamp(s) { return s.lastStamp || new Date(0).toISOString(); }
+    function chatBlocked(s, x, y) { return (s.tables.blocks || []).some(function (b) { return (b.blocker_id === x && b.blocked_id === y) || (b.blocker_id === y && b.blocked_id === x); }); }
+    function chatOther(c, uid) { return c.a === uid ? c.b : c.a; }
+    function chatUnread(s, c, uid) {
+      var read = c.a === uid ? c.a_read_at : c.b_read_at;
+      return (s.tables.messages || []).filter(function (m) { return m.conversation_id === c.id && m.sender_id !== uid && (!read || m.created_at > read); }).length;
+    }
+    function chatRpc(name, args) {
+      var uid = me(), s = server(), t = s.tables, profs = profilesById(s);
+      var convs = (t.conversations = t.conversations || []);
+      var msgs = (t.messages = t.messages || []);
+      var mineC = function (c) { return c.a === uid || c.b === uid; };
+      var byDesc = function (a, b) { return a.k < b.k ? 1 : a.k > b.k ? -1 : a.id < b.id ? 1 : -1; };
+      if (name === 'start_chat') {
+        var o = profs[args.other];
+        if (!uid || !profs[uid]) return err('Join Kindred first', '42501');
+        if (!o || o.disabled) return err('That member is not on Kindred any more', 'P0002');
+        if (chatBlocked(s, uid, args.other)) return err('You can\u2019t message this member', '42501');
+        var lo = uid < args.other ? uid : args.other, hi = uid < args.other ? args.other : uid;
+        var c = convs.filter(function (x) { return x.a === lo && x.b === hi; })[0];
+        if (!c) {
+          if (o.visibility === 'private') return err('This member\u2019s profile is private', '42501');
+          c = { id: uuid(), a: lo, b: hi, a_read_at: null, b_read_at: null, created_at: new Date().toISOString(), last_at: new Date().toISOString() };
+          convs.push(c);
+          save(s);
+        }
+        return { data: c.id, error: null };
+      }
+      if (name === 'my_chats') {
+        var rows = convs.filter(function (c) { return mineC(c) && msgs.some(function (m) { return m.conversation_id === c.id; }) && (!args.before_at || c.last_at < args.before_at || (c.last_at === args.before_at && c.id < args.before_id)); })
+          .map(function (c) { return Object.assign({ k: c.last_at }, c); }).sort(byDesc).slice(0, Math.min(Math.max(args.page_size || 30, 1), 100));
+        return { data: rows.map(function (c) {
+          var o = profs[chatOther(c, uid)] || {};
+          var last = msgs.filter(function (m) { return m.conversation_id === c.id; }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; })[0];
+          return { id: c.id, other_id: o.id, other_name: o.display_name, other_handle: o.handle, other_avatar: o.avatar_path, last_at: c.last_at,
+            last_body: last ? last.body.slice(0, 120) : null, last_mine: last ? last.sender_id === uid : false, unread: chatUnread(s, c, uid), blocked: chatBlocked(s, c.a, c.b) };
+        }), error: null };
+      }
+      var conv = convs.filter(function (c) { return c.id === args.cid && mineC(c); })[0];
+      if (name === 'chat_info') {
+        if (!conv) return { data: [], error: null };
+        var other = profs[chatOther(conv, uid)] || {};
+        return { data: [{ id: conv.id, other_id: other.id, other_name: other.display_name, other_handle: other.handle, other_avatar: other.avatar_path,
+          blocked: chatBlocked(s, conv.a, conv.b), i_blocked: (t.blocks || []).some(function (b) { return b.blocker_id === uid && b.blocked_id === other.id; }),
+          other_read_at: conv.a === uid ? conv.b_read_at : conv.a_read_at }], error: null };
+      }
+      if (name === 'chat_messages') {
+        if (!conv) return { data: [], error: null };
+        return { data: msgs.filter(function (m) {
+          return m.conversation_id === conv.id && (!args.before_at || m.created_at < args.before_at || (m.created_at === args.before_at && m.id < args.before_id))
+            && (!args.after_at || m.created_at > args.after_at);
+        }).map(function (m) { return Object.assign({ k: m.created_at }, m); }).sort(byDesc).slice(0, Math.min(Math.max(args.page_size || 40, 1), 100))
+          .map(function (m) { return { id: m.id, sender_id: m.sender_id, body: m.body, created_at: m.created_at }; }), error: null };
+      }
+      if (name === 'mark_chat_read') {
+        if (conv) { var at = new Date(Math.max(Date.now(), Date.parse(lastStamp(s)))).toISOString(); if (conv.a === uid) conv.a_read_at = at; else conv.b_read_at = at; save(s); }
+        return { data: null, error: null };
+      }
+      if (name === 'unread_chats') return { data: convs.filter(function (c) { return mineC(c) && chatUnread(s, c, uid) > 0; }).length, error: null };
+      return err('Unknown function');
+    }
+
     function myNotifications(args) {
       var uid = me(), s = server(), t = s.tables, profs = profilesById(s);
       var by = function (name) { var o = {}; (t[name] || []).forEach(function (r) { o[r.id] = r; }); return o; };
@@ -454,6 +538,9 @@
           if (name === 'session_sets') return mySessions.indexOf(r.session_id) < 0;
           if (name === 'invites') return r.created_by !== id && r.used_by !== id;
           if (name === 'notifications') return r.user_id !== id && r.actor_id !== id;
+          if (name === 'conversations') return r.a !== id && r.b !== id;
+          if (name === 'messages') return r.sender_id !== id && (t.conversations || []).some(function (c) { return c.id === r.conversation_id && c.a !== id && c.b !== id; });
+          if (name === 'blocks') return r.blocker_id !== id && r.blocked_id !== id;
           return r.user_id !== id && r.owner_id !== id;
         });
       });
@@ -542,6 +629,10 @@
           return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));
         }
         if (name === 'my_notifications') return Promise.resolve(myNotifications(args || {}));
+        if (['start_chat', 'my_chats', 'chat_info', 'chat_messages', 'mark_chat_read', 'unread_chats'].indexOf(name) >= 0) {
+          if (window.KDFakeNoChat) return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));
+          return Promise.resolve(chatRpc(name, args || {}));
+        }
         if (name === 'unread_notifications') {
           var who = (session() || { user: {} }).user.id;
           var mine = (server().tables.notifications || []).filter(function (n) { return n.user_id === who && !n.read_at; });

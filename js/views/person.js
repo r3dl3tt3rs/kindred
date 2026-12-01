@@ -27,7 +27,13 @@
         }
         head.querySelector('h1').textContent = p.display_name || 'Profile';
         main.appendChild(KD.friendCard(p, p.stats || {}, { badge: self ? 'You' : null, none: 'No stats shared.' }));
-        if (self) main.appendChild(h('p.small.muted', 'This is what friends see. Change it on your Profile tab.'));
+        if (self) main.appendChild(h('p.small.muted', 'This is what friends see. Change it on your Profile.'));
+        else if (KD.chat.ready()) {
+          main.appendChild(h('button.btn.primary.wide#person-message', { type: 'button', onclick: function (e) {
+            e.target.disabled = true;
+            KD.chat.start(id).then(function (cid) { KD.nav.go('chat', cid); }, function (er) { e.target.disabled = false; KD.toast(er.message); });
+          } }, 'Message'));
+        }
 
         main.appendChild(h('h3', self ? 'Your posts' : 'Posts'));
         var list = h('div.feed#person-feed');

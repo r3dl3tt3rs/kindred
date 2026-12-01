@@ -43,6 +43,7 @@
     if (v === 'history' && a) return 'history/one';
     if (v === 'insights' && a) return 'insights/person';
     if (v === 'drill') return 'drill';
+    if (v === 'chat' && a) return a === 'new' ? 'chat/new' : 'chat/one';
     return v;
   }
 

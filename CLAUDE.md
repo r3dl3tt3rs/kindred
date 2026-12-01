@@ -177,6 +177,17 @@ until then everything is local on the device.
   (`notify_wanted`). A new kind is a check value in SQL, a `describe` case
   in the view and, if it can be switched off, a `KD.config.notifyKinds`
   entry. Never put message or comment text in usage events.
+- Chat (`js/features/chat.js`, screens `js/views/chat.js`, SQL
+  `supabase/013_chat.sql`): private 1:1 messages. `#chat` lists your
+  conversations (`my_chats()`, cursor (last_at, id)), `#chat/new` picks a
+  member (from `member_cards`), `#chat/<id>` is one conversation
+  (`chat_messages()`, cursor (created_at, id), new ones polled every few
+  seconds while open). Conversations are made only by `start_chat()`;
+  RLS lets only the two members read or write (no admin rule, ever).
+  Message ids are made on the phone so a retry is never a double. Blocks
+  stop messages both ways. The Chat badge is `unread_chats()`. Messages
+  are never kept on the phone and never in usage events (only
+  `message_send`, `chat_start`).
 - Usage tracking (`js/features/usage.js`, SQL in `supabase/010_usage.sql`):
   `KD.usage.track(name, props)` records behavior, never content (no post,
   comment or note text, no weights or body stats). Only names in
