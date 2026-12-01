@@ -4,7 +4,9 @@
  * Numbers come from admin_usage() and admin_usage_person()
  * (supabase/010_usage.sql), which refuse anyone but the admin. Rules for
  * rising, steady and fading are in js/logic/usage.js. Charts use the
- * Dashboard's styles; every value can be read by tapping its mark. */
+ * Dashboard's styles; every value can be read by tapping its mark.
+ * Double-tap any number, bar, column or cell to open it up (#drill,
+ * js/views/drill.js), down to single events. Reports by email at the end. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -13,6 +15,30 @@
   var DOW = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   var NAMES = { rising: 'rising', steady: 'steady', 'new': 'new', fading: 'fading', quiet: 'gone quiet', never: 'not seen yet' };
   var DOW_LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+  var REPORTS = [['weekly', 'This week'], ['monthly', 'This month'], ['people', 'Members']];
+  var Q = { days: 30, me: null };   // the range and Include me, carried into drill-downs
+
+  /* Where a number opens to: { f: filters, by, days } -> #drill. */
+  function drillHref(t) { return KD.drill.href(t.f || {}, t.by || 'people', { days: t.days || Q.days, me: Q.me }); }
+  var hintTimer = null;
+  function open(t) { clearTimeout(hintTimer); KD.haptic(); location.hash = drillHref(t); }
+  /* Double-tap opens; a single tap says so once. */
+  function drillable(el, t) {
+    if (!t) return el;
+    el.classList.add('drill');
+    KD.gestures.doubleTap(el, function () { open(t); });
+    return el;
+  }
+  var hinted = false;
+  function hint() {
+    if (hinted) return;
+    clearTimeout(hintTimer);
+    hintTimer = setTimeout(function () { hinted = true; KD.toast('Double-tap to see who and when'); }, 400);
+  }
+  function readout(box, text, t) {
+    box.textContent = text;
+    if (t) box.appendChild(h('a.link.see', { href: drillHref(t) }, ' See who \u203a'));
+  }
 
   function R() { return KD.usageRules; }
   function n(x) { return Number(x) || 0; }
@@ -22,50 +48,58 @@
   function monthName(k) { return R().parse(k).toLocaleDateString(undefined, { month: 'short', year: '2-digit' }); }
   function featureLabel(name) { return (CFG.events[name] && CFG.events[name].label) || name; }
   function screenLabel(s) { return CFG.screens[s] || s; }
-  function stat(label, value, note) { return h('div.stat', h('div.v', String(value)), h('div.k', label), note ? h('div.note', note) : null); }
+  function stat(label, value, note, t) {
+    var el = h('div.stat', { onclick: t ? hint : null }, h('div.v', String(value)), h('div.k', label), note ? h('div.note', note) : null);
+    return drillable(el, t);
+  }
+  function duration(s) { return s < 60 ? s + ' s' : Math.round(s / 60) + ' min'; }
   function minutes(m) { m = n(m); return m < 1 ? 'Under 1 min' : m < 60 ? Math.round(m) + ' min' : U.duration(Math.round(m * 60)); }
 
   /* Columns, one per item; tap or hover a column to read it. */
-  function columns(items, value, text, axis, id) {
+  function columns(items, value, text, axis, id, to) {
     var max = Math.max.apply(null, items.map(value).concat([1]));
-    var readout = h('div.chart-readout', { 'aria-live': 'polite' }, ' ');
+    var out = h('div.chart-readout', { 'aria-live': 'polite' }, ' ');
     var last = items.length - 1;
     var cols = items.map(function (it, i) {
-      var v = value(it), t = text(it);
+      var v = value(it), t = text(it), target = to ? to(it) : null;
       var pct = Math.max(v ? 4 : 0, Math.round(100 * v / max));
-      return h('button.col' + (i === last ? '.now' : ''), { type: 'button', 'aria-label': t, title: t,
-        onclick: function () { readout.textContent = t; },
-        onmouseenter: function () { readout.textContent = t; } },
-        h('span.colbar', { style: { height: pct + '%' } }));
+      return drillable(h('button.col' + (i === last ? '.now' : ''), { type: 'button', 'aria-label': t, title: t,
+        onclick: function () { readout(out, t, target); },
+        onmouseenter: function () { readout(out, t, target); } },
+        h('span.colbar', { style: { height: pct + '%' } })), target);
     });
-    if (items.length) readout.textContent = text(items[last]);
+    if (items.length) readout(out, text(items[last]), to ? to(items[last]) : null);
+    var readoutEl = out;
     return h('div.chart' + (items.length > 20 ? '.dense' : '') + (id ? '#' + id : ''),
       h('div.cols', cols),
       h('div.colaxis', h('span', axis[0]), h('span', axis[1])),
-      readout);
+      readoutEl);
   }
 
-  /* Ranked bars with a value and who. */
-  function ranked(rows, label, id, limit) {
+  /* Ranked bars with a value and who. to(row): where a double-tap opens. */
+  function ranked(rows, label, id, limit, to) {
     var top = Math.max.apply(null, rows.map(function (r) { return n(r.events); }).concat([1]));
     return h('div.hbars.ranked' + (id ? '#' + id : ''), rows.slice(0, limit || 50).map(function (r) {
-      return h('div.hbar', { title: label(r) + ': ' + r.events + (r.people != null ? ', ' + people(n(r.people)) : '') },
+      var target = to ? to(r) : null;
+      return drillable(h('div.hbar', { title: label(r) + ': ' + r.events + (r.people != null ? ', ' + people(n(r.people)) : ''), onclick: target ? hint : null },
         h('span.hl', label(r)),
         h('span.ht', h('span.hf', { style: { width: Math.max(3, Math.round(100 * n(r.events) / top)) + '%' } })),
-        h('span.hv', String(r.events) + (r.people != null ? ' · ' + r.people + 'p' : '')));
+        h('span.hv', String(r.events) + (r.people != null ? ' · ' + r.people + 'p' : ''))), target);
     }));
   }
 
   /* Weekday by hour grid, darker where busier. */
-  function heatmap(ht, id) {
-    var readout = h('div.chart-readout', { 'aria-live': 'polite' }, ht.top ? 'Busiest: ' + DOW_LONG[ht.top.dow] + ' around ' + R().hour(ht.top.hour) : 'Nothing yet');
+  function heatmap(ht, id, f) {
+    var out = h('div.chart-readout', { 'aria-live': 'polite' }, ht.top ? 'Busiest: ' + DOW_LONG[ht.top.dow] + ' around ' + R().hour(ht.top.hour) : 'Nothing yet');
+    var by = f && f.user ? 'events' : 'people';
     var cells = [];
     ht.grid.forEach(function (row, d) {
       cells.push(h('span.hm-day', DOW[d]));
       row.forEach(function (v, hr) {
         var t = DOW_LONG[d] + ', ' + R().hour(hr) + ': ' + v;
-        var cell = h('button.hm-cell', { type: 'button', title: t, 'aria-label': t,
-          onclick: function () { readout.textContent = t; }, onmouseenter: function () { readout.textContent = t; } });
+        var target = v ? { f: Object.assign({}, f || {}, { dow: d, hour: hr }), by: by } : null;
+        var cell = drillable(h('button.hm-cell', { type: 'button', title: t, 'aria-label': t,
+          onclick: function () { readout(out, t, target); }, onmouseenter: function () { readout(out, t, target); } }), target);
         if (v) cell.style.setProperty('--hm', (0.15 + 0.85 * v / ht.max).toFixed(2));
         else cell.classList.add('zero');
         cells.push(cell);
@@ -74,7 +108,7 @@
     return h('div.chart#' + id,
       h('div.heatmap', cells),
       h('div.hm-axis', h('span'), h('span', '12 AM'), h('span', '6 AM'), h('span', '12 PM'), h('span', '6 PM'), h('span', '11 PM')),
-      readout);
+      out);
   }
 
   function rangeBar(route, extra) {
@@ -113,6 +147,7 @@
   function everyone(main, route) {
     var days = Number(route.query.days) || 30;
     var withMe = route.query.me !== '0';
+    Q = { days: days, me: withMe ? null : '0' };
     var meToggle = h('label.toggle.inline', h('span', 'Include me'),
       h('input.switch#ins-me', { type: 'checkbox', checked: withMe, onchange: function (e) {
         KD.nav.go('insights', null, Object.assign({}, route.query, { me: e.target.checked ? null : '0' }), true);
@@ -120,16 +155,20 @@
     main.appendChild(rangeBar(route, meToggle));
     var box = h('div#insights-body', h('p.sub', 'Working it out...'));
     main.appendChild(box);
-    return KD.usage.summary(days, withMe).then(function (d) {
+    var times = KD.usage.drill({}, 'screens', days, withMe).catch(function () { return null; });
+    return Promise.all([KD.usage.summary(days, withMe), times]).then(function (r) {
       box.textContent = '';
-      draw(box, d, days);
+      var secs = {};
+      ((r[1] && r[1].rows) || []).forEach(function (x) { secs[x.screen] = n(x.avg_seconds); });
+      draw(box, r[0], days, secs);
+      box.appendChild(reports());
     }, function (e) {
       box.textContent = '';
       box.appendChild(h('p.error#insights-error', e.message));
     });
   }
 
-  function draw(box, d, days) {
+  function draw(box, d, days, secs) {
     var now = Date.parse(d.now) || Date.now();
     var t = d.totals || {};
     var daily = R().fillDays(d.daily, Math.min(days, 366), now);
@@ -140,16 +179,17 @@
     box.appendChild(h('section.card#ins-totals',
       h('h3.first', 'Active people'),
       h('div.summary.two',
-        stat('Today', n(t.active1), 'of ' + plural(n(t.members), 'member')),
-        stat('Last 7 days', n(t.active7)),
-        stat('Last 30 days', n(t.active30)),
-        stat('Stickiness', R().stickiness(last30, n(t.active30)) + '%', 'daily ÷ monthly')),
+        stat('Today', n(t.active1), 'of ' + plural(n(t.members), 'member'), { days: 1 }),
+        stat('Last 7 days', n(t.active7), null, { days: 7 }),
+        stat('Last 30 days', n(t.active30), null, { days: 30 }),
+        stat('Stickiness', R().stickiness(last30, n(t.active30)) + '%', 'daily ÷ monthly', { days: 30 })),
       h('h3', 'In the last ' + plural(days, 'day')),
       h('div.summary.two',
-        stat('Visits', n(t.visits)),
-        stat('Typical visit', minutes(d.visitMinutes && d.visitMinutes.median)),
-        stat('Workouts', n(t.workouts)),
-        stat('Things done', n(t.events)))));
+        stat('Visits', n(t.visits), null, { by: 'visits' }),
+        stat('Typical visit', minutes(d.visitMinutes && d.visitMinutes.median), null, { by: 'visits' }),
+        stat('Workouts', n(t.workouts), null, { by: 'workouts' }),
+        stat('Things done', n(t.events), null, { by: 'events' })),
+      h('p.small.drill-hint', 'Double-tap any number, bar or square to see who and when.')));
 
     // People.
     var counts = {};
@@ -178,7 +218,7 @@
         h('h3.first', 'Active people by day'),
         columns(span, function (x) { return x.people; },
           function (x) { return shortDay(x.day) + ': ' + people(x.people) + ', ' + plural(x.visits, 'visit'); },
-          [shortDay(span[0].day), 'Today'], 'chart-daily')));
+          [shortDay(span[0].day), 'Today'], 'chart-daily', function (x) { return x.people ? { f: { day: x.day } } : null; })));
     } else {
       var wk = R().fillWeeks(d.weekly, days, now, ['people', 'events']);
       if (wk.length) {
@@ -186,7 +226,7 @@
           h('h3.first', 'Active people by week'),
           columns(wk, function (x) { return x.people; },
             function (x) { return 'Week of ' + shortDay(x.week) + ': ' + people(x.people); },
-            ['Week of ' + shortDay(wk[0].week), 'This week'], 'chart-weekly')));
+            ['Week of ' + shortDay(wk[0].week), 'This week'], 'chart-weekly', function (x) { return x.people ? { f: { week: x.week } } : null; })));
       }
     }
 
@@ -199,15 +239,15 @@
         h('p.small', 'Of the people active in a week, the share who came back the next week. Average ' + avg + '%.'),
         columns(back, function (x) { return x.pct; },
           function (x) { return 'Week of ' + shortDay(x.week) + ': ' + x.back + ' of ' + x.prev + ' came back (' + x.pct + '%)'; },
-          ['Week of ' + shortDay(back[0].week), 'Last week'], 'chart-returning')));
+          ['Week of ' + shortDay(back[0].week), 'Last week'], 'chart-returning', function (x) { return { f: { week: x.week }, days: Math.max(days, 7) + 7 }; })));
     }
 
     // Features.
-    var feats = (d.features || []).filter(function (f) { return f.name !== 'app_open'; });
+    var feats = (d.features || []).filter(function (f) { return f.name !== 'app_open' && f.name !== 'app_hide'; });
     var unused = R().unused(d.features, CFG.events);
     box.appendChild(h('section.card#ins-features',
       h('h3.first', 'Features, most used first'),
-      feats.length ? ranked(feats, function (r) { return featureLabel(r.name); }, 'feature-bars') : h('p.sub', 'Nothing yet in this range.'),
+      feats.length ? ranked(feats, function (r) { return featureLabel(r.name); }, 'feature-bars', 50, function (r) { return { f: { name: r.name } }; }) : h('p.sub', 'Nothing yet in this range.'),
       unused.length ? h('div',
         h('h4.sw-head', 'Not used in this range'),
         h('div.chips#unused', unused.map(function (k) { return h('span.tag.alt', featureLabel(k)); }))) : null,
@@ -216,14 +256,16 @@
     if ((d.screens || []).length) {
       box.appendChild(h('section.card#ins-screens',
         h('h3.first', 'Screens, most opened first'),
-        ranked(d.screens, function (r) { return screenLabel(r.screen); }, 'screen-bars', 15)));
+        ranked(d.screens, function (r) { return screenLabel(r.screen) + (secs && secs[r.screen] ? ' (' + duration(secs[r.screen]) + ')' : ''); }, 'screen-bars', 15,
+          function (r) { return { f: { name: 'screen', screen: r.screen } }; }),
+        h('p.small', 'In brackets: average time on the screen.')));
     }
 
     // When.
     var ht = R().heat(d.heat, 'events');
     box.appendChild(h('section.card#ins-when',
       h('h3.first', 'When people use Kindred'),
-      heatmap(ht, 'chart-heat'),
+      heatmap(ht, 'chart-heat', {}),
       ht.total ? h('div.facts',
         h('div', 'Busiest day ', h('strong', DOW_LONG[ht.bestDow])),
         h('div', 'Busiest hour ', h('strong', R().hour(ht.bestHour)))) : null,
@@ -236,7 +278,7 @@
         h('h3.first', 'Month by month'),
         columns(months, function (x) { return x.events; },
           function (x) { return monthName(x.month) + ': ' + x.events + ' things done by ' + people(x.people); },
-          [monthName(months[0].month), monthName(months[months.length - 1].month)], 'chart-monthly')));
+          [monthName(months[0].month), monthName(months[months.length - 1].month)], 'chart-monthly', function (x) { return { f: { month: x.month } }; })));
     }
 
     // Workouts logged.
@@ -246,7 +288,7 @@
         h('h3.first', 'Workouts finished by week'),
         columns(ww, function (x) { return x.workouts; },
           function (x) { return 'Week of ' + shortDay(x.week) + ': ' + plural(x.workouts, 'workout') + ' by ' + people(x.people); },
-          ['Week of ' + shortDay(ww[0].week), 'This week'], 'chart-workouts')));
+          ['Week of ' + shortDay(ww[0].week), 'This week'], 'chart-workouts', function (x) { return x.workouts ? { f: { week: x.week }, by: 'workouts' } : null; })));
     }
 
     box.appendChild(h('p.hint', 'Kindred records what people do in the app, never what they write. Everyone is told in Settings.'));
@@ -254,6 +296,8 @@
 
   function one(main, route) {
     var days = Number(route.query.days) || 30;
+    var me = { user: route.arg };
+    Q = { days: days, me: null };
     main.appendChild(rangeBar(route));
     var box = h('div#insights-body', h('p.sub', 'Working it out...'));
     main.appendChild(box);
@@ -269,35 +313,37 @@
         h('div.row', KD.avatar({ display_name: d.name, avatar_path: d.avatar_path }, 'avatar'),
           h('div.grow', h('div.title', d.name), h('div.sub', 'Joined ' + U.date(d.joined) + ' · seen ' + R().ago(d.last_seen, now).toLowerCase()))),
         h('div.summary.two',
-          stat('Active days', activeDays, 'of the last ' + days),
-          stat('Visits', n(d.visits)),
-          stat('Workouts', n(d.workouts)),
-          stat('Things done', n(d.events)))));
+          stat('Active days', activeDays, 'of the last ' + days, { f: me, by: 'visits' }),
+          stat('Visits', n(d.visits), null, { f: me, by: 'visits' }),
+          stat('Workouts', n(d.workouts), null, { f: me, by: 'workouts' }),
+          stat('Things done', n(d.events), null, { f: me, by: 'events' }))));
 
       var series = days <= 90 ? daily : weeks(daily);
       box.appendChild(h('section.card#person-activity',
         h('h3.first', days <= 90 ? 'Activity by day' : 'Active days by week'),
         days <= 90
           ? columns(series, function (x) { return x.events; }, function (x) { return shortDay(x.day) + ': ' + x.events + ' things, ' + plural(x.visits, 'visit'); },
-            [shortDay(series[0].day), 'Today'], 'person-daily')
+            [shortDay(series[0].day), 'Today'], 'person-daily', function (x) { return x.events ? { f: { user: me.user, day: x.day }, by: 'visits' } : null; })
           : columns(series, function (x) { return x.active; }, function (x) { return 'Week of ' + shortDay(x.week) + ': ' + plural(x.active, 'day') + ' active'; },
-            ['Week of ' + shortDay(series[0].week), 'This week'], 'person-weekly')));
+            ['Week of ' + shortDay(series[0].week), 'This week'], 'person-weekly', function (x) { return x.events ? { f: { user: me.user, week: x.week }, by: 'visits' } : null; })));
 
       if ((d.features || []).length) {
         box.appendChild(h('section.card#person-features', h('h3.first', 'What they do'),
-          ranked(d.features.filter(function (f) { return f.name !== 'app_open'; }), function (r) { return featureLabel(r.name); }, 'person-feature-bars')));
+          ranked(d.features.filter(function (f) { return f.name !== 'app_open' && f.name !== 'app_hide'; }), function (r) { return featureLabel(r.name); }, 'person-feature-bars', 50,
+            function (r) { return { f: { user: me.user, name: r.name }, by: 'events' }; })));
       }
       if ((d.screens || []).length) {
         box.appendChild(h('section.card#person-screens', h('h3.first', 'Where they go'),
-          ranked(d.screens, function (r) { return screenLabel(r.screen); }, 'person-screen-bars', 10)));
+          ranked(d.screens, function (r) { return screenLabel(r.screen); }, 'person-screen-bars', 10,
+            function (r) { return { f: { user: me.user, name: 'screen', screen: r.screen }, by: 'events' }; })));
       }
       var ht = R().heat(d.heat, 'events');
       if (ht.total) {
-        box.appendChild(h('section.card#person-when', h('h3.first', 'When'), heatmap(ht, 'person-heat'),
+        box.appendChild(h('section.card#person-when', h('h3.first', 'When'), heatmap(ht, 'person-heat', me),
           h('div.facts', h('div', 'Usually ', h('strong', DOW_LONG[ht.bestDow])), h('div', 'Around ', h('strong', R().hour(ht.bestHour)))),
           h('p.small', 'Their local time.')));
       }
-      var recent = (d.recent || []).filter(function (e) { return e.name !== 'screen'; });
+      var recent = (d.recent || []).filter(function (e) { return e.name !== 'screen' && e.name !== 'app_hide'; });
       box.appendChild(h('section.card#person-recent', h('h3.first', 'Latest'),
         recent.length ? h('div.list.plainlist', recent.slice(0, 25).map(function (e) {
           var local = new Date(String(e.local_at).replace(' ', 'T').slice(0, 19));
@@ -305,11 +351,61 @@
             h('div.sub', local.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ', '
               + local.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }) + (e.screen ? ' · ' + screenLabel(e.screen) : ''))));
         })) : h('p.sub', 'Nothing in this range.'),
+        h('a.link#person-every', { href: drillHref({ f: me, by: 'events' }) }, 'Every event, with time on each screen \u203a'),
         h('p.small', 'Their local time. Screens opened are counted above, not listed.')));
     }, function (e) {
       box.textContent = '';
       box.appendChild(h('p.error#insights-error', e.message));
     });
+  }
+
+  /* Reports by email (supabase/011_usage_drill.sql). */
+  function reports() {
+    var box = h('section.card#ins-reports', h('h3.first', 'Reports by email'), h('p.sub', 'Checking...'));
+    function kindName(k) { return (REPORTS.filter(function (r) { return r[0] === k; })[0] || [k, k])[1]; }
+    function draw(st) {
+      box.textContent = '';
+      box.appendChild(h('h3.first', 'Reports by email'));
+      if (!st.configured) {
+        box.appendChild(h('p.notice.soft#reports-setup', 'Email needs a one-time setup: a free Brevo API key and your sender address in Supabase Vault. The steps are in supabase/README.md.'));
+      }
+      box.appendChild(h('p.small', 'Sent to your sign-in email. Members are listed by name; you are left out of the numbers.'));
+      box.appendChild(h('div.report-buttons', REPORTS.map(function (r) {
+        var b = h('button.btn.small', { type: 'button', disabled: !st.configured, dataset: { report: r[0] }, onclick: function () {
+          b.disabled = true;
+          KD.usage.emailReport(r[0]).then(function () {
+            KD.toast(kindName(r[0]) + ' report is on its way');
+            return KD.usage.reportStatus().then(draw);
+          }, function (e) { b.disabled = false; KD.toast(e.message); });
+        } }, 'Email me: ' + r[1]);
+        return b;
+      })));
+      var hour = 8;
+      box.appendChild(h('div.label', 'Every Monday at ' + R().hour(hour) + ' (your time)'));
+      box.appendChild(h('div.seg.small#report-schedule', { role: 'group' }, [[null, 'Off'], ['weekly', 'This week'], ['monthly', 'This month']].map(function (o) {
+        return h('button' + ((st.kind || null) === o[0] ? '.on' : ''), { type: 'button', disabled: !st.configured && o[0] !== null, dataset: { kind: o[0] || 'off' },
+          onclick: function () {
+            KD.usage.scheduleReport(o[0], hour).then(function (s2) {
+              KD.toast(o[0] ? kindName(o[0]) + ' report every Monday' : 'Monday reports off');
+              draw(s2);
+            }, function (e) { KD.toast(e.message); });
+          } }, o[1]);
+      })));
+      if ((st.last || []).length) {
+        box.appendChild(h('div.list.plainlist#report-log', st.last.map(function (x) {
+          var state = x.error || x.send_error ? 'Not sent: ' + (x.error || x.send_error)
+            : x.status_code == null ? 'Sending' : x.status_code < 300 ? 'Sent' : 'Not sent (' + x.status_code + ')';
+          return h('div.item', h('div.body', h('div.title', kindName(x.kind) + (x.scheduled ? ', every Monday' : '')),
+            h('div.sub', KD.util.date(x.sent_at) + ', ' + KD.util.time(x.sent_at) + ' · ' + state)));
+        })));
+      }
+    }
+    KD.usage.reportStatus().then(draw, function (e) {
+      box.textContent = '';
+      box.appendChild(h('h3.first', 'Reports by email'));
+      box.appendChild(h('p.error#reports-error', e.message));
+    });
+    return box;
   }
 
   KD.views.insights = {

@@ -51,10 +51,27 @@ Do these in the Supabase dashboard, in order.
    through `admin_usage()` and `admin_usage_person()`, which refuse everyone
    else. Events are deleted with the account.
 
-Already set up before version 0.4.0? Run steps 5 to 11. Already on 0.4.0?
-Steps 6 to 11. On 0.4.1 to 0.12.x? Steps 7 to 11. On 0.13.x? Steps 8 to 11.
-On 0.14.x? Steps 9 to 11. On 0.15.x? Steps 10 and 11. On 0.16.x or 0.17.x?
-Only step 11.
+12. New query again, paste `011_usage_drill.sql`, **Run**. This opens up
+   every number on Insights (double-tap it: who, when, time on each screen,
+   down to single events) and adds reports by email. It turns on two free
+   Supabase extensions, `pg_net` (sends the email) and `pg_cron` (Monday
+   reports). If it says either is not available, switch it on under
+   **Database > Extensions** and run the file again.
+
+   To send reports by email (once):
+   1. In Brevo, open **SMTP & API > API Keys** and generate an API key (free
+      plan). It starts with `xkeysib-`. This is not the SMTP key.
+   2. In Supabase, open **Vault** (Project Settings > Vault, or Integrations
+      > Vault) and add two secrets: `brevo_api_key` with that key, and
+      `report_sender` with the sender address already verified in Brevo.
+      Never put either in this repo.
+   3. In the app: Profile > Insights > Reports by email. Reports go to the
+      admin's own sign-in email.
+
+Already set up before version 0.4.0? Run steps 5 to 12. Already on 0.4.0?
+Steps 6 to 12. On 0.4.1 to 0.12.x? Steps 7 to 12. On 0.13.x? Steps 8 to 12.
+On 0.14.x? Steps 9 to 12. On 0.15.x? Steps 10 to 12. On 0.16.x or 0.17.x?
+Steps 11 and 12. On 0.18.x? Only step 12.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).

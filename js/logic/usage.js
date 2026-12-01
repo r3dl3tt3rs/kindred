@@ -100,7 +100,7 @@
     unused: function (features, catalog) {
       var used = {};
       (features || []).forEach(function (f) { used[f.name] = true; });
-      return Object.keys(catalog).filter(function (k) { return !used[k] && k !== 'screen' && k !== 'events_dropped'; });
+      return Object.keys(catalog).filter(function (k) { return !used[k] && ['screen', 'app_open', 'app_hide', 'events_dropped'].indexOf(k) < 0; });
     },
 
     /* "Today", "Yesterday", "5 days ago", "3 weeks ago". */

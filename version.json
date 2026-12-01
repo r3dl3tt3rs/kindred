@@ -1,4 +1,4 @@
 {
-  "version": "0.18.0",
-  "notes": "Insights for the admin: who is active, what gets used and when. Kindred now records how the app is used (never what anyone writes)."
+  "version": "0.19.0",
+  "notes": "Insights: double-tap any number to see who and when, down to single events, with time on each screen. Reports by email, now or every Monday."
 }
