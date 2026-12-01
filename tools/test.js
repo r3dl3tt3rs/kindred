@@ -2590,6 +2590,15 @@ async function usage(browser, base) {
   check(rep.kind === 'weekly' && rep.utc_hour === (((8 * 60 + new Date().getTimezoneOffset()) / 60 % 24 + 24) % 24 | 0) && rep.labels && rep.labels.cheer === 'Cheered a post',
     'Every Monday is scheduled at 8 AM local, with the app\'s labels');
   await shot(page, '5-reports');
+  await page.evaluate(() => { window.KDFakeSendError = '{"message":"We have detected you are using an unrecognised IP address 203.0.113.9. If you performed this action make sure to add the new IP address in this link: https://app.brevo.com/security/authorised_ips","code":"unauthorized"}'; });
+  await page.click('[data-report="monthly"]');
+  await page.waitForSelector('#report-log .report-row.failed .report-why');
+  const why = await page.textContent('#report-log .report-row.failed .report-why');
+  check(/Authorised IPs/.test(why), 'A failed email says why in plain words');
+  await page.click('#report-log .report-row.failed .report-raw summary');
+  check(/203\.0\.113\.9/.test(await page.textContent('#report-log .report-row.failed .report-raw')), 'and the full error opens on tap');
+  await shot(page, '5-report-error');
+  await page.evaluate(() => { window.KDFakeSendError = null; });
   await page.click('#report-schedule [data-kind="off"]');
   await page.waitForSelector('#report-schedule [data-kind="off"].on');
   check(true, 'and can be switched off');

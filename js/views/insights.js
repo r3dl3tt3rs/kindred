@@ -68,7 +68,10 @@
         onmouseenter: function () { readout(out, t, target); } },
         h('span.colbar', { style: { height: pct + '%' } })), target);
     });
-    if (items.length) readout(out, text(items[last]), to ? to(items[last]) : null);
+    // Show the newest bar with something in it, so a quiet week so far does not read as zero.
+    var shown = last;
+    while (shown > 0 && !value(items[shown])) shown--;
+    if (items.length) readout(out, text(items[shown]), to ? to(items[shown]) : null);
     var readoutEl = out;
     return h('div.chart' + (items.length > 20 ? '.dense' : '') + (id ? '#' + id : ''),
       h('div.cols', cols),
@@ -360,6 +363,23 @@
   }
 
   /* Reports by email (supabase/011_usage_drill.sql). */
+  /* An email error in plain words, plus the full text from the email service. */
+  function sendError(raw) {
+    raw = String(raw);
+    var msg = raw;
+    try { var j = JSON.parse(raw); if (j && j.message) msg = j.message; } catch (e) { /* not JSON, or cut short */ }
+    if (msg === raw) { var m = /"message"\s*:\s*"([^"]*)/.exec(raw); if (m) msg = m[1]; }
+    var text = msg;
+    if (/unrecogni[sz]ed IP|authori[sz]ed_?ips/i.test(raw)) {
+      text = 'Brevo blocked the request because it came from an address it does not know. In Brevo, open Security, then Authorised IPs, and deactivate blocking. The database sends from changing addresses, so a list of allowed addresses will not work.';
+    } else if (/key not found|api key is not enabled|unauthori[sz]ed/i.test(raw)) {
+      text = 'Brevo did not accept the API key. Check the brevo_api_key Vault secret holds an API key (starts xkeysib-), not the SMTP key.';
+    } else if (/sender/i.test(raw)) {
+      text = 'Brevo did not accept the sender. The report_sender Vault secret must be a sender verified in Brevo (Senders, domains and IPs).';
+    }
+    return { text: text, raw: raw };
+  }
+
   function reports() {
     var box = h('section.card#ins-reports', h('h3.first', 'Reports by email'), h('p.sub', 'Checking...'));
     function kindName(k) { return (REPORTS.filter(function (r) { return r[0] === k; })[0] || [k, k])[1]; }
@@ -393,10 +413,14 @@
       })));
       if ((st.last || []).length) {
         box.appendChild(h('div.list.plainlist#report-log', st.last.map(function (x) {
-          var state = x.error || x.send_error ? 'Not sent: ' + (x.error || x.send_error)
+          var raw = x.error || x.send_error;
+          var state = raw ? 'Not sent'
             : x.status_code == null ? 'Sending' : x.status_code < 300 ? 'Sent' : 'Not sent (' + x.status_code + ')';
-          return h('div.item', h('div.body', h('div.title', kindName(x.kind) + (x.scheduled ? ', every Monday' : '')),
-            h('div.sub', KD.util.date(x.sent_at) + ', ' + KD.util.time(x.sent_at) + ' · ' + state)));
+          var why = raw ? sendError(raw) : null;
+          return h('div.item.report-row' + (raw ? '.failed' : ''), h('div.body', h('div.title', kindName(x.kind) + (x.scheduled ? ', every Monday' : '')),
+            h('div.sub', KD.util.date(x.sent_at) + ', ' + KD.util.time(x.sent_at) + ' · ' + state),
+            why ? h('div.small.report-why', why.text) : null,
+            why && why.raw !== why.text ? h('details.report-raw', h('summary', 'Full error'), h('div.small', why.raw)) : null));
         })));
       }
     }

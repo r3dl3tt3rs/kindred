@@ -1,4 +1,4 @@
 {
-  "version": "0.19.0",
-  "notes": "Insights: double-tap any number to see who and when, down to single events, with time on each screen. Reports by email, now or every Monday."
+  "version": "0.19.1",
+  "notes": "Reports by email: a failed send says why in plain words, with the full error a tap away. Weekly charts open on the latest week with something in it."
 }
