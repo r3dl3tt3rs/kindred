@@ -1,6 +1,9 @@
-/* Invites: admins make single-use invite codes and share a join link.
+/* Invites: admins and Ambassadors make single-use invite codes and share a
+ * join link.
  *   #invites
- * The link opens Account with the code filled in (#account?invite=<code>). */
+ * The link opens Account with the code filled in (#account?invite=<code>).
+ * Admins pick what the invite makes the person (KD.config.accessLevels) and see
+ * who can invite; Ambassadors never see a level, only their own invites. */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -35,12 +38,50 @@
     return { cls: '.waiting', text: 'Waiting' + (r.expires_at ? ' · valid until ' + U.date(r.expires_at) : '') };
   }
 
+  /* Admins: everyone who can invite, each opening their profile, where an
+   * admin changes their level. */
+  function inviters(main) {
+    var box = h('section#inviters');
+    main.appendChild(box);
+    return C.inviters().then(function (people) {
+      box.appendChild(h('h3', 'Who can invite'));
+      people.forEach(function (p) {
+        box.appendChild(h('a.card.tap.inviter', { href: '#person/' + p.id, dataset: { id: p.id } },
+          h('div.row', h('div.grow', h('div.title', p.display_name || 'A member'), h('div.sub', KD.config.accessLevels[p.level].label + ': ' + KD.config.accessLevels[p.level].sub)),
+            h('span.chev', '\u203a'))));
+      });
+      box.appendChild(h('p.hint', 'Everyone else is a ' + KD.config.accessLevels.member.label + '. Open someone\u2019s profile to change their level.'));
+    }, function (e) { box.appendChild(h('p.small.muted', e.message)); });
+  }
+
   KD.views.invites = {
     render: function (main) {
       main.appendChild(h('header.page', h('a.back', { href: '#account' }, 'Account'), h('h1', 'Invite friends')));
-      if (!C.isAdmin()) {
-        main.appendChild(h('p.sub', 'Only the admin can invite people for now. Ask them for an invite code.'));
+      if (!C.canInvite()) {
+        main.appendChild(h('p.sub', 'Kindred is invite only. Ask the friend who brought you in.'));
         return;
+      }
+      var admin = C.isAdmin();
+      var L = KD.config.accessLevels;
+      var level = KD.config.inviteLevels[0];
+      var picker = null;
+      if (admin) {
+        var levelHint = h('p.hint#invite-level-hint');
+        var seg = h('div.seg#invite-level', { role: 'radiogroup', 'aria-label': 'Invite as' });
+        var pick = function (id) {
+          level = id;
+          Array.prototype.forEach.call(seg.children, function (b) {
+            var on = b.dataset.level === id;
+            b.classList.toggle('on', on);
+            b.setAttribute('aria-checked', on ? 'true' : 'false');
+          });
+          levelHint.textContent = L[id].sub + '. Only admins see levels.';
+        };
+        KD.config.inviteLevels.forEach(function (id) {
+          seg.appendChild(h('button', { type: 'button', role: 'radio', dataset: { level: id }, onclick: function () { pick(id); } }, L[id].label));
+        });
+        pick(level);
+        picker = h('div.invite-as', h('div.label', 'Invite as'), seg, levelHint);
       }
       var err = h('p.error', { role: 'alert', hidden: true });
       var note = h('input.text', { type: 'text', name: 'invite-note', maxLength: 60, placeholder: 'Who is it for? (only you see this)', 'aria-label': 'Who is it for' });
@@ -48,7 +89,7 @@
         onclick: function () {
           err.hidden = true;
           make.disabled = true;
-          C.createInvite(note.value).then(function (row) {
+          C.createInvite(note.value, level).then(function (row) {
             note.value = '';
             make.disabled = false;
             return share(row.code).then(function () { KD.nav.refresh(); });
@@ -57,7 +98,7 @@
       }, 'Make an invite');
       main.appendChild(h('section.form',
         h('p.sub', 'Each invite works once, for one person, for ' + KD.config.inviteDays + ' days. Kindred makes a code and a link you can text. Your friend opens the link, signs in with their email, and joins.'),
-        h('label', 'Who is it for', note), err, make));
+        h('label', 'Who is it for', note), picker, err, make));
 
       var list = h('section#invite-list', h('p.sub', 'Loading invites...'));
       main.appendChild(list);
@@ -76,12 +117,15 @@
           list.appendChild(h('div.card.invite' + st.cls, { dataset: { code: r.code } },
             h('div.row', h('div.grow',
               h('div.title', r.note || (r.role === 'admin' ? 'Admin invite' : 'Invite')),
-              h('div.sub', st.text)),
+              h('div.sub', st.text),
+              admin && r.role !== 'admin' ? h('span.tag.level', (L[r.level] || L.member).label) : null,
+              admin && r.made_by ? h('div.small.muted.madeby', 'Made by ' + r.made_by) : null),
               open ? h('button.btn.small.share', { type: 'button', onclick: function () { share(r.code); } }, 'Share') : null),
             h('div.code', r.code),
             open ? h('div.small.linktext', C.inviteLink(r.code)) : null,
             cancel));
         });
+        if (admin) return inviters(main);
       }, function (e) {
         list.textContent = '';
         list.appendChild(h('p.error', e.message));

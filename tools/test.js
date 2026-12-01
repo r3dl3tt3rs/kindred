@@ -828,7 +828,76 @@ async function invites(browser, base) {
   await page.locator('.invite.waiting .link.danger').click();
   await page.waitForFunction(() => !document.querySelector('.invite.waiting'));
   check(true, 'Cancelling removes an unused invite');
+
+  // Levels: the admin picks Ambassador for an invite.
+  check(await page.locator('#invite-level button').count() === 2, 'Admins pick a level for an invite');
+  check(await page.locator('#invite-level button.on').getAttribute('data-level') === 'member', 'Invites are for a Member unless the admin picks');
+  await page.fill('input[name="invite-note"]', 'Test User E');
+  await page.click('#invite-level [data-level="ambassador"]');
+  await page.click('#make-invite');
+  await page.waitForSelector('.invite.waiting');
+  check(/Ambassador/.test(await page.locator('.invite.waiting').first().textContent()), 'Admin sees the level on an invite');
+  const ambCode = await page.locator('.invite.waiting .code').first().textContent();
+  check(await page.evaluate((c) => JSON.parse(localStorage.getItem('fake-server')).tables.invites.filter((r) => r.code === c)[0].level, ambCode) === 'ambassador', 'Ambassador invite is saved with its level');
+  await page.waitForSelector('#inviters .inviter');
+  check(/Owner/.test(await page.textContent('#inviters')), 'Admin sees who can invite');
+  const withAmb = await page.evaluate(() => localStorage.getItem('fake-server'));
   await A2.ctx.close();
+
+  // An Ambassador joins: can invite Members, never sees a level.
+  const E = await device(withAmb);
+  page = E.page;
+  await page.goto(base + '/#account?invite=' + ambCode);
+  await signIn(page, 'ambassador@example.com');
+  await page.fill('input[name="display-name"]', 'Test User E');
+  await page.click('#join');
+  await skipIntro(page);
+  await page.waitForSelector('#save-profile');
+  check(await page.evaluate(() => KD.cloud.canInvite() && !KD.cloud.isAdmin()), 'An Ambassador can invite and is not an admin');
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#invites-link');
+  check(true, 'Ambassadors see Invite friends');
+  await page.click('#invites-link');
+  await page.waitForSelector('#make-invite');
+  check(await page.locator('#invite-level').count() === 0, 'Ambassadors do not pick a level');
+  await page.evaluate(() => { navigator.share = undefined; navigator.clipboard.writeText = () => Promise.resolve(); });
+  await page.fill('input[name="invite-note"]', 'Test User F');
+  await page.click('#make-invite');
+  await page.waitForSelector('.invite.waiting');
+  check(await page.locator('#invite-list .invite').count() === 1, 'Ambassadors see only their own invites');
+  check(!/Ambassador|Member|level/i.test(await page.textContent('main')), 'Ambassadors never see a level');
+  check(await page.locator('#inviters').count() === 0, 'Ambassadors do not see who can invite');
+  await page.evaluate(() => KD.cloud.createInvite('forced', 'ambassador'));
+  const eRows = await page.evaluate(() => { const s = JSON.parse(localStorage.getItem('fake-server')); const me = KD.cloud.state.user.id; return s.tables.invites.filter((r) => r.created_by === me).map((r) => r.level); });
+  check(eRows.length === 2 && eRows.every((l) => l === 'member'), 'An Ambassador invite is always a Member invite');
+  const ambState = await page.evaluate(() => localStorage.getItem('fake-server'));
+  await E.ctx.close();
+
+  // The admin changes a member's level on their profile.
+  const A3 = await device(ambState);
+  page = A3.page;
+  await page.goto(base + '/#account');
+  await signIn(page, 'owner@example.com').catch(() => {});
+  const bId = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.profiles.filter((p) => p.display_name === 'Test User B')[0].id);
+  await page.goto(base + '/#person/' + bId);
+  await page.waitForSelector('#person-level-pick');
+  check(await page.locator('#person-level-pick button.on').getAttribute('data-level') === 'member', 'Members who joined before levels are Members');
+  await page.click('#person-level-pick [data-level="ambassador"]');
+  await page.waitForFunction((id) => (JSON.parse(localStorage.getItem('fake-server')).tables.member_levels || []).some((l) => l.user_id === id && l.level === 'ambassador'), bId);
+  check(true, 'Admin makes a Member an Ambassador');
+  await page.screenshot({ path: path.join(root, 'screenshots', 'invite-level.png') }).catch(() => {});
+  await A3.ctx.close();
+
+  // A Member sees no level on anyone's profile.
+  const B2 = await device(ambState);
+  page = B2.page;
+  await page.goto(base + '/#account');
+  await signIn(page, 'friend@example.com').catch(() => {});
+  const eId = JSON.parse(ambState).tables.profiles.filter((p) => p.display_name === 'Test User E')[0].id;
+  await page.goto(base + '/#person/' + eId);
+  await page.waitForSelector('#person-feed');
+  check(await page.locator('#person-level').count() === 0, 'Members see no levels on profiles');
+  await B2.ctx.close();
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
 

@@ -83,11 +83,18 @@ Do these in the Supabase dashboard, in order.
    end-to-end encrypted: like all Kindred data they sit in this database,
    which only the project owner can open in the Supabase dashboard.
 
-Already set up before version 0.4.0? Run steps 5 to 14. Already on 0.4.0?
-Steps 6 to 14. On 0.4.1 to 0.12.x? Steps 7 to 14. On 0.13.x? Steps 8 to 14.
-On 0.14.x? Steps 9 to 14. On 0.15.x? Steps 10 to 14. On 0.16.x or 0.17.x?
-Steps 11 to 14. On 0.18.x? Steps 12 to 14. On 0.19.x to 0.22.x? Steps 13
-and 14. On 0.23.x? Only step 14.
+15. New query again, paste `014_invite_levels.sql`, **Run**. This adds
+   invite levels: admins invite Ambassadors or Members, Ambassadors invite
+   Members, Members cannot invite. Everyone already in is a Member until an
+   admin changes their level on their profile. Levels sit in an admin-only
+   table, so nobody else can read theirs. Before this step only admins can
+   invite, as before.
+
+Already set up before version 0.4.0? Run steps 5 to 15. Already on 0.4.0?
+Steps 6 to 15. On 0.4.1 to 0.12.x? Steps 7 to 15. On 0.13.x? Steps 8 to 15.
+On 0.14.x? Steps 9 to 15. On 0.15.x? Steps 10 to 15. On 0.16.x or 0.17.x?
+Steps 11 to 15. On 0.18.x? Steps 12 to 15. On 0.19.x to 0.22.x? Steps 13
+to 15. On 0.23.x? Steps 14 and 15. On 0.24.x or 0.25.x? Only step 15.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).
@@ -156,7 +163,8 @@ behind.
   `008_goals.sql` goals, weigh-ins, goal-hit posts and who can see posts,
   cheers and comments, `009_timeline.sql` the timeline, `010_usage.sql` and
   `011_usage_drill.sql` usage tracking and reports, `012_notifications.sql`
-  notifications, `013_chat.sql` private messages and blocks.
+  notifications, `013_chat.sql` private messages and blocks,
+  `014_invite_levels.sql` invite levels (Admin, Ambassador, Member).
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 

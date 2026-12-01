@@ -9,6 +9,42 @@
   var h = KD.h;
   var C = KD.cloud;
 
+  /* Admins only: what this member can do about invites (KD.config.accessLevels).
+   * The member never sees it. */
+  function levelBox(id) {
+    var L = KD.config.accessLevels;
+    var box = h('section#person-level', h('h3', 'Invite level'), h('p.small.muted', 'Only admins see this.'));
+    var body = h('div', h('p.sub', 'Loading...'));
+    box.appendChild(body);
+    C.levelOf(id).then(function (cur) {
+      body.textContent = '';
+      if (cur === 'admin') { body.appendChild(h('p.sub', L.admin.label + ': ' + L.admin.sub + '.')); return; }
+      var hint = h('p.hint');
+      var seg = h('div.seg#person-level-pick', { role: 'radiogroup', 'aria-label': 'Invite level' });
+      function show(lv) {
+        Array.prototype.forEach.call(seg.children, function (b) {
+          var on = b.dataset.level === lv;
+          b.classList.toggle('on', on);
+          b.setAttribute('aria-checked', on ? 'true' : 'false');
+        });
+        hint.textContent = L[lv].sub + '.';
+      }
+      KD.config.inviteLevels.forEach(function (lv) {
+        seg.appendChild(h('button', { type: 'button', role: 'radio', dataset: { level: lv }, onclick: function () {
+          if (lv === cur) return;
+          var was = cur;
+          cur = lv; show(lv);
+          C.setLevel(id, lv).then(function () { KD.toast('Level set: ' + L[lv].label); },
+            function (e) { cur = was; show(was); KD.toast(e.message); });
+        } }, L[lv].label));
+      });
+      show(cur);
+      body.appendChild(seg);
+      body.appendChild(hint);
+    }, function (e) { body.textContent = ''; body.appendChild(h('p.small.muted', e.message)); });
+    return box;
+  }
+
   KD.views.person = {
     render: function (main, route) {
       var id = route.arg;
@@ -34,6 +70,8 @@
             KD.chat.start(id).then(function (cid) { KD.nav.go('chat', cid); }, function (er) { e.target.disabled = false; KD.toast(er.message); });
           } }, 'Message'));
         }
+
+        if (C.isAdmin() && !self) main.appendChild(levelBox(id));
 
         main.appendChild(h('h3', self ? 'Your posts' : 'Posts'));
         var list = h('div.feed#person-feed');

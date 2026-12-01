@@ -13,7 +13,7 @@
   function header(main) {
     main.appendChild(h('header.page.feedhead',
       h('div.row', h('h1.grow', 'Friends'),
-        C.isAdmin && C.isAdmin() ? h('a.btn.small#feed-invite', { href: '#invites' }, 'Invite') : null),
+        C.canInvite && C.canInvite() ? h('a.btn.small#feed-invite', { href: '#invites' }, 'Invite') : null),
       h('p.sub', 'Workouts, goals and posts from people on Kindred. Double-tap a post to cheer.')));
   }
 
@@ -30,7 +30,7 @@
     return h('div.empty#feed-empty',
       h('p', 'Nothing here yet.'),
       h('p.sub', 'Finish a workout and share it, and it shows here for everyone you invite.'),
-      C.isAdmin && C.isAdmin() ? h('a.btn', { href: '#invites' }, 'Invite a friend') : h('a.btn', { href: '#today' }, 'Start a workout'));
+      C.canInvite && C.canInvite() ? h('a.btn', { href: '#invites' }, 'Invite a friend') : h('a.btn', { href: '#today' }, 'Start a workout'));
   }
 
   /* Post your own words. Grows as you type; Post sends it. */

@@ -4,7 +4,8 @@
  * Opens by swiping right on a tab's first screen (installed app; deeper
  * screens keep swipe back) or from the menu button. Your avatar, name and
  * handle sit at the top and open your Profile; the items are
- * KD.config.menu (admin-only items show for admins). Closes on a tap
+ * KD.config.menu (admin-only items show for admins, invite items for
+ * people who can invite). Closes on a tap
  * outside, a swipe left, Escape, or any navigation. Not in the address:
  * like a sheet, it is a menu over the screen, not a screen. */
 (function () {
@@ -53,7 +54,8 @@
 
   function items() {
     var admin = KD.cloud && KD.cloud.isAdmin && KD.cloud.isAdmin();
-    return (KD.config.menu || []).filter(function (it) { return !it.admin || admin; });
+    var invite = KD.cloud && KD.cloud.canInvite && KD.cloud.canInvite();
+    return (KD.config.menu || []).filter(function (it) { return (!it.admin || admin) && (!it.invite || invite); });
   }
 
   function link(it) {

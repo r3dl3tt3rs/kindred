@@ -148,7 +148,7 @@
           h('div.sub', p.handle ? '@' + p.handle : 'Set up your profile'),
           p.role === 'admin' ? h('span.tag', 'Admin') : null),
         h('span.chev', '\u203a'))));
-    if (C.isAdmin()) {
+    if (C.canInvite()) {
       main.appendChild(h('a.card.tap#invites-link', { href: '#invites' },
         h('div.row', h('div.grow', h('div.title', 'Invite friends'), h('div.sub', 'Make a code and text a join link')), h('span.chev', '\u203a'))));
     }

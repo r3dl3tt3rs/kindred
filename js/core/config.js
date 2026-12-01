@@ -137,13 +137,23 @@
 
     // How long an invite code from the app stays valid.
     inviteDays: 30,
+    // Invite levels (supabase/014_invite_levels.sql). Only admins ever see
+    // these names; rename them here. Admin is profiles.role, the others
+    // live in member_levels. A Member cannot invite.
+    accessLevels: {
+      admin: { label: 'Admin', sub: 'Invites Ambassadors and Members' },
+      ambassador: { label: 'Ambassador', sub: 'Can invite Members' },
+      member: { label: 'Member', sub: 'Joins and uses Kindred, cannot invite' }
+    },
+    // What an admin can invite someone to, default first.
+    inviteLevels: ['member', 'ambassador'],
 
     // Usage tracking (js/features/usage.js, supabase/010_usage.sql) and the
     // admin Insights screen (js/views/insights.js). Behavior only, never
     // content. Only events named here are recorded; label is what Insights
     // shows, group puts features side by side.
     // The side menu (js/ui/drawer.js), top to bottom. admin: admins only;
-    // foot: pinned to the bottom.
+    // invite: only people who can invite; foot: pinned to the bottom.
     menu: [
       { id: 'profile', label: 'Profile', href: '#me' },
       { id: 'dashboard', label: 'Dashboard', href: '#dashboard' },
@@ -151,7 +161,7 @@
       { id: 'progress', label: 'Progress', href: '#history' },
       { id: 'goals', label: 'Goals', href: '#goals' },
       { id: 'program', label: 'Your program', href: '#program' },
-      { id: 'invites', label: 'Invite friends', href: '#invites', admin: true },
+      { id: 'invites', label: 'Invite friends', href: '#invites', invite: true },
       { id: 'insights', label: 'Insights', href: '#insights', admin: true },
       { id: 'settings', label: 'Settings', href: '#settings', foot: true }
     ],

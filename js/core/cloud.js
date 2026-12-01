@@ -58,7 +58,7 @@
         var user = session ? session.user : null;
         var changed = (user && user.id) !== (C.state.user && C.state.user.id);
         C.state.user = user;
-        if (!user) { C.state.profile = null; emit(); return; }
+        if (!user) { C.state.profile = null; C.state.canInvite = false; emit(); return; }
         // Supabase advises not to await other calls inside this callback.
         if (changed) setTimeout(function () { C.loadProfile().then(emit, emit); }, 0);
       });
@@ -75,8 +75,19 @@
       if (!u) return Promise.resolve(null);
       return C.client().from('profiles').select('*').eq('id', u.id).maybeSingle().then(function (res) {
         C.state.profile = fail(res) || null;
-        return C.state.profile;
-      });
+        return C.loadRights();
+      }).then(function () { return C.state.profile; });
+    },
+
+    /* Can this person invite? Asks can_invite() (supabase/014_invite_levels.sql),
+     * which says yes or no, never the level. Before 014 has run: admins only. */
+    loadRights: function () {
+      C.state.canInvite = false;
+      if (!C.isMember()) return Promise.resolve(false);
+      return C.client().rpc('can_invite').then(function (res) {
+        C.state.canInvite = res && !res.error ? res.data === true : C.isAdmin();
+        return C.state.canInvite;
+      }, function () { C.state.canInvite = C.isAdmin(); return C.state.canInvite; });
     },
 
     sendCode: function (email) {
@@ -118,6 +129,8 @@
     redeem: function (code, name) {
       return C.client().rpc('redeem_invite', { invite_code: code, name: name }).then(function (res) {
         C.state.profile = fail(res);
+        return C.loadRights();
+      }).then(function () {
         emit();
         return C.state.profile;
       });
@@ -191,44 +204,102 @@
 
     isAdmin: function () { return C.isMember() && C.state.profile.role === 'admin'; },
 
-    /* Invites (admins only; the database refuses everyone else). */
+    /* Admins and Ambassadors can invite (the database refuses everyone else). */
+    canInvite: function () { return C.isMember() && (C.isAdmin() || C.state.canInvite === true); },
+
+    /* Invites */
     inviteLink: function (code) {
       return location.origin + location.pathname + '#account?invite=' + encodeURIComponent(code);
     },
 
-    /* A new single-use code that lasts 30 days. note: who it is for. */
-    createInvite: function (note) {
-      if (!C.isAdmin()) return Promise.reject(new Error('Only admins can invite.'));
+    /* A new single-use code that lasts 30 days. note: who it is for.
+     * level: what the invite makes them (KD.config.inviteLevels); only admins
+     * choose, every other invite is a Member invite. */
+    createInvite: function (note, level) {
+      if (!C.canInvite()) return Promise.reject(new Error('Invites are not open to you.'));
       var ABC = 'abcdefghjkmnpqrstuvwxyz23456789';   // no look-alike letters
       var bytes = new Uint8Array(8);
       crypto.getRandomValues(bytes);
       var code = 'kindred-' + Array.prototype.map.call(bytes, function (b) { return ABC[b % ABC.length]; }).join('');
-      var row = { code: code, role: 'member', created_by: C.state.user.id,
+      var row = { code: code, role: 'member', level: C.isAdmin() && level === 'ambassador' ? 'ambassador' : 'member',
+        created_by: C.state.user.id,
         expires_at: new Date(Date.now() + KD.config.inviteDays * 86400000).toISOString() };
       if (note) row.note = String(note).trim().slice(0, 60);
-      var invites = function (r) { return C.client().from('invites').insert(r); };
-      return invites(row).then(function (res) {
-        // Before 005_invite_notes.sql has run there is no note column: invite anyway.
-        if (res && res.error && row.note && /note|schema cache|PGRST204|42703/.test(res.error.message + res.error.code)) {
-          delete row.note;
-          return invites(row);
-        }
-        return res;
-      }).then(fail).then(function () { KD.usage && KD.usage.track('invite_create'); return row; });
+      function insert(r) {
+        return C.client().from('invites').insert(r).then(function (res) {
+          var e = res && res.error;
+          if (!e || !/schema cache|PGRST204|42703|column/.test(e.message + ' ' + e.code)) return res;
+          // A column from a later SQL file is missing: invite without it, if that changes nothing that matters.
+          var miss = /level/.test(e.message) ? 'level' : /note/.test(e.message) ? 'note' : null;
+          if (miss === 'level' && r.level !== 'member') throw new Error('Run supabase/014_invite_levels.sql before making Ambassador invites.');
+          if (!miss || !(miss in r)) return res;
+          var less = Object.assign({}, r);
+          delete less[miss];
+          return insert(less);
+        });
+      }
+      return insert(row).then(fail).then(function () { KD.usage && KD.usage.track('invite_create'); return row; });
     },
 
-    /* Invites with who used them: [{ code, note, created_at, expires_at, used_at, used_by, joined_name }] */
+    /* Invites with who used them: [{ code, note, level, created_at, expires_at,
+     * used_at, used_by, joined_name, made_by }]. Admins see every invite,
+     * Ambassadors their own. */
     listInvites: function () {
-      if (!C.isAdmin()) return Promise.resolve([]);
+      if (!C.canInvite()) return Promise.resolve([]);
       var sb = C.client();
-      return sb.from('invites').select('*').then(fail).then(function (rows) {
+      var q = sb.from('invites').select('*');
+      if (!C.isAdmin()) q = q.eq('created_by', C.state.user.id);
+      return q.then(fail).then(function (rows) {
         rows = rows || [];
-        var ids = rows.map(function (r) { return r.used_by; }).filter(Boolean);
+        var ids = [];
+        rows.forEach(function (r) { [r.used_by, r.created_by].forEach(function (x) { if (x && ids.indexOf(x) < 0) ids.push(x); }); });
         return (ids.length ? sb.from('profiles').select('id,display_name').in('id', ids).then(fail) : Promise.resolve([])).then(function (people) {
           var names = {};
           (people || []).forEach(function (p) { names[p.id] = p.display_name; });
-          return rows.map(function (r) { return Object.assign({}, r, { joined_name: r.used_by ? (names[r.used_by] || 'A member') : null }); })
-            .sort(function (a, b) { return (a.created_at || '') < (b.created_at || '') ? 1 : -1; });
+          return rows.map(function (r) {
+            return Object.assign({}, r, {
+              joined_name: r.used_by ? (names[r.used_by] || 'A member') : null,
+              made_by: r.created_by && r.created_by !== C.state.user.id ? (names[r.created_by] || 'A member') : null
+            });
+          }).sort(function (a, b) { return (a.created_at || '') < (b.created_at || '') ? 1 : -1; });
+        });
+      });
+    },
+
+    /* --- Levels (admins only; member_levels is unreadable to anyone else) --- */
+
+    /* A member's level: 'admin', 'ambassador' or 'member'. */
+    levelOf: function (id) {
+      if (!C.isAdmin()) return Promise.reject(new Error('Admins only.'));
+      var sb = C.client();
+      return sb.from('profiles').select('id,role').eq('id', id).maybeSingle().then(fail).then(function (p) {
+        if (p && p.role === 'admin') return 'admin';
+        return sb.from('member_levels').select('*').eq('user_id', id).maybeSingle().then(fail).then(function (l) {
+          return l && l.level === 'ambassador' ? 'ambassador' : 'member';
+        });
+      });
+    },
+
+    setLevel: function (id, level) {
+      if (!C.isAdmin()) return Promise.reject(new Error('Admins only.'));
+      if (KD.config.inviteLevels.indexOf(level) < 0) return Promise.reject(new Error('Unknown level.'));
+      return C.client().from('member_levels').upsert([{ user_id: id, level: level, set_by: C.state.user.id, updated_at: new Date().toISOString() }]).then(fail);
+    },
+
+    /* Everyone who can invite: [{ id, display_name, level }], admins first. */
+    inviters: function () {
+      if (!C.isAdmin()) return Promise.resolve([]);
+      var sb = C.client();
+      return Promise.all([
+        sb.from('profiles').select('id,display_name,role').eq('role', 'admin').then(fail),
+        sb.from('member_levels').select('user_id,level').eq('level', 'ambassador').then(fail)
+      ]).then(function (got) {
+        var amb = (got[1] || []).map(function (l) { return l.user_id; });
+        return (amb.length ? sb.from('profiles').select('id,display_name,role').in('id', amb).then(fail) : Promise.resolve([])).then(function (people) {
+          var admins = (got[0] || []).map(function (p) { return { id: p.id, display_name: p.display_name, level: 'admin' }; });
+          var ambs = (people || []).filter(function (p) { return p.role !== 'admin'; })
+            .map(function (p) { return { id: p.id, display_name: p.display_name, level: 'ambassador' }; });
+          return admins.concat(ambs);
         });
       });
     },
@@ -241,7 +312,7 @@
     signOut: function (opts) {
       var sb = C.client();
       return (sb ? sb.auth.signOut(opts) : Promise.resolve()).then(function () {
-        C.state.user = null; C.state.profile = null; emit();
+        C.state.user = null; C.state.profile = null; C.state.canInvite = false; emit();
       });
     }
   };
