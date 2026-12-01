@@ -826,8 +826,21 @@ html, body { overflow-x: clip; }
 .navbar.titled .nb-title { opacity: 1; transform: none; }
 @media (min-width: 900px) { .navbar { margin-top: -28px; } }
 
-/* ---------- Today header, Profile tab, Setup answers ---------- */
-.todayhead { display: flex; align-items: flex-start; gap: 12px; }
+/* ---------- Home header, Profile tab, Setup answers ---------- */
+/* Home leads with the brand: mark, name and tagline, a soft accent glow
+ * behind the mark, then the Today section with the greeting under it. */
+.homehead { position: relative; isolation: isolate; display: flex; align-items: center; gap: 12px; margin: 6px 0 0; }
+.homehead::before { content: ''; position: absolute; left: -60px; top: -70px; width: 260px; height: 200px; pointer-events: none;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--accent) 22%, transparent), transparent); z-index: -1; }
+.homehead .iconbtn { margin-top: 0; }
+.home-brand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; }
+.home-brand .brand-mark { width: 52px; height: 52px; border-radius: 13px; flex: none;
+  box-shadow: 0 0 0 1px var(--line), 0 6px 18px rgba(0,0,0,.18); }
+.home-brand h1.brand-name { margin: 0; font-size: 32px; font-weight: 850; letter-spacing: -.035em; line-height: 1; }
+.home-brand .brand-tag { font-size: 16px; font-weight: 750; margin-top: 5px; letter-spacing: -.005em; }
+.home-today { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 26px 0 10px; }
+.home-today h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.015em; }
+.home-greet { margin: 0; font-size: 14px; color: var(--muted); }
 .iconbtn { flex: none; width: 44px; height: 44px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); display: inline-flex; align-items: center; justify-content: center; color: var(--text); margin-top: 4px; }
 .iconbtn svg { width: 22px; height: 22px; fill: currentColor; }
 .mehead .me-top { display: flex; align-items: center; gap: 14px; }

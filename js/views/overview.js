@@ -33,7 +33,7 @@
         var hero = KD.library.get(t.items[0] && t.items[0].exercise_key);
 
         var prog = t.program;
-        main.appendChild(h('header.page', prog ? h('a.back', { href: '#program' }, 'Program') : h('a.back', { href: '#today' }, 'Today')));
+        main.appendChild(h('header.page', prog ? h('a.back', { href: '#program' }, 'Program') : h('a.back', { href: '#today' }, 'Home')));
         main.appendChild(h('section.hero',
           hero && hero.image_urls[0] ? h('img.heroimg', { src: hero.image_urls[0], alt: '' }) : null,
           h('div.herotext',

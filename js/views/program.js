@@ -174,7 +174,7 @@
   /* ---------- current program ---------- */
   function current(main) {
     return KD.programs.active().then(function (p) {
-      main.appendChild(h('header.page', h('a.back', { href: '#today' }, 'Today'), h('div.label', 'Your program'),
+      main.appendChild(h('header.page', h('a.back', { href: '#today' }, 'Home'), h('div.label', 'Your program'),
         h('h1', p ? p.name : 'No program yet')));
       if (!p) {
         main.appendChild(h('p.sub', 'Answer a few questions and Kindred builds a phased program for you.'));

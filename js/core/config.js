@@ -137,7 +137,7 @@
       },
       // Screen names for Insights; a screen not listed shows its own name.
       screens: {
-        today: 'Today', friends: 'Friends', week: 'This week', dashboard: 'Dashboard', me: 'Profile',
+        today: 'Home', friends: 'Friends', week: 'This week', dashboard: 'Dashboard', me: 'Profile',
         settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',

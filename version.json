@@ -1,4 +1,4 @@
 {
-  "version": "0.19.1",
-  "notes": "Reports by email: a failed send says why in plain words, with the full error a tap away. Weekly charts open on the latest week with something in it."
+  "version": "0.20.0",
+  "notes": "Today is now Home: the Kindred mark, name and \"Lift each other.\" lead the screen, with Today as its first section."
 }
