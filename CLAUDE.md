@@ -157,6 +157,21 @@ until then everything is local on the device.
   `member_cards`, which applies the share switches on the server; the phone
   saves only workouts, streak, workouts a week and top lifts to
   `profile_cards`. Likes are cheers (double-tap).
+- Usage tracking (`js/features/usage.js`, SQL in `supabase/010_usage.sql`):
+  `KD.usage.track(name, props)` records behavior, never content (no post,
+  comment or note text, no weights or body stats). Only names in
+  `KD.config.usage.events` are recorded; a new feature adds its event there
+  and one `track` call. Screens are recorded from the hash with ids left out.
+  Events queue in the `events` store (not the outbox) and sync sends them in
+  batches to `app_events`, upserting by id so resends are ignored; a failure
+  never stops a backup. The queue is capped (`maxQueue`) and drops are
+  recorded as `events_dropped`. Settings and the join screen say what is
+  recorded.
+- Insights (`#insights`, `#insights/<member id>`, `js/views/insights.js`,
+  rules in `js/logic/usage.js`): admin only, under Profile. Read only through
+  `admin_usage()` and `admin_usage_person()`, which aggregate on the server
+  and refuse non-admins; never select raw `app_events` for this. Thresholds
+  for rising, steady and fading are `KD.config.usage.trend`.
 - Brand (`js/ui/brand.js`): the High five K icon (`icons/icon.svg`; PNGs from
   `node tools/make-icons.js`), the name, "Lift each other." and "Fitness for
   you and your people." on sign in, join and About. Voice: the friend who
@@ -192,7 +207,8 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
    calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--stats` the statistics,
-   `--goals` goals, `--timeline` the Friends timeline.
+   `--goals` goals, `--timeline` the Friends timeline, `--usage` usage
+   tracking and Insights.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

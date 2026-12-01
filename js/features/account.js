@@ -21,7 +21,7 @@
  */
 (function () {
   var KD = window.KD;
-  var STORES = Object.keys(KD.db.synced).concat('outbox');
+  var STORES = Object.keys(KD.db.synced).concat('outbox', 'events');
   var claimed = null;    // account whose data this phone holds, once checked
   var claiming = null;   // { uid, p }
 
@@ -31,7 +31,7 @@
     ['workout_templates', 'owner_id'], ['programs', 'owner_id'], ['sessions', 'user_id'], ['plans', 'user_id'],
     ['gyms', 'user_id'], ['live_status', 'user_id', 'user_id'], ['posts', 'user_id'], ['comments', 'user_id'],
     ['likes', 'user_id', 'post_id'], ['invites', 'created_by', 'code'], ['goals', 'owner_id'], ['weigh_ins', 'user_id'],
-    ['profile_cards', 'user_id', 'user_id']
+    ['profile_cards', 'user_id', 'user_id'], ['app_events', 'user_id']
   ];
 
   function uid() { var u = KD.cloud.state.user; return u ? u.id : null; }
@@ -194,6 +194,7 @@
 
     download: function () {
       return A.collect().then(function (d) {
+        KD.usage && KD.usage.track('data_download');
         saveFile('kindred-my-data-' + KD.util.nowIso().slice(0, 10) + '.json', d);
         return d;
       });

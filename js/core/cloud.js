@@ -159,6 +159,7 @@
       return bucket.upload(path, blob, { contentType: 'image/jpeg', upsert: true, cacheControl: '3600' }).then(function (res) {
         if (res && res.error) throw new Error(/bucket|not found/i.test(res.error.message)
           ? 'Photos need the latest database update (see supabase/README.md).' : res.error.message);
+        KD.usage && KD.usage.track('photo_set');
         return C.updateProfile({ avatar_path: path });
       }).then(function (p) {
         if (old && old !== path) bucket.remove([old]).catch(function () {});
@@ -213,7 +214,7 @@
           return invites(row);
         }
         return res;
-      }).then(fail).then(function () { return row; });
+      }).then(fail).then(function () { KD.usage && KD.usage.track('invite_create'); return row; });
     },
 
     /* Invites with who used them: [{ code, note, created_at, expires_at, used_at, used_by, joined_name }] */

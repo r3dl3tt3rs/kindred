@@ -102,6 +102,7 @@
           if (fields.handle && !/^[a-z0-9_]{2,30}$/.test(fields.handle)) return showErr('A handle is 2 to 30 letters, numbers or underscores.');
           save.disabled = true;
           C.updateProfile(fields).then(function () {
+            KD.usage && KD.usage.track('profile_edit', { handle: !!fields.handle, bio: !!fields.bio, visibility: fields.visibility });
             pending = null;
             KD.toast('Profile saved');
             if (q.next === 'setup') KD.nav.go('setup', null, { welcome: 1 }, true);

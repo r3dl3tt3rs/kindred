@@ -84,6 +84,7 @@
         notes: ''
       };
       W.current = s;
+      KD.usage && KD.usage.track('workout_start', { from: opts.program ? 'program' : opts.template_id ? (KD.plans.isStarter(opts.template_id) ? 'starter' : 'plan') : 'custom', exercises: items.length });
       return save(s);
     },
 
@@ -144,6 +145,7 @@
         done_at: U.nowIso()
       };
       // Stays on this exercise: the player asks how the set felt, then moves on (W.next).
+      KD.usage && KD.usage.track('set_log');
       return KD.db.put('session_sets', row).then(function () {
         return W.patch(KD.timer.startRest(item.rest_s || KD.prefs.get('restSeconds'), Date.now()));
       }).then(function () { return row; });
@@ -179,12 +181,14 @@
       var patch = KD.timer.finish(W.current, Date.now());
       patch.status = 'done';
       Object.assign(patch, fields || {});
+      KD.usage && KD.usage.track('workout_finish', { minutes: Math.round((patch.active_seconds || 0) / 60), program: !!W.current.program_id });
       return W.patch(patch).then(function (s) { W.current = null; return s; });
     },
 
     abandon: function () {
       var patch = KD.timer.finish(W.current, Date.now());
       patch.status = 'abandoned';
+      KD.usage && KD.usage.track('workout_abandon', { minutes: Math.round((patch.active_seconds || 0) / 60) });
       return W.patch(patch).then(function () { W.current = null; });
     },
 

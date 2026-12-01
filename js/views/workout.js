@@ -225,6 +225,7 @@
         body.querySelectorAll('input.num').forEach(function (inp) { inp.dispatchEvent(new Event('change')); });
         if (r.duration_s != null && r.reps == null) r.duration_s = v.duration_s || 0;
         else { r.reps = v.reps || 0; r.weight = v.weight ? KD.units.fromDisplay(v.weight, u) : null; r.rir = v.rir; }
+        KD.usage && KD.usage.track('set_edit');
         KD.workout.updateSet(r).then(render);
       } },
       { id: 'delete', label: 'Delete set', danger: true, fn: function () { KD.workout.deleteSet(r.id).then(render); } }

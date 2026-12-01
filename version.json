@@ -1,4 +1,4 @@
 {
-  "version": "0.17.0",
-  "notes": "New look: the High five K icon and \"Lift each other.\" A missed workout offers to move to another day, and wins and cheers speak in Kindred's voice."
+  "version": "0.18.0",
+  "notes": "Insights for the admin: who is active, what gets used and when. Kindred now records how the app is used (never what anyone writes)."
 }

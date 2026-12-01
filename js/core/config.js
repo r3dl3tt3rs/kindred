@@ -101,6 +101,60 @@
     // How long an invite code from the app stays valid.
     inviteDays: 30,
 
+    // Usage tracking (js/features/usage.js, supabase/010_usage.sql) and the
+    // admin Insights screen (js/views/insights.js). Behavior only, never
+    // content. Only events named here are recorded; label is what Insights
+    // shows, group puts features side by side.
+    usage: {
+      events: {
+        app_open:        { label: 'Opened the app', group: 'App' },
+        screen:          { label: 'Opened a screen', group: 'App' },
+        workout_start:   { label: 'Started a workout', group: 'Workouts' },
+        set_log:         { label: 'Logged a set', group: 'Workouts' },
+        set_edit:        { label: 'Edited a set', group: 'Workouts' },
+        workout_finish:  { label: 'Finished a workout', group: 'Workouts' },
+        workout_abandon: { label: 'Ended a workout early', group: 'Workouts' },
+        plan_create:     { label: 'Planned a workout', group: 'Workouts' },
+        program_create:  { label: 'Started a program', group: 'Programs' },
+        program_advance: { label: 'Moved to the next phase', group: 'Programs' },
+        workout_move:    { label: 'Moved a program workout', group: 'Programs' },
+        goal_create:     { label: 'Set a goal', group: 'Goals' },
+        goal_hit:        { label: 'Hit a goal', group: 'Goals' },
+        weigh_in:        { label: 'Logged body weight', group: 'Goals' },
+        post_workout:    { label: 'Posted a workout', group: 'Friends' },
+        post_note:       { label: 'Posted a note', group: 'Friends' },
+        post_private:    { label: 'Made a post private', group: 'Friends' },
+        post_remove:     { label: 'Removed a post', group: 'Friends' },
+        cheer:           { label: 'Cheered a post', group: 'Friends' },
+        comment:         { label: 'Commented', group: 'Friends' },
+        invite_create:   { label: 'Made an invite', group: 'Friends' },
+        profile_edit:    { label: 'Edited their profile', group: 'Profile' },
+        photo_set:       { label: 'Changed their photo', group: 'Profile' },
+        setting_change:  { label: 'Changed a setting', group: 'Profile' },
+        data_download:   { label: 'Downloaded their data', group: 'Profile' },
+        events_dropped:  { label: 'Events not recorded (phone queue full)', group: 'App' }
+      },
+      // Screen names for Insights; a screen not listed shows its own name.
+      screens: {
+        today: 'Today', friends: 'Friends', week: 'This week', dashboard: 'Dashboard', me: 'Profile',
+        settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
+        exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
+        'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',
+        program: 'Your program', setup: 'Setup questions', answers: 'Setup answers', day: 'A day', goals: 'Goals', goal: 'A goal',
+        post: 'A post', person: 'A member', insights: 'Insights', 'insights/person': 'Insights: a member'
+      },
+      visitGapMinutes: 30,   // away this long, and the next open is a new visit
+      maxQueue: 3000,        // events kept on the phone while offline; the oldest go first, counted
+      batch: 200,            // events sent per request
+      ranges: [
+        { days: 7, label: '7D' }, { days: 30, label: '30D' }, { days: 90, label: '90D' }, { days: 365, label: '1Y' }
+      ],
+      // Rising, steady or fading: active days a week over the last `recent`
+      // weeks against the `base` weeks before. A change under `minChange`
+      // (relative) or `minDays` (days a week) is steady.
+      trend: { recent: 2, base: 4, minChange: 0.3, minDays: 0.5, quietDays: 14, newDays: 14 }
+    },
+
     // Effort scale on the finish screen.
     effortMax: 10,
 

@@ -3,7 +3,7 @@
  * and desktop widths, and fails on any script error.
  *   node tools/test.js            run everything
  *   node tools/test.js --shots    also save screenshots to screenshots/
- *   --accounts, --programs, --updates, --goals, --timeline   run only that part (after the logic checks)
+ *   --accounts, --programs, --updates, --goals, --timeline, --usage   run only that part (after the logic checks)
  * Exercise images are faked so tests never depend on the network. */
 const http = require('http');
 const fs = require('fs');
@@ -2343,6 +2343,191 @@ async function timeline(browser, base) {
   check(errors.length === 0, 'No script errors in the timeline' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
+async function usage(browser, base) {
+  console.log('\nUsage tracking and Insights (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  const A = 'aaaaaaaa-0000-4000-8000-00000000000a', B = 'bbbbbbbb-0000-4000-8000-00000000000b', Cp = 'cccccccc-0000-4000-8000-00000000000c';
+  const now = Date.now(), DAY = 86400e3;
+  let n = 0;
+  const ev = (user, daysAgo, name, screen) => ({ id: '00000000-0000-4000-9000-' + String(++n).padStart(12, '0'), user_id: user, name, screen: screen || null,
+    props: {}, app_session: '00000000-0000-4000-a000-' + String(user === B ? 1000 + Math.floor(daysAgo) : 2000 + Math.floor(daysAgo)).padStart(12, '0'),
+    app_version: '0.17.0', utc_offset: -300, at: new Date(now - daysAgo * DAY - 3600e3).toISOString() });
+  const events = [];
+  // B: 5 days a week lately, 1 day a week before that: rising.
+  [0, 1, 2, 3, 4, 7, 8, 9, 10, 11].forEach((d) => { events.push(ev(B, d, 'app_open', 'today'), ev(B, d, 'screen', 'friends'), ev(B, d, 'cheer', 'friends')); });
+  [15, 22, 29, 36].forEach((d) => { events.push(ev(B, d, 'app_open', 'today'), ev(B, d, 'workout_start', 'overview')); });
+  // C: active a month or two ago, not since: gone quiet.
+  for (let d = 30; d < 60; d += 2) events.push(ev(Cp, d, 'app_open', 'today'), ev(Cp, d, 'screen', 'week'));
+  const state = JSON.stringify({
+    tables: {
+      profiles: [
+        { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null, created_at: new Date(now - 90 * DAY).toISOString() },
+        { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null, created_at: new Date(now - 60 * DAY).toISOString() },
+        { id: Cp, display_name: 'Test User C', role: 'member', visibility: 'members', disabled: false, handle: null, bio: null, avatar_path: null, created_at: new Date(now - 70 * DAY).toISOString() }],
+      workout_templates: [], sessions: [{ id: '00000000-0000-4000-8000-000000000777', user_id: B, status: 'done', name: 'Leg day', started_at: new Date(now - 2 * DAY).toISOString(), ended_at: new Date(now - 2 * DAY + 3600e3).toISOString() }],
+      session_sets: [], athlete_profiles: [], programs: [], user_settings: [], invites: [], posts: [], likes: [], comments: [], app_events: events
+    },
+    invites: {}, users: {}
+  });
+  async function device(uid) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    await ctx.addInitScript((st) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', st); }, state);
+    await ctx.addInitScript((a) => { if (!localStorage.getItem('fake-session')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: a, email: 'test.user@example.com' }, access_token: 'fake' })); }, uid);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  const server = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables);
+  const queued = (page) => page.evaluate(() => KD.db.all('events'));
+  const shot = async (page, name) => { if (SHOTS) { await page.waitForTimeout(800); await page.screenshot({ path: path.join(root, 'screenshots', 'usage-' + name + '.png'), fullPage: true }); } };
+
+  // Rules.
+  const { ctx, page } = await device(A);
+  await page.goto(base + '/#today');
+  await page.waitForFunction(() => KD.cloud.state.ready && KD.cloud.isAdmin() && KD.account.mine());
+  const rules = await page.evaluate((now) => {
+    const R = KD.usageRules, iso = (d) => new Date(now - d * 86400e3).toISOString();
+    const t = (weeks, seen, joined) => R.trend({ weeks, last_seen: iso(seen), joined: iso(joined == null ? 100 : joined) }, now).id;
+    return { rising: t([5, 5, 1, 1, 1, 1], 0), fading: t([1, 0, 4, 4, 5, 4], 1), steady: t([3, 3, 3, 2, 3, 3], 0), quiet: t([0, 0, 0, 3], 20),
+      fresh: t([2], 0, 5), never: R.trend({ weeks: [], last_seen: null }, now).id, ago: R.ago(iso(1), now), hour: R.hour(18),
+      heat: R.heat([{ dow: 1, hour: 18, events: 9 }, { dow: 5, hour: 9, events: 4 }]).top,
+      unused: R.unused([{ name: 'cheer' }], { cheer: 1, comment: 1, screen: 1 }), fill: R.fillDays([], 7, now).length };
+  }, now);
+  check(rules.rising === 'rising' && rules.fading === 'fading' && rules.steady === 'steady' && rules.quiet === 'quiet' && rules.fresh === 'new' && rules.never === 'never',
+    'Trend rules: rising, fading, steady, gone quiet, new, never (' + [rules.rising, rules.fading, rules.steady, rules.quiet, rules.fresh, rules.never].join(', ') + ')');
+  check(rules.ago === 'Yesterday' && rules.hour === '6 PM', 'Last seen and hour read naturally');
+  check(rules.heat.dow === 1 && rules.heat.hour === 18, 'Heat grid finds the busiest slot');
+  check(rules.unused.join() === 'comment', 'Unused features are listed, screens left out');
+  check(rules.fill === 7, 'Quiet days are filled with zeros');
+
+  // Recording on the phone.
+  await page.goto(base + '/#friends');
+  await page.waitForTimeout(200);
+  await page.goto(base + '/#post/00000000-0000-4000-8000-000000000123');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => KD.usage.track('not_a_real_event'));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  const sentA = (await server(page)).app_events.filter((e) => e.user_id === A);
+  check(sentA.some((e) => e.name === 'app_open' && e.app_session && e.utc_offset != null && e.app_version), 'Opening the app records a visit with time zone and version');
+  let q = sentA;
+  const screens = q.filter((e) => e.name === 'screen').map((e) => e.screen);
+  check(screens.includes('friends') && screens.includes('post'), 'Screens opened are recorded (' + screens.join(', ') + ')');
+  check(!JSON.stringify(q).includes('000000000123'), 'Ids in the address are never recorded');
+  check(!q.some((e) => e.name === 'not_a_real_event'), 'Events not in the catalog are refused');
+  check(errors.some((e) => /not_a_real_event/.test(e)) === false, 'A refused event only warns');
+
+  // Behavior, never content.
+  await page.evaluate(() => KD.social.note('A secret thing I wrote'));
+  await page.evaluate(() => KD.goals.create('consistency', { per_week: 3 }, {}));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  let t = await server(page);
+  const mine = t.app_events.filter((e) => e.user_id === A);
+  check(mine.some((e) => e.name === 'post_note') && mine.some((e) => e.name === 'goal_create' && e.props.kind === 'consistency'), 'Posting and goals are recorded with small details');
+  check(!JSON.stringify(t.app_events).includes('secret thing'), 'What people write is never recorded');
+  check((await queued(page)).length === 0, 'Sync sends the queue and empties it');
+  const count1 = t.app_events.length;
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  check((await server(page)).app_events.length === count1, 'Sending again adds nothing');
+
+  // Offline, then back.
+  await page.evaluate(() => { window.KDFakeFail = true; });
+  await page.evaluate(() => KD.usage.track('cheer'));
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  check((await queued(page)).some((e) => e.name === 'cheer'), 'Offline, events wait on the phone');
+  await page.evaluate(() => { window.KDFakeFail = false; });
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+  check((await queued(page)).length === 0 && (await server(page)).app_events.some((e) => e.user_id === A && e.name === 'cheer'), 'Back online, they are sent');
+
+  // A database without 010: workouts still back up, events wait.
+  await page.evaluate(() => { window.KDFakeNoUsage = true; });
+  await page.evaluate(() => KD.usage.track('weigh_in'));
+  await page.evaluate(() => KD.prefs.set('restSeconds', 120));
+  const r = await page.evaluate(() => KD.sync.run({ pull: false }));
+  t = await server(page);
+  check(!r.error && t.user_settings.some((x) => x.user_id === A), 'Without the usage table, the backup still runs');
+  check((await queued(page)).some((e) => e.name === 'weigh_in'), 'and the events stay queued');
+  await page.evaluate(() => { window.KDFakeNoUsage = false; });
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+
+  // A full queue drops the oldest and says how many.
+  const cap = await page.evaluate(async () => {
+    KD.config.usage.maxQueue = 40;
+    window.KDFakeFail = true;
+    for (let i = 0; i < 120; i++) await KD.usage.track('set_log');
+    const all = await KD.db.all('events');
+    window.KDFakeFail = false;
+    KD.config.usage.maxQueue = 3000;
+    return { n: all.length, dropped: all.filter((e) => e.name === 'events_dropped').map((e) => e.props.n) };
+  });
+  check(cap.n <= 40 + 100 && cap.n < 120 && cap.dropped.length >= 1 && cap.dropped[0] > 0, 'A full queue keeps the newest and records the drop (' + cap.n + ' kept, dropped ' + cap.dropped.join('+') + ')');
+  await page.evaluate(() => KD.sync.run({ pull: false }));
+
+  // Disclosure.
+  await page.goto(base + '/#settings');
+  await page.waitForSelector('#usage-note');
+  check(/never what you write/i.test(await page.textContent('#usage-note')), 'Settings says what is recorded');
+
+  // Insights.
+  await page.goto(base + '/#me');
+  await page.waitForSelector('#insights-link');
+  await page.click('#insights-link');
+  await page.waitForSelector('#ins-people');
+  check(/#insights$/.test(page.url()), 'Profile opens Insights for the admin');
+  const rows = await page.locator('.person-row').evaluateAll((l) => l.map((x) => [x.querySelector('.title').textContent, x.dataset.trend]));
+  const trendOf = (nm) => (rows.find((x) => x[0] === nm) || [])[1];
+  check(rows.length === 3, 'Every member is listed (' + rows.length + ')');
+  check(trendOf('Test User B') === 'rising' && trendOf('Test User C') === 'quiet', 'B is rising, C has gone quiet');
+  check(rows[0][0] !== 'Test User C', 'Most recently seen first');
+  const feats = await page.textContent('#feature-bars');
+  check(/Cheered a post/.test(feats) && /Set a goal/.test(feats), 'Features are ranked by use');
+  check(/Commented/.test(await page.textContent('#unused')), 'Unused features are named');
+  check(await page.locator('#chart-heat .hm-cell').count() === 168, 'Weekday by hour grid has 168 cells');
+  check(await page.locator('#chart-daily .col').count() === 30, 'Active people by day covers 30 days');
+  check(await page.locator('#chart-returning').count() === 1, 'Coming back week to week is shown');
+  check(/Today/.test(await page.textContent('#ins-totals')) && (await page.locator('#ins-totals .stat').count()) === 8, 'Headline numbers show');
+  await shot(page, '1-insights');
+  await page.locator('#ins-range button', { hasText: '90D' }).click();
+  await page.waitForSelector('#ins-weekly');
+  check(/days=90/.test(page.url()), 'Range is kept in the address');
+  check(await page.locator('#chart-workouts').count() === 1, 'Workouts finished by week shows');
+  await page.click('#ins-me');
+  await page.waitForFunction(() => /me=0/.test(location.hash) && document.querySelectorAll('.person-row').length === 2);
+  check(true, 'Include me off leaves the admin out');
+  await page.locator('.person-row', { hasText: 'Test User B' }).click();
+  await page.waitForSelector('#person-recent');
+  check(/#insights\/bbbbbbbb/.test(page.url()) && (await page.textContent('#person-head')).includes('Test User B'), 'A member opens their own page');
+  check(/Cheered a post/.test(await page.textContent('#person-recent')), 'Their latest activity is listed');
+  check(await page.locator('#person-heat .hm-cell').count() === 168, 'with their usual times');
+  await shot(page, '2-person');
+  await page.evaluate(() => KD.nav.back());
+  await page.waitForSelector('#ins-people');
+  check(/#insights/.test(page.url()) && !/insights\//.test(page.url()), 'Back returns to Insights');
+  await ctx.close();
+
+  // A member: no Insights.
+  const M = await device(B);
+  await M.page.goto(base + '/#me');
+  await M.page.waitForFunction(() => KD.cloud.state.ready && KD.cloud.isMember());
+  await M.page.waitForSelector('#edit-profile');
+  check(await M.page.locator('#insights-link').count() === 0, 'Members do not see Insights on Profile');
+  await M.page.goto(base + '/#insights');
+  await M.page.waitForSelector('#insights-admin-only');
+  check(true, 'Members opening Insights are told it is for the admin');
+  const refused = await M.page.evaluate(async () => (await KD.cloud.client().rpc('admin_usage', { days: 30 })).error);
+  check(refused && /admin/i.test(refused.message), 'The server refuses the summary to members');
+  // Delete my account takes the events with it.
+  await M.page.evaluate(() => KD.sync.run());
+  await M.page.evaluate(() => KD.account.remove());
+  t = await server(M.page);
+  check(!t.app_events.some((e) => e.user_id === B), 'Deleting an account deletes its events');
+  await M.ctx.close();
+  check(errors.filter((e) => !/Usage event not in/.test(e)).length === 0, 'No script errors in usage' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
 function KD_tab(v) { return v; }
 function KD_round(n) { return Math.round(n * 10) / 10; }
 
@@ -2364,6 +2549,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--invites')) { await invites(browser, base); return; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
+    if (process.argv.includes('--usage')) { await usage(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
     await invites(browser, base);
@@ -2376,6 +2562,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await stats(browser, base);
     await goals(browser, base);
     await timeline(browser, base);
+    await usage(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

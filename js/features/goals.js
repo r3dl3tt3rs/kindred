@@ -69,6 +69,7 @@
         if (kind === 'lift') g.target.start = R().best(ctx.sets, target.exercise_key, target.reps, target.weight_kg == null);
         if (kind === 'body') first = G.weighIn(target.start_kg, null, true);
         g.title = R().title(kind, g.target, units());
+        KD.usage && KD.usage.track('goal_create', { kind: kind, shared: g.visibility !== 'private', due: !!g.due_on });
         return first.then(context).then(function (ctx2) {
           return KD.db.put('goals', apply(g, ctx2) || g);
         });
@@ -99,7 +100,9 @@
         var was = {};
         r[0].forEach(function (g) { was[g.id] = g.status; });
         return KD.db.put('goals', changed).then(function () {
-          return changed.filter(function (g) { return g.status === 'achieved' && was[g.id] !== 'achieved'; });
+          var hits = changed.filter(function (g) { return g.status === 'achieved' && was[g.id] !== 'achieved'; });
+          hits.forEach(function (g) { KD.usage && KD.usage.track('goal_hit', { kind: g.kind }); });
+          return hits;
         });
       });
     },
@@ -132,6 +135,7 @@
      * setup answers, so strength for your size stays current. */
     weighIn: function (kg, at, noRefresh) {
       var row = { id: KD.util.uuid(), weight_kg: Math.round(kg * 10) / 10, measured_at: at || KD.util.nowIso() };
+      KD.usage && KD.usage.track('weigh_in');
       return KD.db.put('weigh_ins', row).then(G.weighIns).then(function (list) {
         if (list[0] && list[0].id === row.id) return KD.athlete.save({ weight_kg: row.weight_kg });
       }).then(function () { return noRefresh ? [] : G.refresh(); }).then(function (hits) {

@@ -44,9 +44,17 @@ Do these in the Supabase dashboard, in order.
    reading the full workout behind a post, notes included; a post carries
    its own summary instead.
 
-Already set up before version 0.4.0? Run steps 5 to 10. Already on 0.4.0?
-Steps 6 to 10. On 0.4.1 to 0.12.x? Steps 7 to 10. On 0.13.x? Steps 8 to 10.
-On 0.14.x? Steps 9 and 10. On 0.15.x? Only step 10.
+11. New query again, paste `010_usage.sql`, **Run**. This records how the
+   app is used (screens opened, features used, when; never what anyone
+   writes) and turns on Insights for the admin (Profile > Insights). Each
+   person can add and read only their own events; the admin sees summaries
+   through `admin_usage()` and `admin_usage_person()`, which refuse everyone
+   else. Events are deleted with the account.
+
+Already set up before version 0.4.0? Run steps 5 to 11. Already on 0.4.0?
+Steps 6 to 11. On 0.4.1 to 0.12.x? Steps 7 to 11. On 0.13.x? Steps 8 to 11.
+On 0.14.x? Steps 9 to 11. On 0.15.x? Steps 10 and 11. On 0.16.x or 0.17.x?
+Only step 11.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).

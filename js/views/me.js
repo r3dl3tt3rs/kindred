@@ -112,6 +112,10 @@
             h('span.chev', '›'))),
           h('p.hint', 'Never shown to anyone: your email, goal, schedule, equipment and limits. Height, weight and age only if you switch them on above.')));
 
+        if (C.isAdmin && C.isAdmin()) {
+          main.appendChild(h('a.card.tap#insights-link', { href: '#insights' }, h('div.row', h('div.grow', h('div.title', 'Insights'),
+            h('div.sub', 'Who is active, what gets used and when. Only you see this.')), h('span.chev', '›'))));
+        }
         if (C.configured && C.configured()) {
           main.appendChild(h('a.card.tap#me-account', { href: '#account' }, h('div.row', h('div.grow', h('div.title', 'Account'),
             h('div.sub', member ? 'Sign-in, backup and invites' : 'Sign in to back up your workouts')), h('span.chev', '›'))));

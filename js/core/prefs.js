@@ -137,6 +137,7 @@
           row.stamps[k] = now;
         }
         P.values = values(row);
+        KD.usage && KD.usage.track('setting_change', { key: k });
         return KD.db.put('user_settings', row);
       });
     },
