@@ -3,6 +3,8 @@
  *   Swipe back      drag right anywhere on a screen that has a back; the page
  *                   follows your finger and lets go like iOS. Only in the
  *                   installed app (Safari and Android have their own back).
+ *   Side menu       drag right on a tab's first screen (nothing to go back
+ *                   to) and the menu (js/ui/drawer.js) follows your finger.
  *   Pull to refresh pull down at the top of Today, Friends (and a post or a
  *                   person), Progress, Program, Account and Invites: syncs,
  *                   then redraws.
@@ -133,10 +135,13 @@
   var main, shade, drag = null;
 
   function backStart(e) {
-    if (!G.enabled() || e.touches.length !== 1 || !KD.nav.canBack() || document.querySelector('.sheet-wrap') || (KD.overlay && KD.overlay.isOpen())) return;
+    if (!G.enabled() || e.touches.length !== 1 || document.querySelector('.sheet-wrap') || (KD.overlay && KD.overlay.isOpen())) return;
+    if (KD.drawer && KD.drawer.isOpen()) return;
+    var menu = !KD.nav.canBack();
+    if (menu && !KD.drawer) return;
     if (e.target.closest(NO_START)) return;
     var t = e.touches[0];
-    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0, under: null };
+    drag = { x: t.clientX, y: t.clientY, t: Date.now(), lock: null, dx: 0, lt: Date.now(), ldx: 0, v: 0, under: null, menu: menu };
   }
   function place(dx) {
     var w = window.innerWidth, p = Math.min(1, dx / w);
@@ -159,10 +164,13 @@
       }
       drag.lock = dx > 0 && Math.abs(dx) > Math.abs(dy) ? 'x' : 'y';
       if (drag.lock === 'y') { drag = null; return; }
-      main.classList.add('dragging');
-      var prev = KD.nav.peekBack();
-      if (prev) drag.under = KD.nav.layer(prev.node, prev.scroll, 'under live');
-      else shade.hidden = false;
+      if (drag.menu && !KD.drawer.dragStart()) { drag = null; return; }
+      if (!drag.menu) {
+        main.classList.add('dragging');
+        var prev = KD.nav.peekBack();
+        if (prev) drag.under = KD.nav.layer(prev.node, prev.scroll, 'under live');
+        else shade.hidden = false;
+      }
     }
     if (e.cancelable) e.preventDefault();
     var now = Date.now();
@@ -170,7 +178,8 @@
     // Speed over the last moments, not the whole drag, so a flick at the end counts.
     if (now > drag.lt) { drag.v = drag.v * 0.4 + 0.6 * (nd - drag.ldx) / (now - drag.lt); drag.lt = now; drag.ldx = nd; }
     drag.dx = nd;
-    place(nd);
+    if (drag.menu) KD.drawer.dragMove(nd);
+    else place(nd);
   }
   function backEnd() {
     if (!drag) return;
@@ -180,6 +189,7 @@
     eatNextClick();
     var w = window.innerWidth;
     var v = Date.now() - d.lt > 120 ? 0 : d.v;
+    if (d.menu) { KD.drawer.dragEnd(d.dx, v); return; }
     var go = d.dx > w * 0.25 || (v > 0.3 && d.dx > 30);
     var ms = reduced() ? 0 : Math.max(120, Math.min(260, ((go ? w - d.dx : d.dx) / Math.max(0.8, v)) | 0));
     main.classList.remove('dragging');

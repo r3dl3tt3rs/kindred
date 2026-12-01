@@ -141,8 +141,10 @@
             // quieter, as the opening line of the Today section.
             main.appendChild(h('header.page.homehead',
               KD.brand.home(),
-              // The exercise library lives one tap from Home.
-              h('a.iconbtn#open-library', { href: '#library', 'aria-label': 'Exercise library', title: 'Exercise library' }, searchIcon())));
+              // The exercise library lives one tap from Home, and the side
+              // menu has a button here for Safari (no swipe there).
+              h('a.iconbtn#open-library', { href: '#library', 'aria-label': 'Exercise library', title: 'Exercise library' }, searchIcon()),
+              KD.drawer.icon()));
             var hour = new Date().getHours();
             var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
             main.appendChild(h('div.home-today#home-today',
@@ -169,6 +171,14 @@
                   h('div.sub', 'Answer a few questions and Kindred builds a phased program that grows with you.')),
                   h('span.chev', '\u203a'))));
             }
+
+            // The Dashboard lives in the side menu; Home keeps a way in.
+            main.appendChild(h('a.card.tap.dashteaser#home-dashboard', { href: '#dashboard' },
+              h('div.row', h('div.grow',
+                h('div.title', 'Your dashboard'),
+                h('div.sub', past.length ? past.length + ' workout' + (past.length === 1 ? '' : 's') + ' logged. See your lifts, records and every workout drawn.'
+                  : 'Your lifts, records and every workout drawn, once you log your first.')),
+                h('span.chev', '\u203a'))));
 
             if (active) {
               main.appendChild(h('section.card.live',

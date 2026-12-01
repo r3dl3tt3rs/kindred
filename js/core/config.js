@@ -130,6 +130,19 @@
     // admin Insights screen (js/views/insights.js). Behavior only, never
     // content. Only events named here are recorded; label is what Insights
     // shows, group puts features side by side.
+    // The side menu (js/ui/drawer.js), top to bottom. admin: admins only;
+    // foot: pinned to the bottom.
+    menu: [
+      { id: 'profile', label: 'Profile', href: '#me' },
+      { id: 'dashboard', label: 'Dashboard', href: '#dashboard' },
+      { id: 'library', label: 'Workout library', href: '#library' },
+      { id: 'progress', label: 'Progress', href: '#history' },
+      { id: 'goals', label: 'Goals', href: '#goals' },
+      { id: 'program', label: 'Your program', href: '#program' },
+      { id: 'invites', label: 'Invite friends', href: '#invites', admin: true },
+      { id: 'insights', label: 'Insights', href: '#insights', admin: true },
+      { id: 'settings', label: 'Settings', href: '#settings', foot: true }
+    ],
     usage: {
       events: {
         app_open:        { label: 'Opened the app', group: 'App' },
@@ -160,11 +173,12 @@
         data_download:   { label: 'Downloaded their data', group: 'Profile' },
         intro_done:      { label: 'Finished the welcome intro', group: 'App' },
         intro_skip:      { label: 'Skipped the welcome intro', group: 'App' },
+        menu_open:       { label: 'Opened the side menu', group: 'App' },
         events_dropped:  { label: 'Events not recorded (phone queue full)', group: 'App' }
       },
       // Screen names for Insights; a screen not listed shows its own name.
       screens: {
-        today: 'Home', friends: 'Friends', week: 'This week', dashboard: 'Dashboard', me: 'Profile',
+        today: 'Home', friends: 'Friends', week: 'Schedule', notifications: 'Notifications', chat: 'Chat', dashboard: 'Dashboard', me: 'Profile',
         welcome: 'Welcome intro', settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',

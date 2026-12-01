@@ -8,6 +8,7 @@
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *   #goals  #goal/<id>[?edit=1|hit=1]  #goal/new[?kind=lift|consistency|body]
  *   #friends (the timeline)  #post/<id>  #person/<member id>
+ *   #notifications  #chat (tabs)
  *   #welcome[?next=profile] (the intro, full screen)
  *   #insights[?days=&me=0]  #insights/<member id>  #drill?by=&<filters> (admin only)
  *
@@ -22,9 +23,13 @@
 (function () {
   var KD = window.KD;
   var current = null;
-  // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', settings: 'me', account: 'me', invites: 'me', welcome: 'today',
-    post: 'friends', person: 'friends', profile: 'me', answers: 'me', goals: 'me', goal: 'me', insights: 'me', drill: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
+  // The tabs, in order (index.html #tabs).
+  var TABS = ['today', 'friends', 'week', 'notifications', 'chat'];
+  // Screens that always live under one tab. Every other screen (the side
+  // menu's Profile, Dashboard, Library, Settings...) opens under the tab you
+  // were on, like X; opened straight from a link, under Home.
+  var TAB_OF = { post: 'friends', person: 'friends', day: 'week', welcome: 'today' };
+  var lastTab = 'today';
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
   var depth = 0;            // depth of the entry on screen
@@ -65,7 +70,7 @@
   /* The first screen of each tab. */
   function isRoot(r) {
     if (r.arg) return false;
-    return ['today', 'friends', 'week', 'dashboard', 'me'].indexOf(r.view) >= 0 || !KD.views[r.view];
+    return TABS.indexOf(r.view) >= 0 || !KD.views[r.view];
   }
 
   /* Where back goes when there is no history to go back to. */
@@ -80,6 +85,7 @@
       case 'workout': return a === 'finish' ? ['workout'] : ['today'];
       case 'history': return a ? ['history'] : ['dashboard'];
       case 'stats': case 'viz': return ['dashboard'];
+      case 'dashboard': case 'me': return ['today'];
       case 'answers': return ['me'];
       case 'day': return ['week'];
       case 'account': return ['settings'];
@@ -96,7 +102,7 @@
     }
   }
 
-  function tabOf(view) { return TAB_OF[view] || view; }
+  function tabOf(view) { return TABS.indexOf(view) >= 0 ? view : TAB_OF[view] || lastTab; }
 
   function reduced() { return window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches; }
 
@@ -245,7 +251,7 @@
     } else main.textContent = '';
     Object.keys(cache).forEach(function (k) { if (stack.indexOf(k) < 0 && k !== mainKey) delete cache[k]; });
 
-    var tab = tabOf(view);
+    var tab = lastTab = tabOf(view);
     document.querySelectorAll('#tabs a').forEach(function (a) {
       a.classList.toggle('on', a.dataset.view === tab);
     });

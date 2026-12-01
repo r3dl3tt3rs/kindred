@@ -235,7 +235,7 @@ async function run(browser, base, name, viewport, touch) {
   await shot('6-history-detail');
 
   // History list, units
-  await page.click('#tabs a[data-view="dashboard"]');
+  await menu(page, 'dashboard');
   await page.click('#open-progress');
   await page.waitForSelector('a.card.tap[href^="#history/"]');
   check(await page.locator('a.card.tap[href^="#history/"]').count() === 1, 'Progress lists the workout');
@@ -243,7 +243,7 @@ async function run(browser, base, name, viewport, touch) {
   await shot('7-progress');
   check(await page.evaluate(() => KD.workout.current) === null, 'No workout left in progress');
   check(await page.locator('#tabs a[data-view="settings"]').count() === 0 && await page.locator('#tabs a[data-view="friends"]').count() === 1, 'Tabs have Friends; Settings is not a tab');
-  await page.click('#tabs a[data-view="me"]');
+  await menu(page, 'profile');
   await page.click('#settings-link');
   await page.waitForSelector('.seg button[data-value="lb"]');
   await page.click('.seg button[data-value="lb"]');
@@ -885,6 +885,37 @@ async function gestures(browser, base) {
   await page.waitForSelector('.starter');
   check(await page.evaluate(() => KD.nav.depth()) === 0, 'Back to the first screen of the tab');
 
+  // On a tab's first screen, swiping right opens the side menu instead.
+  // (The quick mid-swipe above already went back, so that last drag opened the menu.)
+  await page.evaluate(() => KD.drawer.close());
+  await page.waitForTimeout(400);
+  await touch('touchStart', 60, 400);
+  for (let i = 1; i <= 5; i++) { await touch('touchMove', 60 + 20 * i, 402); await page.waitForTimeout(16); }
+  const half = await page.evaluate(() => { const d = document.getElementById('drawer'); return d ? d.getBoundingClientRect().right : -1; });
+  check(half > 60 && half < 300, 'Mid-swipe on Home the menu follows the finger (' + Math.round(half) + ' px)');
+  await touch('touchEnd');
+  await page.waitForTimeout(400);
+  await drag(40, 400, 330, 405);
+  check(await page.evaluate(() => KD.drawer.isOpen() && location.hash === '#today'), 'Swiping right on Home opens the side menu (and does not go back)');
+  check(await page.locator('#drawer .dr-me').count() === 1 && await page.locator('#drawer .dr-item').count() >= 6, 'The menu shows you at the top, then its items');
+  await drag(300, 400, 40, 405);
+  await page.waitForTimeout(300);
+  check(await page.evaluate(() => !KD.drawer.isOpen() && !document.getElementById('drawer-wrap')), 'Swiping left closes it');
+  await drag(40, 400, 330, 405);
+  await page.click('.drawer-scrim', { position: { x: 380, y: 400 } });
+  await page.waitForTimeout(350);
+  check(await page.evaluate(() => !document.getElementById('drawer-wrap')), 'A tap outside closes it');
+  await drag(40, 400, 330, 405);
+  await page.click('#drawer .dr-item[data-menu="dashboard"]');
+  await page.waitForSelector('#dashboard-title');
+  await page.waitForTimeout(400);
+  check(await page.evaluate(() => KD.nav.depth() === 1 && !document.getElementById('drawer-wrap')), 'A menu item pushes its screen and the menu closes');
+  check(await page.locator('#tabs a.on').getAttribute('data-view') === 'today', 'Dashboard opens under the tab you were on');
+  await drag(60, 400, 300, 410);
+  await page.waitForFunction(() => location.hash === '#today', null, { timeout: 3000 }).catch(() => {});
+  check(await page.evaluate(() => location.hash === '#today' && !KD.drawer.isOpen()), 'From the Dashboard, swiping right goes back, not to the menu');
+  await page.waitForSelector('.starter');
+
   // A short, slow drag springs back instead.
   await page.locator('.starter').first().click();
   await page.waitForSelector('#start-workout');
@@ -967,6 +998,8 @@ async function gestures(browser, base) {
   await page.waitForSelector('.sheet-wrap', { state: 'detached' });
   await page.waitForSelector('.starter');
   await page.waitForTimeout(300);
+  // Clear of the "Plan deleted" toast at the bottom.
+  await page.evaluate(() => document.querySelector('.starter').scrollIntoView({ block: 'center' }));
   const [sx, sy] = await center('.starter');
   await hold(sx, sy);
   await page.waitForSelector('.sheet');
@@ -1028,6 +1061,14 @@ async function gestures(browser, base) {
   await cdp2.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await p2.waitForTimeout(400);
   check(/#overview\//.test(p2.url()), 'In a browser tab the app leaves swipe back to the browser');
+  await p2.goto(base + '/#today');
+  await p2.waitForSelector('#menu-btn');
+  await p2.click('#menu-btn');
+  await p2.waitForSelector('#drawer .dr-item');
+  check(await p2.evaluate(() => KD.drawer.isOpen()), 'In a browser tab the menu opens from the button on Home');
+  await p2.keyboard.press('Escape');
+  await p2.waitForTimeout(350);
+  check(await p2.evaluate(() => !document.getElementById('drawer-wrap')), 'Escape closes the menu');
   await ctx2.close();
 }
 
@@ -1574,7 +1615,7 @@ async function overlay(browser, base) {
 
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,This week,Dashboard,Profile', 'Tabs: Home, Friends, This week, Dashboard, Profile');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,Schedule,Notifications,Chat', 'Tabs: Home, Friends, Schedule, Notifications, Chat');
   check(!(await visible('#mini-player')), 'No mini player without a workout');
 
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
@@ -1739,7 +1780,7 @@ async function stats(browser, base) {
   await page.evaluate(() => KD.athlete.save({ sex: 'male', weight_kg: 80, birth_year: 1990, goal: 'strength', experience: 'intermediate', days_per_week: 3, session_minutes: 60, equipment: ['barbell', 'dumbbell', 'none'] }));
   await page.evaluate(() => KD.nav.refresh());
   await page.waitForSelector('#viz-latest');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,This week,Dashboard,Profile', 'Tabs: Home, Friends, This week, Dashboard, Profile');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,Schedule,Notifications,Chat', 'Tabs: Home, Friends, Schedule, Notifications, Chat');
   check(await page.locator('#viz-latest .vz-flow path').count() > 3, 'The latest workout shows a small session-flow preview');
   check(await page.locator('#viz-others .vizchip').count() >= 5, 'Earlier workouts can be visualized too');
   check(await page.locator('#dashboard-kpis .kpi').count() === 4, 'Four headline numbers');
@@ -1781,7 +1822,7 @@ async function stats(browser, base) {
   check(true, 'Taking it off again removes it');
   await page.click('#open-progress');
   await page.waitForSelector('a.card.tap[href^="#history/"]');
-  check(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view') === 'dashboard', 'Progress sits under the Dashboard tab');
+  check(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view') === 'today', 'Progress opens under the tab the Dashboard was opened from');
   await page.goBack();
   await page.waitForSelector('#viz-latest');
 
@@ -1800,7 +1841,7 @@ async function stats(browser, base) {
   if (SHOTS) { await page.emulateMedia({ colorScheme: 'dark' }); await page.waitForTimeout(200); await shot('2-viz-dark'); await page.emulateMedia({ colorScheme: 'light' }); }
 
   // Profile: who you are, and what friends will see.
-  await page.click('#tabs a[data-view="me"]');
+  await menu(page, 'profile');
   await page.waitForSelector('#friend-card');
   check(/12/.test(await page.textContent('#friend-card .sc-big')), 'Profile previews the card friends will see');
   check(await page.locator('#share .switchrow').count() === 7, 'Each part of it has its own switch, body stats included');
@@ -2309,11 +2350,12 @@ async function timeline(browser, base) {
   t2 = await server(page);
   check(!t2.posts.some((p) => p.user_id === A) && t2.sessions.length === 1, 'Remove from timeline deletes the post, not the workout');
 
-  // Settings now open from the gear on Profile.
-  await page.click('#tabs a[data-view="me"]');
-  await page.click('#settings-link');
+  // Settings open from the side menu, under the tab you were on (Friends here).
+  await page.evaluate(() => KD.drawer.open());
+  await page.click('.dr-item[data-menu="settings"]');
   await page.waitForSelector('#export');
-  check(KD_tab(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view')) === 'me', 'Settings sits under Profile');
+  check(KD_tab(await page.locator('#tabs a.on, #tabs a[aria-current="page"]').first().getAttribute('data-view')) === 'friends', 'Settings from the menu opens under the tab you were on');
+  await page.waitForFunction(() => !document.getElementById('drawer-wrap'));
 
   // A database without 009: a clear message, nothing breaks.
   await page.evaluate(() => { window.KDFakeNoTimeline = true; KD.social.forget(); location.hash = '#friends'; });
@@ -2665,6 +2707,15 @@ async function usage(browser, base) {
   check(!t.app_events.some((e) => e.user_id === B), 'Deleting an account deletes its events');
   await M.ctx.close();
   check(errors.filter((e) => !/Usage event not in/.test(e)).length === 0, 'No script errors in usage' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
+/* Open a side menu item, from Home's menu button. */
+async function menu(page, id) {
+  if (await page.evaluate(() => location.hash !== '#today')) await page.evaluate(() => { location.hash = '#today'; });
+  await page.waitForSelector('#menu-btn');
+  await page.click('#menu-btn');
+  await page.waitForSelector('#drawer .dr-item[data-menu="' + id + '"]');
+  await page.click('#drawer .dr-item[data-menu="' + id + '"]');
+  await page.waitForFunction(() => !document.getElementById('drawer-wrap'));
 }
 /* New members see the Welcome to Kindred intro after joining; skip it. */
 async function skipIntro(p) { await p.waitForSelector('#intro-skip'); await p.click('#intro-skip'); }
