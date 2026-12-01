@@ -21,7 +21,7 @@
 
   function targetLine(it) {
     var u = KD.prefs.get('units');
-    var work = it.duration_s ? it.duration_s + ' s' : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high + ' reps' : (it.reps || 0) + ' reps';
+    var work = it.duration_s ? KD.timer.span(it.duration_s) : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high + ' reps' : (it.reps || 0) + ' reps';
     return it.sets + ' x ' + work + (it.target_weight ? ' · ' + KD.units.format(it.target_weight, u) : '');
   }
 

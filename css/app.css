@@ -55,6 +55,9 @@ body {
 #tabs, .btn, .chip, .tag, .seg, .card.tap, .item.tap, .link, .back, .sheet, .stepper, .mini, .flip, .demo, .thumb, .heroimg, .avatar {
   -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
 }
+/* Fields stay typeable inside that chrome: iOS will not edit a field that
+   inherits user-select: none (the number boxes in a stepper). */
+input, textarea, select, [contenteditable="true"] { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
 /* iOS zooms into any field under 16px: keep them at 16. */
 input, select, textarea { font-size: max(16px, 1em); }
 a { color: var(--accent); text-decoration: none; }
@@ -223,6 +226,32 @@ section { margin: 14px 0; }
   flex: 1; min-width: 0; width: 100%; padding: 0 2px; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em;
   border: 1px solid var(--line); border-left: 0; border-right: 0; background: var(--surface);
 }
+/* Time field: minutes and seconds you can type (js/ui/timefield.js). */
+.tf-box { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 2px; border: 1px solid var(--line); border-left: 0; border-right: 0; background: var(--surface); }
+.tf-box .num { flex: 0 1 2.6ch; width: 2.6ch; border: 0; padding: 0; background: transparent; }
+.tf-box .tf-m { text-align: right; }
+.tf-box .tf-s { text-align: left; }
+.tf-unit { font-size: 12px; font-weight: 700; color: var(--muted); margin: 6px 6px 0 1px; }
+.mini.tf .tf-box { border: 0; background: none; align-self: stretch; }
+.mini.tf .num { font-size: 16px; width: 2.6ch; flex-basis: 2.6ch; }
+.mini.tf .tf-sep { font-weight: 700; padding: 0 1px; }
+.mini.tf .tf-box { gap: 0; }
+.mini .mv.num { border: 0; background: none; font-size: 16px; min-width: 0; width: 100%; padding: 0; color: inherit; }
+
+/* Timed exercise clock (a 15 min bike): elapsed / total and one way to finish. */
+.tclock { margin: 12px 0 6px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.tclock .tc-label { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.tclock .tc-time { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 10px; font-variant-numeric: tabular-nums; }
+.tclock .tc-now { font-size: 48px; font-weight: 800; letter-spacing: -.02em; line-height: 1.05; }
+.tclock .tc-total { font-size: 20px; font-weight: 700; color: var(--muted); }
+.tclock .tc-bar { height: 8px; border-radius: 8px; background: var(--surface); overflow: hidden; }
+.tclock .tc-fill { height: 100%; width: 0; border-radius: 8px; background: var(--accent); transition: width .25s linear; }
+.tclock.reached .tc-fill { background: var(--good, var(--accent)); }
+.tclock .tc-note { margin-top: 8px; font-size: 14px; color: var(--muted); min-height: 1.2em; }
+.tclock.reached .tc-note { color: var(--text); font-weight: 600; }
+.tclock .tc-btns { display: grid; grid-template-columns: 1fr 1.6fr; gap: 10px; margin-top: 12px; }
+.tclock .tc-btns .btn { margin-top: 0; }
+.tclock.paused .tc-now { color: var(--muted); }
 .small-actions { justify-content: flex-start; flex-wrap: wrap; gap: 4px 14px; margin-top: 4px; }
 .player-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 16px; }
 .player-foot .btn { margin-top: 0; }

@@ -144,6 +144,23 @@
       return 'active';
     },
 
+    /* Calendar days from today to a due date ('YYYY-MM-DD' both): 0 on the
+     * day, 1 the day before, negative once it has passed. */
+    daysUntil: function (dueOn, today) {
+      return Math.round((Date.parse(dueOn + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / DAY);
+    },
+    /* The goal reminder's words, exact to the day, read when it is shown (not
+     * when it was made): { lead, rest }. */
+    dueWords: function (dueOn, today) {
+      var n = KD.goalRules.daysUntil(dueOn, today);
+      if (n < 0) return { lead: 'Goal date passed', rest: '. See where you landed.' };
+      if (n === 0) return { lead: 'Due today', rest: ': last shot at your goal. Make it count.' };
+      if (n === 1) return { lead: 'Due tomorrow', rest: ': one day left on your goal. Time to push.' };
+      if (n === 7) return { lead: 'One week left', rest: ' on your goal. Time to push.' };
+      if (n % 7 === 0) return { lead: n / 7 + ' weeks left', rest: ' on your goal. Time to push.' };
+      return { lead: n + ' days left', rest: ' on your goal. Time to push.' };
+    },
+
     /* Days left until the end of the due date (0 on the day), or null. */
     daysLeft: function (g, now) {
       if (!g.due_on) return null;

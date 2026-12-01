@@ -26,7 +26,7 @@
     describeSets: function (sets, units) {
       if (!sets.length) return '';
       var parts = sets.map(function (s) {
-        if (s.duration_s) return s.duration_s + ' s';
+        if (s.duration_s) return KD.timer.span(s.duration_s);
         var w = s.weight ? ' @ ' + KD.units.format(s.weight, units) : '';
         return (s.reps || 0) + w;
       });

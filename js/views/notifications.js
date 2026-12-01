@@ -46,7 +46,8 @@
       case 'comment': return { who: who, text: ' commented on your ' + what(r.post_kind), line: quote(r.comment_line), href: '#post/' + r.post_id };
       case 'reply': return { who: who, text: ' also commented on a post you commented on', line: quote(r.comment_line), href: '#post/' + r.post_id };
       case 'joined': return { who: who, text: ' joined Kindred with your invite. Say hi.', line: r.actor_handle ? '@' + r.actor_handle : '', href: '#person/' + r.actor_id };
-      case 'goal_deadline': return { who: 'One week left', text: ' on your goal. Time to push.', line: (d.title || 'Your goal') + (d.due_on ? ', due ' + day(d.due_on) : ''), href: r.goal_id ? '#goal/' + r.goal_id : '#goals' };
+      case 'goal_deadline': var dw = d.due_on ? KD.goalRules.dueWords(d.due_on, KD.schedule.key(new Date())) : { lead: 'Goal due soon', rest: '. Time to push.' };
+        return { who: dw.lead, text: dw.rest, line: (d.title || 'Your goal') + (d.due_on ? ', due ' + day(d.due_on) : ''), href: r.goal_id ? '#goal/' + r.goal_id : '#goals' };
       case 'phase_ready': return { who: (d.phase || 'Your phase') + ' is done.', text: ' Your next phase is ready to review.', line: d.program || '', href: '#program/review' };
       default: return { who: who, text: '', line: '', href: '#notifications' };
     }

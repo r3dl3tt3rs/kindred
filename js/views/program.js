@@ -63,8 +63,8 @@
         if (seen[x.exercise_key] || !x.prev || x.change === 'new' || x.change === 'same') return;
         seen[x.exercise_key] = true;
         if (x.change === 'assumed') { kept.push(name(x.exercise_key)); return; }
-        var from = x.prev.weight != null ? KD.units.format(x.prev.weight, u) : x.prev.duration_s != null ? x.prev.duration_s + ' s' : x.prev.reps + ' reps';
-        var to = x.weight != null ? KD.units.format(x.weight, u) : x.duration_s != null ? x.duration_s + ' s' : x.reps + ' reps';
+        var from = x.prev.weight != null ? KD.units.format(x.prev.weight, u) : x.prev.duration_s != null ? KD.timer.span(x.prev.duration_s) : x.prev.reps + ' reps';
+        var to = x.weight != null ? KD.units.format(x.weight, u) : x.duration_s != null ? KD.timer.span(x.duration_s) : x.reps + ' reps';
         rows.push(h('li.' + x.change, h('span.grow', name(x.exercise_key)),
           h('span.small', from + ' → ' + to), KD.week.change({ change: x.change, target_weight: x.weight, prev_weight: x.prev.weight })));
       });

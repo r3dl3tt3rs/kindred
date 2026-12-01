@@ -72,6 +72,11 @@ until then everything is local on the device.
   log weight only when something is added. Exercises whose weight varies
   between machines (`KD.library.varies`, per exercise in prefs, Smith
   machines on by default) get targets by feel (`program.byFeel`), not a number.
+  Timed exercises (a 15 min bike) get a clock instead of "Done set": elapsed
+  of total with Start, Pause and Finish (`session.clock`, counted in workout
+  seconds by `KD.timer.clock*`, kept on the phone only). It starts only on
+  Start. Times are typed as minutes and seconds (`KD.timeField`); every
+  number box takes typing (fields must never inherit `user-select: none`).
 - The workout sheet has its own surface tokens (`#player-sheet` redefines
   `--bg`, `--surface`...), a dimmed scrim behind it and a gap at the top.
 - Gestures (`js/ui/gestures.js`): swipe back, swipe to open the side menu
@@ -170,7 +175,9 @@ until then everything is local on the device.
   only by the person they are for (admins too). The database makes cheers,
   comments, replies and "joined with your invite" with triggers; the phone
   adds only its own reminders (`goal_deadline`, `phase_ready`) once per
-  `key`, after a sync (`KD.notify.check`). Read through `my_notifications()`
+  `key`, after a sync (`KD.notify.check`). Time-based copy is exact and
+  worked out when shown (`KD.goalRules.dueWords`: "2 days left", "Due
+  tomorrow"), never rounded to a week. Read through `my_notifications()`
   cursor-paged by (created_at, id); the badge is `unread_notifications()`;
   opening the tab calls `mark_notifications_read()`. Kinds switch off in
   Settings (prefs `notify`), and the server checks the same switches
