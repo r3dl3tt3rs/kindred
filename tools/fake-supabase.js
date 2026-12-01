@@ -356,7 +356,7 @@
       if (name === 'admin_email_report') {
         if (!configured) return err('Email is not set up yet: add the Brevo key and sender to Vault (supabase/README.md)', 'P0001');
         s.reports.labels = args.labels || s.reports.labels;
-        s.reports.last.unshift({ id: s.reports.last.length + 1, sent_at: new Date().toISOString(), kind: args.kind, scheduled: false, error: null, status_code: 201 });
+        s.reports.last.unshift({ id: s.reports.last.length + 1, sent_at: new Date().toISOString(), kind: args.kind, scheduled: false, error: null, status_code: window.KDFakeSendError ? 401 : 201, send_error: window.KDFakeSendError || null });
         save(s);
         return { data: { id: s.reports.last.length }, error: null };
       }

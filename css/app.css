@@ -1149,3 +1149,8 @@ html, body { overflow-x: clip; }
 .drill-row .props { color: var(--muted); }
 #drill-rows .sub { white-space: normal; }
 .report-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
+
+/* Report log: why an email did not send, and the full error. */
+.report-why { white-space: normal; color: var(--text); margin-top: 4px; }
+.report-raw summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 4px; }
+.report-raw .small { white-space: normal; word-break: break-all; user-select: text; -webkit-user-select: text; }
