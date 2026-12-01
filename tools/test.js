@@ -1539,7 +1539,7 @@ async function overlay(browser, base) {
 
   await page.goto(base + '/#today');
   await page.waitForSelector('.starter');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Friends,This week,Dashboard,Profile', 'Tabs: Today, Friends, This week, Dashboard, Profile');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,This week,Dashboard,Profile', 'Tabs: Home, Friends, This week, Dashboard, Profile');
   check(!(await visible('#mini-player')), 'No mini player without a workout');
 
   await page.locator('.starter', { hasText: 'Dumbbell full body' }).click();
@@ -1704,7 +1704,7 @@ async function stats(browser, base) {
   await page.evaluate(() => KD.athlete.save({ sex: 'male', weight_kg: 80, birth_year: 1990, goal: 'strength', experience: 'intermediate', days_per_week: 3, session_minutes: 60, equipment: ['barbell', 'dumbbell', 'none'] }));
   await page.evaluate(() => KD.nav.refresh());
   await page.waitForSelector('#viz-latest');
-  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Today,Friends,This week,Dashboard,Profile', 'Tabs: Today, Friends, This week, Dashboard, Profile');
+  check((await page.locator('#tabs a').allTextContents()).join(',') === 'Home,Friends,This week,Dashboard,Profile', 'Tabs: Home, Friends, This week, Dashboard, Profile');
   check(await page.locator('#viz-latest .vz-flow path').count() > 3, 'The latest workout shows a small session-flow preview');
   check(await page.locator('#viz-others .vizchip').count() >= 5, 'Earlier workouts can be visualized too');
   check(await page.locator('#dashboard-kpis .kpi').count() === 4, 'Four headline numbers');
@@ -2535,7 +2535,7 @@ async function usage(browser, base) {
   await page.locator('#drill-rows a.drill-row[data-visit="' + visit + '"]').click();
   await page.waitForFunction((v) => location.hash.includes('visit=' + v) && /by=events/.test(location.hash) && document.querySelector('#drill-rows .event'), visit);
   const ground = await page.locator('#drill-rows .event').allTextContents();
-  check(ground.some((t) => /Opened Friends/.test(t) && /1 min|100 s|1 min 40 s/.test(t)) && ground.some((t) => /Opened Today/.test(t) && /40 s here/.test(t)),
+  check(ground.some((t) => /Opened Friends/.test(t) && /1 min|100 s|1 min 40 s/.test(t)) && ground.some((t) => /Opened Home/.test(t) && /40 s here/.test(t)),
     'A visit shows every event with time on each screen');
   check(await page.locator('#drill-rows a.event').count() === 0, 'Single events are the ground level');
   await shot(page, '4-drill-visit');

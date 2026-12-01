@@ -1,4 +1,4 @@
-/* Today: this week at a glance, your program's next workout, then other
+/* Home: the Kindred brand, then the Today section (this week at a glance, your program's next workout), then other
  * workouts to look over and start. Nothing here starts the clock: every path
  * goes through a plan or an overview with an explicit Start button. */
 (function () {
@@ -137,13 +137,17 @@
           var r = pair[0], pst = pair[1], gaps = pair[2];
           var active = r[0], past = r[3], plans = r[4], program = r[5], athlete = r[6];
           return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
+            // Home leads with the brand; the greeting and date sit under it,
+            // quieter, as the opening line of the Today section.
+            main.appendChild(h('header.page.homehead',
+              KD.brand.home(),
+              // The exercise library lives one tap from Home.
+              h('a.iconbtn#open-library', { href: '#library', 'aria-label': 'Exercise library', title: 'Exercise library' }, searchIcon())));
             var hour = new Date().getHours();
             var greet = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-            main.appendChild(h('header.page.todayhead',
-              h('div.grow', h('h1', greet),
-                h('p.sub', new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))),
-              // The exercise library lives one tap from Today.
-              h('a.iconbtn#open-library', { href: '#library', 'aria-label': 'Exercise library', title: 'Exercise library' }, searchIcon())));
+            main.appendChild(h('div.home-today#home-today',
+              h('h2', 'Today'),
+              h('p.home-greet', greet + ' \u00b7 ' + new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }))));
 
             if (KD.cloud.configured() && KD.cloud.state.ready && !KD.cloud.isMember()) {
               main.appendChild(h('a.card.tap.signin#signin-card', { href: '#account' },

@@ -101,7 +101,7 @@
     if (KD.overlay && KD.overlay.isOpen()) { setTimeout(function () { KD.nav.go('today', null, null, true); }, 0); return; }
     main.appendChild(h('div.empty',
       h('h1', 'No workout in progress'),
-      h('p.sub', 'Start one from Today, or pick an exercise in the library.'),
+      h('p.sub', 'Start one from Home, or pick an exercise in the library.'),
       h('a.btn.primary', { href: '#today' }, 'Go to Today')));
   }
 

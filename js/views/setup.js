@@ -212,7 +212,7 @@
           main.appendChild(h('header.page', h('a.back', { href: '#answers' }, 'Setup answers'), h('h1', TITLES[step])));
         } else main.appendChild(h('header.page',
           n > 1 ? h('a.back', { href: KD.nav.href('setup', String(n - 1), q.welcome ? { welcome: 1 } : null) }, 'Back')
-            : h('a.back', { href: '#today', dataset: q.welcome ? { go: '1' } : null }, q.welcome ? 'Skip for now' : 'Today'),
+            : h('a.back', { href: '#today', dataset: q.welcome ? { go: '1' } : null }, q.welcome ? 'Skip for now' : 'Home'),
           h('div.label', 'Step ' + n + ' of ' + STEPS.length),
           h('h1', TITLES[step])));
         if (!q.edit) main.appendChild(h('div.progress.steps', STEPS.map(function (s, i) {
