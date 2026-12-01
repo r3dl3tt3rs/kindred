@@ -49,7 +49,7 @@
       card.appendChild(activeSession ? h('a.btn.primary.wide', { href: '#workout' }, 'Resume ' + activeSession.name)
         : h('a.btn.primary.wide.day-start', { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) }, 'Look over and start'));
     }
-    // Moving by hand: the same as dragging it on This week.
+    // Moving by hand: the same as dragging it on Schedule.
     var when = KD.schedule.dateOf(p.data.phase, st.schedule, entry.week, entry.day);
     if (!entry.session && status === 'planned' && entry.week >= st.position.week && when && when >= KD.schedule.key(new Date())) {
       card.appendChild(h('button.btn.wide.move-day', { type: 'button', onclick: function () {
@@ -68,7 +68,7 @@
       return Promise.all([KD.library.load(), KD.programs.active(), KD.workout.history(), KD.workout.loadActive()]).then(function (r) {
         var p = r[1], sessions = r[2], activeSession = r[3];
         var rel = relative(k);
-        main.appendChild(h('header.page', h('a.back', { href: '#week' }, 'This week'),
+        main.appendChild(h('header.page', h('a.back', { href: '#week' }, 'Schedule'),
           h('div.label', rel || S().LONG[S().weekday(date)]),
           h('h1#day-title', date.toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }))));
 

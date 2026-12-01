@@ -51,12 +51,20 @@ until then everything is local on the device.
 - The workout is an overlay (`js/ui/player.js`), not a tab: `#workout` and
   `#workout/finish` open as a sheet over the screen in `#main`, which stays
   put (nav.js `OVERLAY`). A mini player shows above the tabs while a
-  workout runs. The tabs are Today, Friends (`#friends`), This week
-  (`#week`), Dashboard (`#dashboard`), Profile (`#me`). Settings opens from
-  the gear on Profile and sits under it. The exercise library sits under
-  Today (search button) and Settings; Progress (`#history`) and the workout
-  visualized (`#viz/<id>`) sit under Dashboard; a post (`#post/<id>`) and a
-  member (`#person/<id>`) sit under Friends.
+  workout runs. The tabs are Home (`#today`), Friends (`#friends`), Schedule
+  (`#week`), Notifications (`#notifications`) and Chat (`#chat`).
+- Side menu (`js/ui/drawer.js`, items in `KD.config.menu`): slides in from
+  the left like X, with your avatar, name and handle at its top (they open
+  Profile). It opens by swiping right on a tab's first screen (installed
+  app; deeper screens keep swipe back) or from the menu button on Home
+  (Home only, so Safari has a way in). Profile (`#me`), Dashboard, Workout
+  library, Progress, Goals, Your program, Settings and the admin screens
+  open from it as pushed screens under the tab you were on (nav.js
+  `tabOf`: only `post`, `person` and `day` are fixed to a tab). Settings
+  also opens from the gear on Profile. Progress (`#history`) and the
+  workout visualized (`#viz/<id>`) sit under Dashboard; a post
+  (`#post/<id>`) and a member (`#person/<id>`) sit under Friends. Home
+  keeps a Dashboard card.
 - Logging in the player: after an exercise's last set the player asks how it
   felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
   when every set is in it goes to `#workout/finish` ("Workout complete").
@@ -66,8 +74,8 @@ until then everything is local on the device.
   machines on by default) get targets by feel (`program.byFeel`), not a number.
 - The workout sheet has its own surface tokens (`#player-sheet` redefines
   `--bg`, `--surface`...), a dimmed scrim behind it and a gap at the top.
-- Gestures (`js/ui/gestures.js`): swipe back and pull to refresh run only in
-  the installed app. Use `KD.gestures.longPress`, `doubleTap` and `swipe` and
+- Gestures (`js/ui/gestures.js`): swipe back, swipe to open the side menu
+  and pull to refresh run only in the installed app. Use `KD.gestures.longPress`, `doubleTap` and `swipe` and
   `KD.haptic`; mark anything that drags sideways `data-noswipe`. Menus and
   confirms are bottom sheets (`KD.sheet`, `KD.confirm`); photos open in
   `KD.viewer`.
@@ -116,7 +124,7 @@ until then everything is local on the device.
   week strips with a program count program workouts (`KD.programs.tally`). Unlogged exercises keep their target, marked as assumed.
   A single workout can move to another day of its week (`phase.moves`,
   `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
-  `data.schedule` from that week on (`moveEvery`). On This week you hold and
+  `data.schedule` from that week on (`moveEvery`). On Schedule you hold and
   drag a card; the day screen and a sheet (`KD.moveWorkout`) are the fallback.
 - Dashboard (`js/views/dashboard.js`): worked out on the device from sessions
   and sets (`js/logic/insights.js`: `compute`, `progress` over a range,
@@ -126,7 +134,7 @@ until then everything is local on the device.
   draws one workout: session flow, a timeline lane per exercise, set by set.
   Exercise colors are the validated categorical order in `--v1..--v8`; every
   series is labelled. `KD.insights.card(st, share)` is what friends will see;
-  the Profile tab's switches (prefs `share`) decide its parts. Height, weight
+  Profile's switches (prefs `share`) decide its parts. Height, weight
   and age (from setup answers) are share items that stay off until switched
   on. The server applies the switches in `member_cards` (body stats read
   from the owner-only `athlete_profiles` only when switched on).

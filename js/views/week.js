@@ -1,4 +1,4 @@
-/* This week: the planning tab.
+/* Schedule (was This week): the planning tab.
  *   #week          this week (or next, when this one is empty and the program starts next)
  *   #week?w=-1|0|1 last, this or next week
  * Every day with its program workouts and anything done. Hold a workout and
