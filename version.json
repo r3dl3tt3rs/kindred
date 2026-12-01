@@ -1,4 +1,4 @@
 {
-  "version": "0.25.0",
-  "notes": "Timed exercises get a clock (elapsed of total, Start, Pause, Finish); type times, reps and weights straight in; goal reminders say exactly how long is left."
+  "version": "0.26.0",
+  "notes": "Invite levels: admins invite Ambassadors or Members, Ambassadors invite Members, Members cannot invite."
 }

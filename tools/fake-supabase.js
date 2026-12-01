@@ -644,6 +644,13 @@
           save(sv);
           return Promise.resolve({ data: null, error: null });
         }
+        if (name === 'can_invite') {
+          if (window.KDFakeNoLevels) return Promise.resolve(err('Could not find the function public.can_invite in the schema cache', 'PGRST202'));
+          var sv2 = server(), uid = (session() || { user: {} }).user.id;
+          var prof = sv2.tables.profiles.filter(function (p) { return p.id === uid; })[0];
+          var lvl = (sv2.tables.member_levels || []).filter(function (l) { return l.user_id === uid; })[0];
+          return Promise.resolve({ data: !!prof && !prof.disabled && (prof.role === 'admin' || !!(lvl && lvl.level === 'ambassador')), error: null });
+        }
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();
         if (!sess) return Promise.resolve(err('Sign in first'));
@@ -655,6 +662,9 @@
         if (!inv || inv.used_by || (inv.expires_at && Date.parse(inv.expires_at) < Date.now())) return Promise.resolve(err('That invite code is not valid or was already used'));
         me = { id: sess.user.id, display_name: args.name, role: inv.role, disabled: false, units: 'kg', visibility: 'members', handle: null, bio: null, avatar_path: null };
         s.tables.profiles.push(me);
+        if (inv.level === 'ambassador' && inv.role === 'member') {
+          (s.tables.member_levels = s.tables.member_levels || []).push({ user_id: me.id, level: 'ambassador', set_by: inv.created_by || null });
+        }
         inv.used_by = sess.user.id;
         inv.used_at = new Date().toISOString();
         if (inv.created_by && inv.created_by !== sess.user.id && wanted(s, inv.created_by, 'joined')) {

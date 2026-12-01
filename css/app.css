@@ -1380,3 +1380,6 @@ body.drawer-open { overflow: hidden; }
 .ch-hello { margin: 40px 0; }
 .ch-pick { cursor: pointer; }
 #chat-search { width: 100%; margin: 4px 0 8px; }
+.invite .tag.level { display: inline-block; margin-top: 6px; }
+#person-level { margin: 16px 0; }
+.invite-as { margin: 14px 0 6px; }
