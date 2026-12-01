@@ -2708,6 +2708,136 @@ async function usage(browser, base) {
   await M.ctx.close();
   check(errors.filter((e) => !/Usage event not in/.test(e)).length === 0, 'No script errors in usage' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
+async function notifications(browser, base) {
+  console.log('\nNotifications (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  const A = 'aaaaaaaa-0000-4000-8000-00000000000a', B = 'bbbbbbbb-0000-4000-8000-00000000000b', Cp = 'cccccccc-0000-4000-8000-00000000000c', D = 'dddddddd-0000-4000-8000-00000000000d';
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const old = [];
+  for (let i = 0; i < 31; i++) old.push({ id: id(700 + i), user_id: A, kind: 'phase_ready', key: 'old:' + i, data: { phase: 'Phase ' + i, program: 'Old program' }, created_at: iso((2 + i) * 86400e3), read_at: iso(86400e3), actor_id: null, post_id: null, comment_id: null, goal_id: null });
+  const state = JSON.stringify({
+    tables: {
+      profiles: [
+        { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
+        { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null },
+        { id: Cp, display_name: 'Test User C', role: 'member', visibility: 'members', disabled: false, handle: null, bio: null, avatar_path: null }],
+      workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], user_settings: [],
+      invites: [{ code: 'kindred-testcode', created_by: A, role: 'member', used_by: null, used_at: null, expires_at: null }],
+      posts: [
+        { id: id(1), user_id: A, kind: 'note', visibility: 'members', caption: 'Hello all', created_at: iso(5 * 3600e3), body: {} },
+        { id: id(2), user_id: A, kind: 'workout', session_id: id(102), visibility: 'members', created_at: iso(4 * 3600e3), body: { v: 1, name: 'Leg day', exercises: [] } }],
+      likes: [], comments: [{ id: id(900), post_id: id(2), user_id: Cp, body: 'Big numbers', created_at: iso(3 * 3600e3) }],
+      notifications: old
+    },
+    invites: {}, users: {}
+  });
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  await ctx.addInitScript((st) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', st); }, state);
+  await ctx.addInitScript((a) => { if (!localStorage.getItem('fake-session')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: a, email: 'test.user.a@example.com' }, access_token: 'fake' })); }, A);
+  await ctx.addInitScript(fake);
+  const page = await ctx.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const server = () => page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables);
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'notify-' + n + '.png') }); };
+  // Someone else does something: the same fake server, their session for one call.
+  const as = (who, fn, arg) => page.evaluate(async ([who, fn, arg]) => {
+    const me = localStorage.getItem('fake-session');
+    localStorage.setItem('fake-session', JSON.stringify({ user: { id: who, email: 'x@example.com' }, access_token: 'fake' }));
+    try { const r = await (new Function('sb', 'arg', 'return (' + fn + ')(sb, arg)'))(KD.cloud.client(), arg); if (r && r.error) throw new Error(r.error.message); }
+    finally { localStorage.setItem('fake-session', me); }
+  }, [who, fn.toString(), arg]);
+
+  await page.goto(base + '/#today');
+  await page.waitForFunction(() => KD.cloud.isMember && KD.cloud.isMember());
+  await as(B, (sb, a) => sb.from('likes').insert({ post_id: a, user_id: 'bbbbbbbb-0000-4000-8000-00000000000b' }), id(1));
+  await as(B, (sb, a) => sb.from('likes').insert({ post_id: a, user_id: 'bbbbbbbb-0000-4000-8000-00000000000b' }), id(2));
+  await as(Cp, (sb, a) => sb.from('likes').insert({ post_id: a, user_id: 'cccccccc-0000-4000-8000-00000000000c' }), id(1));
+  await as(B, (sb, a) => sb.from('comments').insert({ id: a.cid, post_id: a.pid, user_id: 'bbbbbbbb-0000-4000-8000-00000000000b', body: 'Strong work today' }), { cid: id(901), pid: id(2) });
+  await as(A, (sb, a) => sb.from('likes').insert({ post_id: a, user_id: 'aaaaaaaa-0000-4000-8000-00000000000a' }), id(1));
+  let t = await server();
+  const forA = t.notifications.filter((n) => n.user_id === A && !n.read_at);
+  check(forA.length === 4, 'Cheers and a comment on your posts make 4 notifications (' + forA.length + ')');
+  check(!t.notifications.some((n) => n.user_id === A && n.actor_id === A), 'Cheering your own post makes none');
+  check(t.notifications.some((n) => n.user_id === Cp && n.kind === 'reply' && n.actor_id === B), 'Someone who commented before hears about the new comment');
+  check(!t.notifications.some((n) => n.user_id === B && n.kind === 'reply'), 'The person commenting is not told about their own comment');
+
+  await page.evaluate(() => KD.notify.unread());
+  check(await page.locator('#tabs a[data-view="notifications"] .tab-badge').textContent() === '4', 'The Notifications tab shows 4 unread');
+  await shot('0-badge');
+
+  await page.click('#tabs a[data-view="notifications"]');
+  await page.waitForSelector('.nt-row');
+  const rows = await page.locator('.nt-row').evaluateAll((l) => l.slice(0, 3).map((x) => ({ kind: x.dataset.kind, text: x.textContent, unread: x.classList.contains('unread') })));
+  check(rows[0].kind === 'comment' && /Test User B commented on your workout/.test(rows[0].text) && /Strong work today/.test(rows[0].text), 'Newest first: the comment, with what it said');
+  const grouped = rows.filter((r) => r.kind === 'cheer');
+  check(grouped.some((r) => /Test User C and Test User B cheered your post/.test(r.text) && /Hello all/.test(r.text)), 'Cheers on one post group into one line');
+  check(rows.every((r) => r.unread), 'New ones are marked');
+  check(await page.locator('.nt-row').count() === 29, 'One page of 30 (two cheers grouped into one line)');
+  await shot('1-list');
+  await page.waitForFunction(() => !document.querySelector('#tabs .tab-badge'));
+  t = await server();
+  check(t.notifications.filter((n) => n.user_id === A && !n.read_at).length === 0, 'Opening the tab marks them read, and the badge goes');
+  await page.locator('#notifications-more').scrollIntoViewIfNeeded();
+  await page.waitForFunction(() => document.querySelectorAll('.nt-row').length === 34);
+  check(await page.locator('.nt-row').count() === 34, 'Scrolling to the end loads the rest (35 in all, two grouped)');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.click('.nt-row[data-kind="comment"]');
+  await page.waitForFunction((pid) => location.hash === '#post/' + pid, id(2));
+  check(true, 'A comment opens its post');
+  check(await page.locator('#tabs a.on').getAttribute('data-view') === 'notifications', 'The post opens under Notifications, the tab you were on');
+
+  // Taking a cheer back takes its notification with it.
+  await as(Cp, (sb, a) => sb.from('likes').delete().eq('post_id', a).eq('user_id', 'cccccccc-0000-4000-8000-00000000000c'), id(1));
+  t = await server();
+  check(!t.notifications.some((n) => n.kind === 'cheer' && n.actor_id === Cp), 'Taking back a cheer removes it');
+
+  // Switches: cheers off, and the server stops making them.
+  await page.evaluate(() => { location.hash = '#settings'; });
+  await page.waitForSelector('#notify-settings');
+  check(await page.locator('#notify-settings .switchrow').count() === 5, 'Settings has a switch for each kind');
+  await page.locator('[data-notify="cheer"] input').uncheck();
+  await page.evaluate(() => KD.sync.run());
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('fake-server')).tables.user_settings.some((r) => r.prefs && r.prefs.notify && r.prefs.notify.cheer === false));
+  await as(Cp, (sb, a) => sb.from('likes').insert({ post_id: a, user_id: 'cccccccc-0000-4000-8000-00000000000c' }), id(2));
+  t = await server();
+  check(!t.notifications.some((n) => n.kind === 'cheer' && n.actor_id === Cp && n.post_id === id(2)), 'With cheers switched off, none are made');
+
+  // Joined with your invite.
+  await as(D, (sb) => sb.rpc('redeem_invite', { invite_code: 'kindred-testcode', name: 'Test User D' }));
+  t = await server();
+  check(t.notifications.some((n) => n.user_id === A && n.kind === 'joined' && n.actor_id === D), 'Someone joining with your invite tells you');
+
+  // Reminders this phone works out: a goal due within a week, once.
+  const due = await page.evaluate(() => KD.schedule.addDays(KD.schedule.key(new Date()), 4));
+  await page.evaluate((d) => KD.goals.create('consistency', { per_week: 3 }, { due_on: d }), due);
+  await page.evaluate(() => KD.sync.run());
+  await page.evaluate(() => KD.notify.check());
+  await page.evaluate(() => KD.notify.check());
+  t = await server();
+  check(t.notifications.filter((n) => n.user_id === A && n.kind === 'goal_deadline').length === 1, 'A goal due within a week makes one reminder, not one per check');
+  await page.evaluate(() => { location.hash = '#notifications'; });
+  await page.waitForSelector('.nt-row[data-kind="goal_deadline"]');
+  check(/One week left/.test(await page.textContent('.nt-row[data-kind="goal_deadline"]')), 'It reads as a one week heads-up');
+  check(/joined Kindred with your invite/.test(await page.textContent('.nt-row[data-kind="joined"]')), 'The new member shows with a nudge to say hi');
+  await shot('2-kinds');
+  const refused = await page.evaluate(() => KD.cloud.client().from('notifications').insert({ user_id: 'bbbbbbbb-0000-4000-8000-00000000000b', kind: 'goal_deadline', key: 'x' }));
+  check(refused && refused.error, 'A phone cannot make notifications for anyone else');
+
+  // Deleting your account takes notifications you got and ones you caused.
+  await as(B, (sb) => sb.rpc('delete_my_account'));
+  t = await server();
+  check(!t.notifications.some((n) => n.user_id === B || n.actor_id === B), 'A deleted account leaves no notifications behind');
+  const events = await page.evaluate(() => KD.db.all('events'));
+  check(events.some((e) => e.name === 'notification_open' && e.props && e.props.kind === 'comment') || (await server()).app_events && (await server()).app_events.some((e) => e.name === 'notification_open'), 'Opening a notification is recorded (its kind only)');
+  await ctx.close();
+  check(errors.length === 0, 'No script errors in notifications' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
 /* Open a side menu item, from Home's menu button. */
 async function menu(page, id) {
   if (await page.evaluate(() => location.hash !== '#today')) await page.evaluate(() => { location.hash = '#today'; });
@@ -2741,6 +2871,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--gestures')) { await gestures(browser, base); return; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
     if (process.argv.includes('--usage')) { await usage(browser, base); return; }
+    if (process.argv.includes('--notify')) { await notifications(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
     await invites(browser, base);
@@ -2754,6 +2885,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await goals(browser, base);
     await timeline(browser, base);
     await usage(browser, base);
+    await notifications(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

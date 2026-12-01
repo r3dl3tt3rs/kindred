@@ -1297,3 +1297,26 @@ body[data-view="welcome"] #tabs, body[data-view="welcome"] #mini-player { displa
 .dr-version { color: var(--muted); font-size: 12px; padding: 4px 20px 0; }
 body.drawer-open { overflow: hidden; }
 .dr-anon { background: var(--surface-2); color: var(--muted); } .dr-anon svg { width: 30px; height: 30px; fill: currentColor; }
+
+/* ---------- Notifications (js/views/notifications.js) ---------- */
+#tabs a { position: relative; }
+.tab-badge {
+  position: absolute; top: 6px; left: calc(50% + 4px); min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 9px; background: var(--accent); color: var(--accent-text); font-size: 11px; font-weight: 800;
+  line-height: 18px; text-align: center; box-shadow: 0 0 0 2px var(--surface);
+}
+.nt-list { margin: 4px -16px 0; }
+.nt-row {
+  position: relative; display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px;
+  color: var(--text); border-bottom: 1px solid var(--line);
+}
+.nt-row:active { background: var(--surface-2); }
+.nt-row.unread { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+.nt-row .avatar { width: 40px; height: 40px; font-size: 18px; flex: none; }
+.nt-sys { background: var(--accent-soft); color: var(--accent); }
+.nt-sys svg { width: 22px; height: 22px; fill: currentColor; }
+.nt-body { flex: 1; min-width: 0; }
+.nt-text { font-size: 15px; line-height: 1.35; }
+.nt-line { color: var(--muted); font-size: 14px; margin-top: 3px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.nt-when { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.nt-dot { position: absolute; right: 16px; top: 20px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); }

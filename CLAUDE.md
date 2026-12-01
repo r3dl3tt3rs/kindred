@@ -60,11 +60,11 @@ until then everything is local on the device.
   (Home only, so Safari has a way in). Profile (`#me`), Dashboard, Workout
   library, Progress, Goals, Your program, Settings and the admin screens
   open from it as pushed screens under the tab you were on (nav.js
-  `tabOf`: only `post`, `person` and `day` are fixed to a tab). Settings
+  `tabOf`: only `day` is fixed to a tab; a post or member opened straight
+  from a link goes under Friends). Settings
   also opens from the gear on Profile. Progress (`#history`) and the
-  workout visualized (`#viz/<id>`) sit under Dashboard; a post
-  (`#post/<id>`) and a member (`#person/<id>`) sit under Friends. Home
-  keeps a Dashboard card.
+  workout visualized (`#viz/<id>`) sit under Dashboard. Home keeps a
+  Dashboard card.
 - Logging in the player: after an exercise's last set the player asks how it
   felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
   when every set is in it goes to `#workout/finish` ("Workout complete").
@@ -165,6 +165,18 @@ until then everything is local on the device.
   `member_cards`, which applies the share switches on the server; the phone
   saves only workouts, streak, workouts a week and top lifts to
   `profile_cards`. Likes are cheers (double-tap).
+- Notifications (`js/features/notify.js`, screen `js/views/notifications.js`,
+  SQL `supabase/012_notifications.sql`): rows in `notifications`, readable
+  only by the person they are for (admins too). The database makes cheers,
+  comments, replies and "joined with your invite" with triggers; the phone
+  adds only its own reminders (`goal_deadline`, `phase_ready`) once per
+  `key`, after a sync (`KD.notify.check`). Read through `my_notifications()`
+  cursor-paged by (created_at, id); the badge is `unread_notifications()`;
+  opening the tab calls `mark_notifications_read()`. Kinds switch off in
+  Settings (prefs `notify`), and the server checks the same switches
+  (`notify_wanted`). A new kind is a check value in SQL, a `describe` case
+  in the view and, if it can be switched off, a `KD.config.notifyKinds`
+  entry. Never put message or comment text in usage events.
 - Usage tracking (`js/features/usage.js`, SQL in `supabase/010_usage.sql`):
   `KD.usage.track(name, props)` records behavior, never content (no post,
   comment or note text, no weights or body stats). Only names in

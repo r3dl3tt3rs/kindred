@@ -31,7 +31,7 @@
     ['workout_templates', 'owner_id'], ['programs', 'owner_id'], ['sessions', 'user_id'], ['plans', 'user_id'],
     ['gyms', 'user_id'], ['live_status', 'user_id', 'user_id'], ['posts', 'user_id'], ['comments', 'user_id'],
     ['likes', 'user_id', 'post_id'], ['invites', 'created_by', 'code'], ['goals', 'owner_id'], ['weigh_ins', 'user_id'],
-    ['profile_cards', 'user_id', 'user_id'], ['app_events', 'user_id']
+    ['profile_cards', 'user_id', 'user_id'], ['app_events', 'user_id'], ['notifications', 'user_id']
   ];
 
   function uid() { var u = KD.cloud.state.user; return u ? u.id : null; }

@@ -227,7 +227,7 @@
   }
 
   /* ---------- Pull to refresh ---------- */
-  var PULL_VIEWS = { today: true, week: true, history: true, program: true, account: true, invites: true, friends: true, post: true, person: true, insights: true, drill: true };
+  var PULL_VIEWS = { today: true, week: true, history: true, program: true, account: true, invites: true, friends: true, post: true, person: true, insights: true, drill: true, notifications: true };
   var ptr, pull = null, busy = false;
   var PULL_AT = 70;
 

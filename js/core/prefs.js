@@ -17,7 +17,7 @@
 (function () {
   var KD = window.KD;
   var ID = 'me';
-  var MAPS = { share: true, tracked: true, varies: true };
+  var MAPS = { share: true, tracked: true, varies: true, notify: true };
 
   function clone(o) { return JSON.parse(JSON.stringify(o)); }
   /* JSON with object keys sorted, for comparing rows. */

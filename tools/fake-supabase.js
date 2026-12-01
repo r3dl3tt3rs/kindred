@@ -67,7 +67,24 @@
             return err('duplicate key value violates unique constraint "likes_pkey"', '23505');
           }
           if ((table === 'likes' || table === 'comments') && window.KDFakeNoTimeline) return err('relation does not exist', '42P01');
-          q.rows.forEach(function (row) { t.push(Object.assign({ created_at: new Date().toISOString(), used_by: null, used_at: null }, row)); });
+          if (table === 'notifications') {
+            // Like the policy in supabase/012_notifications.sql: your phone adds only its own kinds, once per key.
+            if (q.rows.some(function (row) { return row.user_id !== me() || ['goal_deadline', 'phase_ready'].indexOf(row.kind) < 0 || !row.key; })) {
+              return err('new row violates row-level security policy for table "notifications"', '42501');
+            }
+            if (q.rows.some(function (row) { return t.some(function (r) { return r.user_id === row.user_id && r.key === row.key; }); })) {
+              return err('duplicate key value violates unique constraint "notifications_user_id_key_key"', '23505');
+            }
+          }
+          q.rows.forEach(function (row) {
+            var copy = Object.assign({ created_at: new Date().toISOString(), used_by: null, used_at: null }, row);
+            if (table === 'comments' || table === 'notifications') copy = Object.assign({ id: uuid() }, copy);
+            if (table === 'notifications') copy = Object.assign({ read_at: null, data: {} }, copy);
+            t.push(copy);
+            // The database triggers in 012_notifications.sql.
+            if (table === 'likes') notifyCheer(s, copy);
+            if (table === 'comments') notifyComment(s, copy);
+          });
           save(s);
           return { data: null, error: null };
         }
@@ -81,6 +98,12 @@
           return { data: null, error: null };
         }
         if (q.mode === 'delete') {
+          if (table === 'likes') t.filter(match).forEach(function (l) {
+            s.tables.notifications = (s.tables.notifications || []).filter(function (n) { return !(n.kind === 'cheer' && n.post_id === l.post_id && n.actor_id === l.user_id); });
+          });
+          if (table === 'comments' || table === 'posts') t.filter(match).forEach(function (x) {
+            s.tables.notifications = (s.tables.notifications || []).filter(function (n) { return n[table === 'posts' ? 'post_id' : 'comment_id'] !== x.id; });
+          });
           s.tables[table] = t.filter(function (r) { return !match(r); });
           save(s);
           return { data: null, error: null };
@@ -104,6 +127,51 @@
     /* Like supabase/009_timeline.sql. Who can see a post: its author, or
      * members when it is shared and its author's profile is not private. */
     function me() { var x = session(); return x ? x.user.id : null; }
+    function uuid() { return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
+
+    /* Like supabase/012_notifications.sql: the switches, the triggers and the list. */
+    function wanted(s, uid, what) {
+      var row = (s.tables.user_settings || []).filter(function (r) { return r.user_id === uid; })[0];
+      var n = row && row.prefs && row.prefs.notify;
+      return !(n && n[what] === false);
+    }
+    function addNote(s, row) {
+      var t = s.tables.notifications = s.tables.notifications || [];
+      if (row.key && t.some(function (r) { return r.user_id === row.user_id && r.key === row.key; })) return;
+      t.push(Object.assign({ id: uuid(), created_at: new Date().toISOString(), read_at: null, data: {}, key: null, actor_id: null, post_id: null, comment_id: null, goal_id: null }, row));
+    }
+    function notifyCheer(s, like) {
+      var post = (s.tables.posts || []).filter(function (p) { return p.id === like.post_id; })[0];
+      if (!post || post.user_id === like.user_id || !wanted(s, post.user_id, 'cheer')) return;
+      addNote(s, { user_id: post.user_id, kind: 'cheer', actor_id: like.user_id, post_id: post.id, key: 'cheer:' + post.id + ':' + like.user_id });
+    }
+    function notifyComment(s, c) {
+      var post = (s.tables.posts || []).filter(function (p) { return p.id === c.post_id; })[0];
+      if (!post) return;
+      if (post.user_id !== c.user_id && wanted(s, post.user_id, 'comment')) addNote(s, { user_id: post.user_id, kind: 'comment', actor_id: c.user_id, post_id: post.id, comment_id: c.id });
+      var others = {};
+      (s.tables.comments || []).forEach(function (x) { if (x.post_id === c.post_id && x.id !== c.id && x.user_id !== c.user_id && x.user_id !== post.user_id) others[x.user_id] = true; });
+      Object.keys(others).slice(0, 50).forEach(function (uid) {
+        if (wanted(s, uid, 'comment')) addNote(s, { user_id: uid, kind: 'reply', actor_id: c.user_id, post_id: post.id, comment_id: c.id });
+      });
+    }
+    function myNotifications(args) {
+      var uid = me(), s = server(), t = s.tables, profs = profilesById(s);
+      var by = function (name) { var o = {}; (t[name] || []).forEach(function (r) { o[r.id] = r; }); return o; };
+      var posts = by('posts'), comments = by('comments');
+      var rows = (t.notifications || []).filter(function (n) {
+        return n.user_id === uid && (!args.before_at || n.created_at < args.before_at || (n.created_at === args.before_at && n.id < args.before_id));
+      }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1; });
+      rows = rows.slice(0, Math.min(Math.max(args.page_size || 30, 1), 100)).map(function (n) {
+        var a = profs[n.actor_id] || {}, p = posts[n.post_id], c = comments[n.comment_id];
+        var line = p ? (p.kind === 'workout' ? (p.body || {}).name : p.kind === 'goal_hit' ? (p.body || {}).title : p.caption) : null;
+        return { id: n.id, kind: n.kind, created_at: n.created_at, read_at: n.read_at, actor_id: n.actor_id,
+          actor_name: a.display_name || null, actor_handle: a.handle || null, actor_avatar: a.avatar_path || null,
+          post_id: n.post_id, post_kind: p ? p.kind : null, post_line: line ? String(line).slice(0, 80) : null,
+          comment_line: c ? String(c.body).slice(0, 140) : null, goal_id: n.goal_id, data: n.data || {} };
+      });
+      return { data: rows, error: null };
+    }
     function profilesById(s) { var o = {}; (s.tables.profiles || []).forEach(function (p) { o[p.id] = p; }); return o; }
     function canSee(p, profs, uid) {
       var a = profs[p.user_id];
@@ -385,6 +453,7 @@
           if (name === 'profiles') return r.id !== id;
           if (name === 'session_sets') return mySessions.indexOf(r.session_id) < 0;
           if (name === 'invites') return r.created_by !== id && r.used_by !== id;
+          if (name === 'notifications') return r.user_id !== id && r.actor_id !== id;
           return r.user_id !== id && r.owner_id !== id;
         });
       });
@@ -469,6 +538,21 @@
         if (name === 'admin_usage_drill') return Promise.resolve(adminUsageDrill(args || {}));
         if (['admin_report_status', 'admin_email_report', 'admin_report_schedule'].indexOf(name) >= 0) return Promise.resolve(reportsRpc(name, args || {}));
         if (name === 'post_comments') return Promise.resolve(postComments(args || {}));
+        if (['my_notifications', 'unread_notifications', 'mark_notifications_read'].indexOf(name) >= 0 && window.KDFakeNoNotify) {
+          return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));
+        }
+        if (name === 'my_notifications') return Promise.resolve(myNotifications(args || {}));
+        if (name === 'unread_notifications') {
+          var who = (session() || { user: {} }).user.id;
+          var mine = (server().tables.notifications || []).filter(function (n) { return n.user_id === who && !n.read_at; });
+          return Promise.resolve({ data: Math.min(mine.length, 100), error: null });
+        }
+        if (name === 'mark_notifications_read') {
+          var sv = server(), now = new Date().toISOString(), reader = (session() || { user: {} }).user.id;
+          (sv.tables.notifications || []).forEach(function (n) { if (n.user_id === reader && !n.read_at) n.read_at = now; });
+          save(sv);
+          return Promise.resolve({ data: null, error: null });
+        }
         if (name !== 'redeem_invite') return Promise.resolve(err('Unknown function'));
         var sess = session();
         if (!sess) return Promise.resolve(err('Sign in first'));
@@ -482,6 +566,9 @@
         s.tables.profiles.push(me);
         inv.used_by = sess.user.id;
         inv.used_at = new Date().toISOString();
+        if (inv.created_by && inv.created_by !== sess.user.id && wanted(s, inv.created_by, 'joined')) {
+          addNote(s, { user_id: inv.created_by, kind: 'joined', actor_id: sess.user.id, key: 'joined:' + sess.user.id });
+        }
         save(s);
         return Promise.resolve({ data: me, error: null });
       }
