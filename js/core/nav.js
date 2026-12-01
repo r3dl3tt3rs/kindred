@@ -8,6 +8,7 @@
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *   #goals  #goal/<id>[?edit=1|hit=1]  #goal/new[?kind=lift|consistency|body]
  *   #friends (the timeline)  #post/<id>  #person/<member id>
+ *   #welcome[?next=profile] (the intro, full screen)
  *   #insights[?days=&me=0]  #insights/<member id>  #drill?by=&<filters> (admin only)
  *
  * Like a native app, screens form a stack inside each tab:
@@ -22,7 +23,7 @@
   var KD = window.KD;
   var current = null;
   // Screens that live under another tab.
-  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', settings: 'me', account: 'me', invites: 'me',
+  var TAB_OF = { overview: 'today', plan: 'today', program: 'today', setup: 'today', library: 'today', settings: 'me', account: 'me', invites: 'me', welcome: 'today',
     post: 'friends', person: 'friends', profile: 'me', answers: 'me', goals: 'me', goal: 'me', insights: 'me', drill: 'me', day: 'week', history: 'dashboard', stats: 'dashboard', viz: 'dashboard' };
   // Views shown over the current screen instead of replacing it (js/ui/player.js).
   var OVERLAY = { workout: true };
@@ -88,6 +89,7 @@
       case 'goals': return ['me'];
       case 'goal': return a !== 'new' && r.query.edit ? ['goal', a] : ['goals'];
       case 'invites': return ['account'];
+      case 'welcome': return r.query.next === 'profile' ? ['profile'] : ['settings'];
       case 'insights': return a ? ['insights'] : ['me'];
       case 'drill': return r.query.user ? ['insights', r.query.user] : ['insights'];
       default: return ['today'];
@@ -197,7 +199,7 @@
   /* A native top bar on screens that have a back: a chevron, and the title
    * once the big one scrolls away. */
   function navbar(main, route) {
-    if (isRoot(route)) return;
+    if (isRoot(route) || (current && current.bare)) return;
     var head = main.querySelector('header.page');
     var back = head && head.querySelector(':scope > .back');
     if (back && back.dataset.go) back = null;   // a real link (like "Skip for now"), not a back

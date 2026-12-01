@@ -415,7 +415,27 @@ async function accounts(browser, base) {
   check(/not valid/.test(await page.textContent('.error')), 'Bad invite code is refused');
   await page.fill('input[name="invite"]', 'TEST-INVITE');
   await page.click('#join');
+  // Welcome to Kindred: shown once after joining, card by card.
+  await page.waitForSelector('#intro .intro-slide.on');
+  const cards = await page.evaluate(() => KD.config.intro.slides.length);
+  check(/#welcome\?/.test(page.url()) && await page.locator('.intro-slide').count() === cards, 'Joining opens the Welcome to Kindred intro (' + cards + ' cards)');
+  check(!(await page.isVisible('#tabs')), 'The intro is full screen (no tabs)');
+  check(/Lift each other\./.test(await page.textContent('.intro-slide.on')), 'The first card says Lift each other.');
+  if (process.argv.includes('--shots')) await page.screenshot({ path: path.join(root, 'screenshots', 'intro-1.png') });
+  // Swipe (scroll the track) to the second card.
+  await page.evaluate(() => { const t = document.querySelector('.intro-track'); t.scrollTo({ left: t.clientWidth, behavior: 'auto' }); });
+  await page.waitForFunction(() => document.querySelector('.intro-slide.on').dataset.id === KD.config.intro.slides[1].id);
+  check(true, 'Swiping moves to the next card');
+  for (let i = 2; i < cards; i++) {
+    await page.click('#intro-next');
+    await page.waitForFunction((n) => document.querySelector('.intro-slide.on').dataset.id === KD.config.intro.slides[n].id, i);
+    await page.waitForTimeout(1300);
+    if (process.argv.includes('--shots')) await page.screenshot({ path: path.join(root, 'screenshots', 'intro-' + (i + 1) + '.png') });
+  }
+  check((await page.textContent('#intro-next')) === await page.evaluate(() => KD.config.intro.done) && !(await page.isVisible('#intro-skip')), 'The last card says Let\'s go, with no Skip');
+  await page.click('#intro-next');
   await page.waitForSelector('#save-profile');
+  check(await page.waitForFunction(() => KD.prefs.get('introSeen') === KD.config.intro.version, null, { timeout: 4000 }).then(() => true, () => false), 'Finishing the intro records it as seen (synced setting)');
   check(/welcome=1/.test(page.url()) && /next=setup/.test(page.url()) === false, 'Joining opens profile setup (setup answers already done, so no setup step after)');
   check(!/test\.user\.a@example\.com/.test(await page.textContent('body')), 'Profile setup never shows the email');
   await page.fill('input[name="handle"]', 'Test User!');
@@ -557,6 +577,18 @@ async function accounts(browser, base) {
   });
   check(await page.evaluate(async () => (await KD.workout.history()).length === 1 && !(await KD.db.all('session_sets')).some((x) => x.session_id === window.KDGone)), 'A workout deleted on another device is removed here with its sets');
   // Signing out backs up first, then clears this phone.
+  // The intro was recorded on the account, and replays from Settings.
+  await page.evaluate(() => KD.sync.run());
+  const us = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.user_settings || []);
+  check(us.some((r) => r.prefs && r.prefs.introSeen === 1), 'Seeing the intro syncs to the account, so another phone does not show it again');
+  await page.goto(base + '/#settings');
+  await page.waitForSelector('#intro-link');
+  await page.click('#intro-link');
+  await page.waitForSelector('#intro .intro-slide.on');
+  check(true, 'Settings replays the Welcome to Kindred intro');
+  await page.click('#intro-skip');
+  await page.waitForSelector('#intro-link');
+  check(!/welcome/.test(page.url()), 'Skipping a replay goes back to Settings');
   await page.goto(base + '/#account');
   await page.waitForSelector('#sign-out');
   await page.click('#sign-out');
@@ -601,6 +633,7 @@ async function accounts(browser, base) {
         await pg.fill('input[name="invite"]', invite);
         await pg.fill('input[name="display-name"]', name);
         await pg.click('#join');
+        await skipIntro(pg);
         await pg.waitForSelector('#save-profile');
       } else await pg.waitForSelector('#sync-now');
       await settled();
@@ -732,6 +765,7 @@ async function invites(browser, base) {
   await page.fill('input[name="invite"]', 'TEST-ADMIN');
   await page.fill('input[name="display-name"]', 'Owner');
   await page.click('#join');
+  await skipIntro(page);
   await page.waitForSelector('#save-profile');
   await page.goto(base + '/#account');
   await page.waitForSelector('#invites-link');
@@ -762,6 +796,7 @@ async function invites(browser, base) {
   check((await page.inputValue('input[name="invite"]')) === code, 'Join form has the invite code filled in');
   await page.fill('input[name="display-name"]', 'Test User B');
   await page.click('#join');
+  await skipIntro(page);
   await page.waitForSelector('#save-profile');
   check(await page.evaluate(() => KD.cloud.isMember() && !KD.cloud.isAdmin()), 'Friend joins as a member, not an admin');
   check(await page.evaluate(() => localStorage.getItem('kindred-invite')) === null, 'Used invite code is forgotten');
@@ -2017,6 +2052,7 @@ async function goals(browser, base) {
   await page.fill('input[name="invite"]', 'TEST-INVITE');
   await page.fill('input[name="display-name"]', 'Test User G');
   await page.click('#join');
+  await skipIntro(page);
   await page.waitForSelector('#save-profile');
   await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('fake-server') || '{}'); return s.tables && (s.tables.goals || []).length === 3; }, null, { timeout: 8000 }).catch(() => {});
   await page.waitForFunction(() => !KD.sync.state.syncing);
@@ -2630,6 +2666,8 @@ async function usage(browser, base) {
   await M.ctx.close();
   check(errors.filter((e) => !/Usage event not in/.test(e)).length === 0, 'No script errors in usage' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
+/* New members see the Welcome to Kindred intro after joining; skip it. */
+async function skipIntro(p) { await p.waitForSelector('#intro-skip'); await p.click('#intro-skip'); }
 function KD_tab(v) { return v; }
 function KD_round(n) { return Math.round(n * 10) / 10; }
 

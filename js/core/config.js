@@ -49,7 +49,32 @@
       // Lifts you added to or took off the Dashboard ({ key: true|false }); see coreLifts.
       tracked: {},
       // A slipped program workout the person chose not to move ('programId:week/day').
-      letSlide: ''
+      letSlide: '',
+      // The Welcome to Kindred intro version this account has seen (0: never).
+      introSeen: 0
+    },
+
+    // Welcome to Kindred: the intro new members see once after joining
+    // (js/views/welcome.js), replayable from Settings. Edit the slides here;
+    // art picks a drawing from KD.views.welcome.art. Raise version when the
+    // intro changes enough that members should see it again.
+    intro: {
+      version: 1,
+      slides: [
+        { id: 'hello', art: 'brand', title: 'Welcome to Kindred', tag: 'Lift each other.',
+          body: 'Fitness for you and your people. Here is how it works.' },
+        { id: 'plan', art: 'week', title: 'A plan built around your week',
+          body: 'Answer a few questions and Kindred lays out your training days, lifts and targets. Weights go up from what you actually log.' },
+        { id: 'log', art: 'log', title: 'Log every set as you go',
+          body: 'Pick your workout and hit Start when you are ready. Tap each set when it is done, the rest timer runs, and the next lift is lined up.' },
+        { id: 'friends', art: 'cheer', title: 'Your people have your back',
+          body: 'Finished workouts land on the Friends timeline. Double-tap a post to cheer someone on. You choose what gets shared.' },
+        { id: 'progress', art: 'bars', title: 'Watch yourself get stronger',
+          body: 'Your Dashboard turns every set into progress: lifts over time, new bests, streaks and goals you set yourself.' }
+      ],
+      next: 'Next',
+      done: 'Let\'s go',
+      skip: 'Skip'
     },
 
     // Rotating lines in Kindred's voice (js/logic/voice.js).
@@ -133,12 +158,14 @@
         photo_set:       { label: 'Changed their photo', group: 'Profile' },
         setting_change:  { label: 'Changed a setting', group: 'Profile' },
         data_download:   { label: 'Downloaded their data', group: 'Profile' },
+        intro_done:      { label: 'Finished the welcome intro', group: 'App' },
+        intro_skip:      { label: 'Skipped the welcome intro', group: 'App' },
         events_dropped:  { label: 'Events not recorded (phone queue full)', group: 'App' }
       },
       // Screen names for Insights; a screen not listed shows its own name.
       screens: {
         today: 'Home', friends: 'Friends', week: 'This week', dashboard: 'Dashboard', me: 'Profile',
-        settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
+        welcome: 'Welcome intro', settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',
         program: 'Your program', setup: 'Setup questions', answers: 'Setup answers', day: 'A day', goals: 'Goals', goal: 'A goal',

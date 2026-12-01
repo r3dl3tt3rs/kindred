@@ -84,6 +84,8 @@
         main.appendChild(h('section',
           h('h3', 'About'),
           KD.brand.lockup({ small: true }),
+          h('a.card.tap#intro-link', { href: '#welcome' }, h('div.row', h('div.grow', h('div.title', 'Welcome to Kindred'),
+            h('div.sub', 'Watch the intro again')), h('span.chev', '\u203a'))),
           h('p.sub#usage-note', 'Kindred records how the app is used, to make it better: which screens and features you use, and when. Never what you write. Only the admin sees it.'),
           h('p.sub', 'Kindred version ' + KD.VERSION),
           h('p.attribution', KD.library.meta ? KD.library.meta.attribution : 'Exercise data from Free Exercise DB, public domain.'),
