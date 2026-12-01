@@ -208,12 +208,12 @@
           h('div.row', h('div.title', h('a', { href: KD.nav.href('library', it.exercise_key) }, it.name)),
             g.length ? h('span.sub', KD.units.formatVolume(KD.stats.volume(g), u)) : null),
           it.target_weight || it.reps_low ? h('div.small.target', 'Suggested ' + it.sets + ' x '
-            + (it.duration_s ? it.duration_s + ' s' : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high : it.reps)
+            + (it.duration_s ? KD.timer.span(it.duration_s) : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high : it.reps)
             + (it.target_weight ? ' @ ' + KD.units.format(it.target_weight, u) : '')) : null,
           g.length ? h('ol.sets', g.map(function (x, i) {
             var off = it.target_weight && x.weight && Math.abs(x.weight - it.target_weight) > 0.01;
             return h('li', h('span.setno', 'Set ' + (i + 1)),
-              h('span.what', x.duration_s ? x.duration_s + ' s' : (x.reps || 0) + ' reps' + (x.weight ? ' @ ' + KD.units.format(x.weight, u) : '')),
+              h('span.what', x.duration_s ? KD.timer.span(x.duration_s) : (x.reps || 0) + ' reps' + (x.weight ? ' @ ' + KD.units.format(x.weight, u) : '')),
               off ? h('span.rated', 'your call') : null);
           })) : h('div.sub', 'Skipped'));
       })));

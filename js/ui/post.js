@@ -32,7 +32,7 @@
   function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many || one + 's'); }
 
   function setLine(e, u) {
-    if (e.duration_s && !e.reps) return plural(e.sets, 'set') + ', best ' + e.duration_s + ' s';
+    if (e.duration_s && !e.reps) return plural(e.sets, 'set') + ', best ' + KD.timer.span(e.duration_s);
     var best = e.weight ? KD.units.format(e.weight, u) + ' x ' + (e.reps || 0) : (e.reps ? e.reps + ' reps' : '');
     return plural(e.sets, 'set') + (best ? ', top ' + best : '');
   }

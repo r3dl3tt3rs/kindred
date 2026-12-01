@@ -19,7 +19,12 @@
 
   function stepper(label, value, step, min, onchange, name) {
     var input = h('input.num', { type: 'text', inputMode: 'decimal', name: name, value: value == null ? '' : value,
-      'aria-label': label, onchange: function () { onchange(parse(input.value)); } });
+      autocomplete: 'off', 'aria-label': label, onchange: function () { onchange(parse(input.value)); } });
+    // Type straight in: the number is selected on tap, and every key counts
+    // (a redraw while typing never loses it).
+    input.addEventListener('focus', function () { KD.selectAll(input); });
+    input.addEventListener('input', function () { var n = parse(input.value); if (n != null) onchange(n); });
+    input.addEventListener('keydown', function (e) { if (e.key === 'Enter') input.blur(); });
     function parse(v) { var n = parseFloat(String(v).replace(',', '.')); return isNaN(n) ? null : n; }
     function bump(d) {
       var n = (parse(input.value) || 0) + d;
@@ -65,6 +70,11 @@
     var now = Date.now();
     var clock = document.getElementById('clock');
     if (clock) clock.textContent = U.clock(KD.timer.activeSeconds(s, now));
+    if (s.clock) {
+      var tc = document.getElementById('timed-clock');
+      if (tc && tc.dataset.item === s.clock.item_id) paintClock(tc, KD.timer.clockSeconds(s, now), s.clock.goal, s);
+      if (KD.workout.clockCheck()) return render();
+    }
     var rest = KD.timer.restRemaining(s, now);
     var restEl = document.getElementById('rest-time');
     if (rest != null) {
@@ -179,7 +189,7 @@
 
   /* How a logged set reads: "8 reps @ 60 kg", "8 reps + 10 kg" (bodyweight), "45 s". */
   function describe(r, bw, u) {
-    if (r.duration_s) return r.duration_s + ' s';
+    if (r.duration_s) return KD.timer.span(r.duration_s);
     var reps = (r.reps || 0) + ' reps';
     if (bw) return reps + (r.weight ? ' + ' + KD.units.format(r.weight, u) : ' · bodyweight');
     return reps + (r.weight ? ' @ ' + KD.units.format(r.weight, u) : '');
@@ -213,7 +223,7 @@
     }
     drawChips();
     var body = r.duration_s != null && r.reps == null
-      ? h('div.inputs', stepper('Seconds', v.duration_s, 5, 0, function (x) { v.duration_s = x; }, 'edit-duration'))
+      ? h('div.inputs', KD.timeField({ label: 'Time', value: v.duration_s, name: 'edit-duration', onchange: function (x) { v.duration_s = x; } }))
       : h('div',
         h('div.inputs',
           stepper('Reps', v.reps, 1, 0, function (x) { v.reps = x; }, 'edit-reps'),
@@ -232,6 +242,89 @@
     ] });
   }
 
+  /* The clock on a timed exercise. */
+  function paintClock(box, sec, goal, s) {
+    var now = box.querySelector('#tc-now'), fill = box.querySelector('#tc-fill'), note = box.querySelector('#tc-note');
+    var started = sec != null;
+    sec = sec || 0;
+    var reached = started && goal > 0 && sec >= goal;
+    if (now) now.textContent = U.clock(sec);
+    if (fill) fill.style.width = (goal > 0 ? Math.min(100, 100 * sec / goal) : 0).toFixed(1) + '%';
+    box.classList.toggle('reached', reached);
+    if (!note) return;
+    var held = s && (s.paused_at || (s.clock && s.clock.held != null));
+    note.textContent = !started ? ''
+      : reached ? 'Time is up. Keep going or finish when you are done.'
+      : held ? 'Paused'
+      : goal > 0 ? U.clock(goal - sec) + ' to go' : '';
+  }
+
+  /* A timed exercise (a 15 min bike): elapsed / total with Start, Pause and
+   * Finish, instead of sets. The clock starts only on Start: planning and
+   * opening the workout never start it. A typed time can be logged without
+   * the clock. Several timed sets (a plank, 3 x 45 s) work the same, one set
+   * at a time. */
+  function timedClock(s, item, d, mine) {
+    var single = item.sets <= 1;
+    var setNo = mine.length + 1;
+    var sec = KD.timer.clockSeconds(s, Date.now(), item.id);
+    var on = sec != null;
+    var held = on && (s.paused_at || s.clock.held != null);
+    var goal = function () { return d.duration_s || item.duration_s || 0; };
+    var box = h('section.tclock#timed-clock' + (held ? '.paused' : ''), { dataset: { item: item.id } },
+      single ? null : h('div.tc-label', 'Set ' + setNo + ' of ' + item.sets),
+      h('div.tc-time', h('span#tc-now.tc-now', '0:00'), h('span#tc-total.tc-total', goal() ? '/ ' + U.clock(goal()) : '')),
+      h('div.tc-bar', h('div#tc-fill.tc-fill')),
+      h('div#tc-note.tc-note'));
+
+    function log(seconds, btn) {
+      if (btn.disabled) return;
+      btn.disabled = true;
+      KD.feedback.unlock();
+      KD.haptic('success');
+      KD.workout.patch({ clock: null }).then(function () {
+        return KD.workout.logSet(item, { duration_s: Math.max(1, Math.round(seconds)) }, mine.length);
+      }).then(function (row) {
+        KD.goals.afterSet(row);
+        // Timed sets are not rated: move on as soon as the last one is in.
+        if (mine.length + 1 >= item.sets) return moveOn();
+        render();
+      });
+    }
+    var field = KD.timeField({ label: on ? 'Target time' : 'Time', value: goal(), name: 'duration', onchange: function (v) {
+      d.duration_s = v;
+      var tot = box.querySelector('#tc-total');
+      if (tot) tot.textContent = v ? '/ ' + U.clock(v) : '';
+      if (on) KD.workout.clockGoal(v);
+      paintClock(box, KD.timer.clockSeconds(KD.workout.current, Date.now(), item.id), v, KD.workout.current);
+    } });
+    var finishLabel = single ? 'Finish' : 'Done set ' + setNo;
+    if (!on) {
+      box.appendChild(h('button.btn.primary.big.wide#clock-start', { type: 'button', onclick: function (e) {
+        e.currentTarget.disabled = true;
+        KD.feedback.unlock();
+        KD.haptic();
+        KD.workout.clockStart(item, goal()).then(render);
+      } }, 'Start'));
+    } else {
+      box.appendChild(h('div.tc-btns',
+        h('button.btn.big#clock-pause', { type: 'button', onclick: function () {
+          KD.feedback.unlock();
+          (held ? KD.workout.clockResume() : KD.workout.clockPause()).then(render);
+        } }, held ? 'Resume' : 'Pause'),
+        h('button.btn.primary.big#clock-finish', { type: 'button', onclick: function (e) {
+          log(KD.timer.clockSeconds(KD.workout.current, Date.now(), item.id) || 0, e.currentTarget);
+        } }, finishLabel)));
+    }
+    paintClock(box, sec, goal(), s);
+    var wrap = h('div.timed', box, h('div.inputs', field));
+    if (!on) {
+      wrap.appendChild(h('button.link#log-time', { type: 'button', onclick: function (e) { log(field.value(), e.currentTarget); } },
+        'Did it without the clock? Log the time'));
+    }
+    return wrap;
+  }
+
   function exerciseCard(s, item, ex, mine, last, allSets) {
     var u = units();
     var timed = item.duration_s != null && item.reps == null;
@@ -240,7 +333,7 @@
     var d = draftFor(item, ex, mine, last);
     if (bw && d.added == null) d.added = !!d.weight;
     var complete = mine.length >= item.sets;
-    var target = item.sets + ' x ' + (timed ? item.duration_s + ' s'
+    var target = (timed && item.sets === 1 ? '' : item.sets + ' x ') + (timed ? KD.timer.span(item.duration_s)
       : item.reps_low && item.reps_high ? item.reps_low + ' to ' + item.reps_high + ' reps' : item.reps + ' reps')
       + (item.target_weight ? (bw ? ' + ' : ' @ ') + KD.units.format(item.target_weight, u) : bw ? ' · bodyweight' : '');
     var idx = s.items.indexOf(item);
@@ -294,15 +387,17 @@
     if (complete) {
       // Every target set is in: no more "Done set", just the way forward.
       card.appendChild(h('div.exdone#exercise-done', h('span.tick', { 'aria-hidden': 'true' }, '✓'),
-        nextIdx < 0 ? 'That is every set in this workout.' : 'All ' + item.sets + ' sets done.'));
+        nextIdx < 0 ? 'That is every set in this workout.'
+          : timed && item.sets === 1 && mine[0] ? 'Done: ' + KD.timer.span(mine[0].duration_s) + '.' : 'All ' + item.sets + ' sets done.'));
       card.appendChild(nextIdx < 0
         ? h('button.btn.primary.big.wide#all-done', { onclick: function () { KD.workout.restSkip().then(function () { KD.nav.go('workout', 'finish'); }); } }, 'Finish workout')
         : h('button.btn.primary.big.wide#next-exercise', { onclick: moveOn }, 'Next: ' + s.items[nextIdx].name));
+    } else if (timed) {
+      card.appendChild(timedClock(s, item, d, mine));
     } else {
       // Inputs and Done set.
       var weightIn;
-      if (timed) weightIn = null;
-      else if (bw && !d.added) {
+      if (bw && !d.added) {
         weightIn = h('div.stepper.bwbox',
           h('div.label', 'Weight'),
           h('button.bw#add-weight', { type: 'button', onclick: function () { d.added = true; render(); } },
@@ -311,9 +406,7 @@
         weightIn = stepper((bw ? 'Added' : 'Weight') + ' (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight');
         if (bw) weightIn.appendChild(h('button.link.bw-off#bodyweight-only', { type: 'button', onclick: function () { d.added = false; d.weight = null; render(); } }, 'Bodyweight only'));
       }
-      var inputs = timed
-        ? [stepper('Seconds', d.duration_s, 5, 0, function (v) { d.duration_s = v; }, 'duration')]
-        : [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'), weightIn];
+      var inputs = [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'), weightIn];
       card.appendChild(h('div.inputs', inputs));
       card.appendChild(h('button.btn.primary.big.wide#done-set', {
         onclick: function (e) {
@@ -322,15 +415,11 @@
           e.currentTarget.disabled = true;
           KD.feedback.unlock();
           KD.haptic('success');
-          var vals = timed
-            ? { duration_s: d.duration_s || 0 }
-            : { reps: d.reps || 0, weight: bw && !d.added ? null : KD.units.fromDisplay(d.weight, u) };
+          var vals = { reps: d.reps || 0, weight: bw && !d.added ? null : KD.units.fromDisplay(d.weight, u) };
           KD.workout.logSet(item, vals, mine.length).then(function (row) {
             // A lift goal hit by this set: a toast and a haptic right away.
             KD.goals.afterSet(row);
             if (navigator.vibrate && KD.prefs.get('vibrate')) navigator.vibrate(30);
-            // Timed sets are not rated: move on as soon as the last one is in.
-            if (timed && mine.length + 1 >= item.sets) return moveOn();
             render();
           });
         }

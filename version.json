@@ -1,4 +1,4 @@
 {
-  "version": "0.24.1",
-  "notes": "Wording: \"your people\" is now \"your tribe\" (tagline, welcome intro, Chat)."
+  "version": "0.25.0",
+  "notes": "Timed exercises get a clock (elapsed of total, Start, Pause, Finish); type times, reps and weights straight in; goal reminders say exactly how long is left."
 }

@@ -177,6 +177,36 @@
     },
     restSkip: function () { return W.patch({ rest_until: null }); },
 
+    /* The clock on a timed exercise (KD.timer.clock*). Starting it ends any
+     * rest and resumes a paused workout: tapping Start means you are going. */
+    clockStart: function (item, goal) {
+      var go = W.current.paused_at ? W.resume() : Promise.resolve();
+      return go.then(function () {
+        return W.patch(Object.assign({ rest_until: null }, KD.timer.clockStart(W.current, item.id, Date.now(), goal)));
+      });
+    },
+    clockPause: function () { return W.patch(KD.timer.clockPause(W.current, Date.now())); },
+    clockResume: function () {
+      var go = W.current.paused_at ? W.resume() : Promise.resolve();
+      return go.then(function () { return W.patch(KD.timer.clockResume(W.current, Date.now())); });
+    },
+    clockGoal: function (goal) {
+      var c = W.current && W.current.clock;
+      if (!c) return Promise.resolve();
+      return W.patch({ clock: Object.assign({}, c, { goal: goal, alerted: c.alerted && goal <= KD.timer.clockSeconds(W.current, Date.now()) }) });
+    },
+    /* Beep once when the clock reaches its goal (it keeps counting). */
+    clockCheck: function () {
+      var s = W.current, c = s && s.clock;
+      if (!c || c.alerted || !c.goal || c.held != null || s.paused_at) return false;
+      if (KD.timer.clockSeconds(s, Date.now()) < c.goal) return false;
+      c.alerted = true;
+      KD.feedback.restDone();
+      KD.haptic && KD.haptic('success');
+      W.patch({});
+      return true;
+    },
+
     finish: function (fields) {
       var patch = KD.timer.finish(W.current, Date.now());
       patch.status = 'done';

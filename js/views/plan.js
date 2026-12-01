@@ -6,10 +6,16 @@
   var h = KD.h;
 
   function mini(label, value, step, min, onchange) {
-    var v = h('span.mv', String(value));
+    // The number is a box you can type in, or step with − and +.
+    var v = h('input.mv.num', { type: 'text', inputMode: 'numeric', value: String(value), autocomplete: 'off', 'aria-label': label });
+    function read() { var n = parseInt(v.value, 10); return isNaN(n) ? null : Math.max(min, n); }
+    v.addEventListener('focus', function () { KD.selectAll(v); });
+    v.addEventListener('input', function () { var n = read(); if (n != null) { value = n; onchange(value); } });
+    v.addEventListener('change', function () { v.value = String(value); });
+    v.addEventListener('keydown', function (e) { if (e.key === 'Enter') v.blur(); });
     function bump(d) {
       value = Math.max(min, value + d);
-      v.textContent = String(value);
+      v.value = String(value);
       onchange(value);
     }
     return h('div.mini',
@@ -44,7 +50,7 @@
           h('div.minis',
             mini('Sets', it.sets, 1, 1, function (v) { it.sets = v; changed(); }),
             timed
-              ? mini('Seconds', it.duration_s, 5, 5, function (v) { it.duration_s = v; changed(); })
+              ? KD.timeField({ label: 'Time', value: it.duration_s, min: 5, compact: true, name: 'time-' + i, onchange: function (v) { it.duration_s = v; changed(); } })
               : mini('Reps', it.reps, 1, 1, function (v) { it.reps = v; changed(); }),
             mini('Rest', it.rest_s, 15, 0, function (v) { it.rest_s = v; changed(); }))));
       });

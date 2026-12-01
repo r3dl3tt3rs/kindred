@@ -45,10 +45,18 @@
       miniParts.img.dataset.src = img || '';
       if (img) miniParts.img.src = img; else miniParts.img.removeAttribute('src');
     }
+    // A timed exercise on the clock shows its own time: 5:45 of 15:00.
+    var clockItem = s.clock && s.items.filter(function (it) { return it.id === s.clock.item_id; })[0];
+    if (clockItem) { item = clockItem; done = (sets || []).filter(function (r) { return r.item_id === item.id; }).length; KD.workout.clockCheck(); }
+    var single = item && item.duration_s != null && item.reps == null && item.sets <= 1;
     miniParts.title.textContent = item ? item.name : s.name;
-    miniParts.sub.textContent = item ? 'Set ' + Math.min(done + 1, item.sets) + ' of ' + item.sets + (done >= item.sets ? ' · done' : '') + ' · ' + s.name : 'Add an exercise';
-    miniParts.label.textContent = s.paused_at ? 'Paused' : rest != null ? 'Rest' : 'Time';
-    miniParts.time.textContent = U.clock(rest != null ? Math.max(0, Math.ceil(rest)) : KD.timer.activeSeconds(s, now));
+    miniParts.sub.textContent = !item ? 'Add an exercise'
+      : single ? (done ? 'Done · ' : '') + s.name
+      : 'Set ' + Math.min(done + 1, item.sets) + ' of ' + item.sets + (done >= item.sets ? ' · done' : '') + ' · ' + s.name;
+    var tc = clockItem && rest == null ? KD.timer.clockSeconds(s, now) : null;
+    miniParts.label.textContent = s.paused_at || (tc != null && s.clock.held != null) ? 'Paused'
+      : rest != null ? 'Rest' : tc != null ? (s.clock.goal ? 'of ' + U.clock(s.clock.goal) : 'On the clock') : 'Time';
+    miniParts.time.textContent = U.clock(rest != null ? Math.max(0, Math.ceil(rest)) : tc != null ? tc : KD.timer.activeSeconds(s, now));
     mini.classList.toggle('resting', rest != null);
     mini.classList.toggle('paused', !!s.paused_at);
     miniParts.fill.style.width = Math.round(100 * all / total) + '%';

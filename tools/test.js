@@ -212,10 +212,10 @@ async function run(browser, base, name, viewport, touch) {
   await page.fill('input.search', 'plank');
   await page.waitForTimeout(300);
   await page.locator('.btn.add').first().click();
-  await page.waitForSelector('#done-set');
+  await page.waitForSelector('#timed-clock');
   check(await page.locator('.strip .chip').count() === 7, 'Added exercise appears in the workout');
   check(await page.evaluate(() => KD.workout.current.cursor === KD.workout.current.items.length - 1), 'Added exercise becomes the current one');
-  check(await page.locator('input[name="duration"]').count() === 1, 'Plank is logged by time, not reps');
+  check(await page.locator('input[name="duration-min"]').count() === 1 && await page.locator('input[name="reps"]').count() === 0, 'Plank is logged by time, not reps');
 
   // Finish and save
   await page.click('#finish');
@@ -1716,6 +1716,71 @@ async function overlay(browser, base) {
   await p2.click('#save-workout');
   await p2.waitForSelector('#summary-done');
   check(/#history\//.test(p2.url()), 'then saving shows the summary');
+
+  // A single timed exercise (a 15 min bike): a clock, not sets.
+  await p2.evaluate(() => KD.plans.start({ name: 'Off day', items: [{ exercise_key: 'free-exercise-db:Recumbent_Bike', sets: 1, duration_s: 900 }] }));
+  await p2.goto(base + '/#workout');
+  await p2.waitForSelector('#player-sheet #timed-clock');
+  await p2.waitForTimeout(650);
+  check(await p2.locator('#done-set').count() === 0 && /Start/.test(await p2.textContent('#clock-start')), 'A single timed exercise shows a clock with Start, not "Done set 1"');
+  check(/0:00/.test(await p2.textContent('#tc-now')) && /15:00/.test(await p2.textContent('#tc-total')), 'It reads 0:00 / 15:00 before it starts');
+  check(!(await p2.evaluate(() => KD.workout.current.clock)), 'Opening it never starts the exercise clock');
+  check(/Target 15 min/.test(await p2.textContent('#current .sub')), 'The target reads "15 min", not "1 x 900 s"');
+  // Type 30 minutes straight in.
+  await p2.click('input[name="duration-min"]');
+  await p2.keyboard.type('30');
+  check((await p2.textContent('#tc-total')) === '/ 30:00', 'Typing 30 in the minutes box makes it 30:00 (' + await p2.textContent('#tc-total') + ')');
+  check(await p2.evaluate(() => getComputedStyle(document.querySelector('input[name="duration-min"]')).webkitUserSelect || getComputedStyle(document.querySelector('input[name="duration-min"]')).userSelect) !== 'none', 'Number boxes stay typeable on iOS (no user-select: none)');
+  await p2.click('input[name="duration-sec"]');
+  await p2.click('#clock-start');
+  await p2.waitForSelector('#clock-finish');
+  // Wind the clock forward 5:45 by moving its start back.
+  await p2.evaluate(() => { const c = KD.workout.current.clock; c.from -= 345; return KD.workout.patch({}); });
+  await p2.waitForTimeout(600);
+  check(/^5:4[5-7]$/.test(await p2.textContent('#tc-now')) && /to go/.test(await p2.textContent('#tc-note')), 'Running, it shows elapsed of total (' + await p2.textContent('#tc-now') + ' / 30:00) and time to go');
+  await p2.click('#clock-pause');
+  await p2.waitForSelector('#timed-clock.paused');
+  const held = await p2.textContent('#tc-now');
+  await p2.waitForTimeout(1200);
+  check((await p2.textContent('#tc-now')) === held && /Resume/.test(await p2.textContent('#clock-pause')), 'Pause holds the clock');
+  await p2.click('#clock-pause');
+  await p2.click('#player-down');
+  await p2.waitForFunction(() => !KD.overlay.isOpen());
+  await p2.waitForTimeout(600);
+  check(/of 30:00/.test(await p2.textContent('#mini-player .mp-label')) && /^5:4/.test(await p2.textContent('#mini-player .mp-time')), 'The mini player shows the bike clock (' + await p2.textContent('#mini-player .mp-time') + ' ' + await p2.textContent('#mini-player .mp-label') + ')');
+  check(!/Set 1 of 1/.test(await p2.textContent('#mini-player .mp-sub')), 'and no "Set 1 of 1"');
+  await p2.click('#mini-player');
+  await p2.waitForSelector('#clock-finish');
+  await p2.waitForTimeout(650);
+  await p2.evaluate(() => { const c = KD.workout.current.clock; c.from -= 1800; return KD.workout.patch({}); });
+  await p2.waitForSelector('#timed-clock.reached');
+  check(/Time is up/.test(await p2.textContent('#tc-note')) && await p2.evaluate(() => KD.workout.current.clock.alerted), 'At the target it says time is up (and beeps once), and keeps counting');
+  await p2.click('#clock-finish');
+  await p2.waitForSelector('#workout-complete');
+  const bike = await p2.evaluate(async () => (await KD.workout.sets())[0].duration_s);
+  check(bike >= 2140 && bike < 2160, 'Finish logs the time on the clock (' + bike + ' s) and goes to Workout complete');
+  await p2.click('#save-workout');
+  await p2.waitForSelector('#summary-done');
+
+  // Several timed sets, typed without the clock; editing a set takes min:sec.
+  await p2.evaluate(() => KD.plans.start({ name: 'Planks', items: [{ exercise_key: 'free-exercise-db:Plank', sets: 2, duration_s: 45 }] }));
+  await p2.goto(base + '/#workout');
+  await p2.waitForSelector('#player-sheet #timed-clock');
+  await p2.waitForTimeout(650);
+  check(/Set 1 of 2/.test(await p2.textContent('#timed-clock')) && /Target 2 x 45 s/.test(await p2.textContent('#current .sub')), 'Several timed sets count as sets (Set 1 of 2, 2 x 45 s)');
+  await p2.fill('input[name="duration-sec"]', '50');
+  await p2.click('#log-time');
+  await p2.waitForSelector('#sets li');
+  check(/50 s/.test(await p2.textContent('#sets')), 'A typed time logs without the clock (50 s)');
+  await p2.locator('#sets li .what').first().click();
+  await p2.waitForSelector('.sheet input[name="edit-duration-min"]');
+  await p2.fill('.sheet input[name="edit-duration-min"]', '1');
+  await p2.fill('.sheet input[name="edit-duration-sec"]', '5');
+  await p2.click('.sheet-btn[data-action="save"]');
+  await p2.waitForFunction(async () => (await KD.workout.sets())[0].duration_s === 65);
+  await p2.waitForFunction(() => /1:05/.test(document.querySelector('#sets').textContent), null, { timeout: 3000 }).catch(() => {});
+  check(/1:05/.test(await p2.textContent('#sets')), 'Editing a timed set takes minutes and seconds (1:05)');
+  await p2.evaluate(() => KD.workout.abandon());
   await p2.close();
 
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -2823,7 +2888,9 @@ async function notifications(browser, base) {
   check(t.notifications.filter((n) => n.user_id === A && n.kind === 'goal_deadline').length === 1, 'A goal due within a week makes one reminder, not one per check');
   await page.evaluate(() => { location.hash = '#notifications'; });
   await page.waitForSelector('.nt-row[data-kind="goal_deadline"]');
-  check(/One week left/.test(await page.textContent('.nt-row[data-kind="goal_deadline"]')), 'It reads as a one week heads-up');
+  check(/4 days left/.test(await page.textContent('.nt-row[data-kind="goal_deadline"]')) && !/week/i.test(await page.textContent('.nt-row[data-kind="goal_deadline"] .nt-text')), 'It says exactly how long is left (4 days), never a rounded "one week"');
+  const words = await page.evaluate(() => ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-08', '2026-11-30'].map((d) => KD.goalRules.dueWords(d, '2026-12-01').lead));
+  check(JSON.stringify(words) === JSON.stringify(['Due today', 'Due tomorrow', '2 days left', 'One week left', 'Goal date passed']), 'Goal reminder wording is exact to the day: ' + words.join(' / '));
   check(/joined Kindred with your invite/.test(await page.textContent('.nt-row[data-kind="joined"]')), 'The new member shows with a nudge to say hi');
   await shot('2-kinds');
   const refused = await page.evaluate(() => KD.cloud.client().from('notifications').insert({ user_id: 'bbbbbbbb-0000-4000-8000-00000000000b', kind: 'goal_deadline', key: 'x' }));
