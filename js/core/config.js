@@ -187,11 +187,13 @@
         intro_skip:      { label: 'Skipped the welcome intro', group: 'App' },
         menu_open:       { label: 'Opened the side menu', group: 'App' },
         notification_open: { label: 'Opened a notification', group: 'Friends' },
+        chat_start:      { label: 'Started a chat', group: 'Friends' },
+        message_send:    { label: 'Sent a message', group: 'Friends' },
         events_dropped:  { label: 'Events not recorded (phone queue full)', group: 'App' }
       },
       // Screen names for Insights; a screen not listed shows its own name.
       screens: {
-        today: 'Home', friends: 'Friends', week: 'Schedule', notifications: 'Notifications', chat: 'Chat', dashboard: 'Dashboard', me: 'Profile',
+        today: 'Home', friends: 'Friends', week: 'Schedule', notifications: 'Notifications', chat: 'Chat', 'chat/one': 'A chat', 'chat/new': 'New message', dashboard: 'Dashboard', me: 'Profile',
         welcome: 'Welcome intro', settings: 'Settings', account: 'Account', invites: 'Invite friends', profile: 'Edit profile', library: 'Exercise library',
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',

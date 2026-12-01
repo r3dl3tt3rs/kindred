@@ -8,7 +8,7 @@
  *   #account[?invite=<code>]  #profile  #invites  #day/<YYYY-MM-DD>
  *   #goals  #goal/<id>[?edit=1|hit=1]  #goal/new[?kind=lift|consistency|body]
  *   #friends (the timeline)  #post/<id>  #person/<member id>
- *   #notifications  #chat (tabs)
+ *   #notifications  #chat (tabs)  #chat/new  #chat/<conversation id>
  *   #welcome[?next=profile] (the intro, full screen)
  *   #insights[?days=&me=0]  #insights/<member id>  #drill?by=&<filters> (admin only)
  *
@@ -89,6 +89,7 @@
       case 'history': return a ? ['history'] : ['dashboard'];
       case 'stats': case 'viz': return ['dashboard'];
       case 'dashboard': case 'me': return ['today'];
+      case 'chat': return ['chat'];
       case 'answers': return ['me'];
       case 'day': return ['week'];
       case 'account': return ['settings'];

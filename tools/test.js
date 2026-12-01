@@ -2838,6 +2838,154 @@ async function notifications(browser, base) {
   await ctx.close();
   check(errors.length === 0, 'No script errors in notifications' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
+async function chat(browser, base) {
+  console.log('\nChat (fake Supabase, phone)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const errors = [];
+  const A = 'aaaaaaaa-0000-4000-8000-00000000000a', B = 'bbbbbbbb-0000-4000-8000-00000000000b', Cp = 'cccccccc-0000-4000-8000-00000000000c', E = 'eeeeeeee-0000-4000-8000-00000000000e';
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  const id = (n) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const lo = A < E ? A : E, hi = A < E ? E : A;
+  const older = [];
+  for (let i = 0; i < 45; i++) older.push({ id: id(1000 + i), conversation_id: id(77), sender_id: i % 2 ? A : E, body: 'Old message ' + i, created_at: iso((50 - i) * 3600e3) });
+  const state = JSON.stringify({
+    tables: {
+      profiles: [
+        { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
+        { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null },
+        { id: Cp, display_name: 'Test User C', role: 'member', visibility: 'private', disabled: false, handle: null, bio: null, avatar_path: null },
+        { id: E, display_name: 'Test User E', role: 'member', visibility: 'members', disabled: false, handle: 'teste', bio: null, avatar_path: null }],
+      workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], user_settings: [], invites: [],
+      posts: [], likes: [], comments: [], notifications: [], blocks: [],
+      conversations: [{ id: id(77), a: lo, b: hi, a_read_at: iso(1), b_read_at: iso(1), created_at: iso(60 * 3600e3), last_at: older[44].created_at }],
+      messages: older
+    },
+    invites: {}, users: {}
+  });
+  async function device(signedIn) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    await ctx.addInitScript((st) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', st); }, state);
+    if (signedIn) await ctx.addInitScript((a) => { if (!localStorage.getItem('fake-session')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: a, email: 'test.user.a@example.com' }, access_token: 'fake' })); }, A);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  const out = await device(false);
+  await out.page.goto(base + '/#chat');
+  await out.page.waitForSelector('#chat-join');
+  check(true, 'Signed out, Chat offers sign-in');
+  await out.ctx.close();
+
+  const { ctx, page } = await device(true);
+  const server = () => page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables);
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'chat-' + n + '.png') }); };
+  const as = (who, fn, arg) => page.evaluate(async ([who, fn, arg]) => {
+    const me = localStorage.getItem('fake-session');
+    localStorage.setItem('fake-session', JSON.stringify({ user: { id: who, email: 'x@example.com' }, access_token: 'fake' }));
+    try { return await (new Function('sb', 'arg', 'return (' + fn + ')(sb, arg)'))(KD.cloud.client(), arg); }
+    finally { localStorage.setItem('fake-session', me); }
+  }, [who, fn.toString(), arg]);
+
+  await page.goto(base + '/#chat');
+  await page.waitForSelector('.ch-row');
+  check(await page.locator('.ch-row').count() === 1 && /Old message 44/.test(await page.textContent('.ch-row')), 'Chat lists your conversations with the last message');
+  await page.click('#chat-new');
+  await page.waitForSelector('.ch-pick');
+  const people = await page.locator('.ch-pick .ch-name').allTextContents();
+  check(people.includes('Test User B') && !people.includes('Test User C') && !people.includes('Test User A'), 'New message lists members you can see, not private profiles or yourself (' + people.join(', ') + ')');
+  await page.fill('#chat-search', 'user b');
+  check(await page.locator('.ch-pick').count() === 1, 'Search narrows the list');
+  await page.click('.ch-pick[data-member="' + B + '"]');
+  await page.waitForSelector('#chat-hello');
+  check(/^#chat\/[0-9a-f-]{36}$/.test(await page.evaluate(() => location.hash)), 'Picking someone opens your chat with them');
+  check(await page.locator('#tabs a.on').getAttribute('data-view') === 'chat', 'It sits under the Chat tab');
+  check(await page.textContent('#chat-with') === 'Test User B', 'The chat shows who it is with');
+  const cid = await page.evaluate(() => KD.nav.route().arg);
+
+  await page.fill('#chat-text', 'Leg day tomorrow at 6?');
+  await page.click('#chat-send');
+  await page.waitForSelector('.ch-msg.mine:not(.pending)');
+  let t = await server();
+  check(t.messages.filter((m) => m.conversation_id === cid).length === 1 && t.messages.some((m) => m.body === 'Leg day tomorrow at 6?' && m.sender_id === A), 'Sending saves the message');
+  check(await page.locator('.ch-msg').count() === 1, 'It shows once, not twice');
+
+  // A reply arrives while the chat is open.
+  await as(B, (sb, a) => sb.from('messages').insert({ id: a.id, conversation_id: a.cid, sender_id: 'bbbbbbbb-0000-4000-8000-00000000000b', body: 'In. Bring chalk.' }), { id: id(5001), cid });
+  await page.waitForSelector('.ch-msg.theirs', { timeout: 8000 });
+  check(/Bring chalk/.test(await page.textContent('.ch-msg.theirs')), 'A reply shows up while the chat is open');
+  await shot('2-thread');
+
+  // Nobody else can read it, admins included.
+  const peek = await as(Cp, async (sb, c) => ({ m: (await sb.rpc('chat_messages', { cid: c })).data.length, i: (await sb.rpc('chat_info', { cid: c })).data.length,
+    w: !!(await sb.from('messages').insert({ id: '00000000-0000-4000-8000-000000009999', conversation_id: c, sender_id: 'cccccccc-0000-4000-8000-00000000000c', body: 'hi' })).error }), cid);
+  check(peek.m === 0 && peek.i === 0 && peek.w, 'Someone outside the chat can neither read nor write in it');
+
+  // Unread badge and the list.
+  await page.evaluate(() => { location.hash = '#chat'; });
+  await page.waitForSelector('.ch-row[data-chat="' + cid + '"]');
+  await as(B, (sb, a) => sb.from('messages').insert({ id: a.id, conversation_id: a.cid, sender_id: 'bbbbbbbb-0000-4000-8000-00000000000b', body: 'You there?' }), { id: id(5002), cid });
+  await page.evaluate(() => KD.chat.unread());
+  check(await page.locator('#tabs a[data-view="chat"] .tab-badge').textContent() === '1', 'The Chat tab shows 1 unread chat');
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('.ch-row.unread');
+  check(/You there\?/.test(await page.textContent('.ch-row[data-chat="' + cid + '"]')) && await page.locator('.ch-row').first().getAttribute('data-chat') === cid, 'The newest chat is on top with its last message');
+  await shot('1-list');
+  await page.click('.ch-row[data-chat="' + cid + '"]');
+  await page.waitForSelector('.ch-msg.theirs');
+  await page.waitForFunction(() => !document.querySelector('#tabs a[data-view="chat"] .tab-badge'));
+  check(true, 'Opening it marks it read');
+
+  // Earlier messages load a page at a time.
+  await page.evaluate((c) => { location.hash = '#chat/' + c; }, id(77));
+  await page.waitForSelector('#chat-earlier');
+  check(await page.locator('.ch-msg').count() === 40, 'A long chat opens on its newest 40');
+  await page.click('#chat-earlier');
+  await page.waitForFunction(() => document.querySelectorAll('.ch-msg').length === 45);
+  check(await page.locator('#chat-earlier').count() === 0 && /Old message 0/.test(await page.textContent('.ch-msg')), 'Earlier messages load, oldest at the top');
+
+  // Block: no more messages either way.
+  await page.evaluate((c) => { location.hash = '#chat/' + c; }, cid);
+  await page.waitForSelector('#chat-menu');
+  await page.click('#chat-menu');
+  await page.click('.sheet-btn[data-action="block"]');
+  await page.click('.sheet-btn[data-action="confirm"]');
+  await page.waitForSelector('#chat-blocked');
+  check(await page.locator('#chat-text').count() === 0, 'After blocking, there is no message box');
+  const sent = await as(B, (sb, a) => sb.from('messages').insert({ id: a.id, conversation_id: a.cid, sender_id: 'bbbbbbbb-0000-4000-8000-00000000000b', body: 'Hello?' }), { id: id(5003), cid });
+  check(sent && sent.error, 'A blocked member cannot send');
+  const again = await as(B, (sb) => sb.rpc('start_chat', { other: 'aaaaaaaa-0000-4000-8000-00000000000a' }));
+  check(again && again.error, 'or start a new chat');
+  await page.click('#chat-menu');
+  await page.click('.sheet-btn[data-action="unblock"]');
+  await page.waitForSelector('#chat-text');
+  check(true, 'Unblocking brings the message box back');
+
+  // From a member's profile.
+  await page.evaluate(() => { location.hash = '#person/eeeeeeee-0000-4000-8000-00000000000e'; });
+  await page.waitForSelector('#person-message');
+  await page.click('#person-message');
+  await page.waitForFunction((c) => location.hash === '#chat/' + c, id(77));
+  check(true, 'Message on a profile opens your chat with them');
+
+  // Usage: that a message was sent, never what it said.
+  const ev = await page.evaluate(() => KD.db.all('events'));
+  const srvEv = (await server()).app_events || [];
+  const allEv = ev.concat(srvEv);
+  check(allEv.some((e) => e.name === 'message_send'), 'Sending is recorded');
+  check(!JSON.stringify(allEv).includes('Bring chalk') && !JSON.stringify(allEv).includes('Leg day tomorrow'), 'Message text is never recorded');
+
+  // Deleting an account takes its chats with it.
+  await as(B, (sb) => sb.rpc('delete_my_account'));
+  t = await server();
+  check(!t.conversations.some((c) => c.a === B || c.b === B) && !t.messages.some((m) => m.sender_id === B), 'A deleted account leaves no chats behind');
+  await ctx.close();
+  check(errors.length === 0, 'No script errors in chat' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
 /* Open a side menu item, from Home's menu button. */
 async function menu(page, id) {
   if (await page.evaluate(() => location.hash !== '#today')) await page.evaluate(() => { location.hash = '#today'; });
@@ -2872,6 +3020,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--updates')) { await updates(browser, base); return; }
     if (process.argv.includes('--usage')) { await usage(browser, base); return; }
     if (process.argv.includes('--notify')) { await notifications(browser, base); return; }
+    if (process.argv.includes('--chat')) { await chat(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
     await invites(browser, base);
@@ -2886,6 +3035,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await timeline(browser, base);
     await usage(browser, base);
     await notifications(browser, base);
+    await chat(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {

@@ -76,10 +76,18 @@ Do these in the Supabase dashboard, in order.
    120 days are cleared nightly with `pg_cron` (step 12 turned it on; if it
    is off, the file says so and keeps them).
 
-Already set up before version 0.4.0? Run steps 5 to 13. Already on 0.4.0?
-Steps 6 to 13. On 0.4.1 to 0.12.x? Steps 7 to 13. On 0.13.x? Steps 8 to 13.
-On 0.14.x? Steps 9 to 13. On 0.15.x? Steps 10 to 13. On 0.16.x or 0.17.x?
-Steps 11 to 13. On 0.18.x? Steps 12 and 13. On 0.19.x to 0.22.x? Only step 13.
+14. New query again, paste `013_chat.sql`, **Run**. This turns on Chat:
+   private messages between two members. Only the two people in a
+   conversation can read it (no rule lets admins in). Either one can block
+   the other, which stops new messages both ways. Messages are not
+   end-to-end encrypted: like all Kindred data they sit in this database,
+   which only the project owner can open in the Supabase dashboard.
+
+Already set up before version 0.4.0? Run steps 5 to 14. Already on 0.4.0?
+Steps 6 to 14. On 0.4.1 to 0.12.x? Steps 7 to 14. On 0.13.x? Steps 8 to 14.
+On 0.14.x? Steps 9 to 14. On 0.15.x? Steps 10 to 14. On 0.16.x or 0.17.x?
+Steps 11 to 14. On 0.18.x? Steps 12 to 14. On 0.19.x to 0.22.x? Steps 13
+and 14. On 0.23.x? Only step 14.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).
@@ -148,7 +156,7 @@ behind.
   `008_goals.sql` goals, weigh-ins, goal-hit posts and who can see posts,
   cheers and comments, `009_timeline.sql` the timeline, `010_usage.sql` and
   `011_usage_drill.sql` usage tracking and reports, `012_notifications.sql`
-  notifications.
+  notifications, `013_chat.sql` private messages and blocks.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 
