@@ -218,7 +218,7 @@ until then everything is local on the device.
   `KD.config.usage` (sent with each request).
 - Brand (`js/ui/brand.js`): the High five K icon (`icons/icon.svg`; PNGs from
   `node tools/make-icons.js`), the name, "Lift each other." and "Fitness for
-  you and your people." on sign in, join and About. Voice: the friend who
+  you and your tribe." on sign in, join and About. Voice: the friend who
   spots you; hype for real wins, never corny. Rotating lines live in
   `KD.config.voice` and are picked by id (`KD.voice.pick`, `js/logic/voice.js`)
   so one moment always reads the same. A program workout whose day slipped by

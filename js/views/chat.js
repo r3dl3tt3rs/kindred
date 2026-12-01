@@ -27,7 +27,7 @@
 
   function signedOut(main) {
     main.appendChild(h('div.card.feed-join#chat-join',
-      h('div.title', 'Message your people'),
+      h('div.title', 'Message your tribe'),
       h('p.sub', C.state.user ? 'Got a code from a friend? Drop it in to join, then message any member one to one.'
         : 'Sign in to message members one to one. Only the two of you can read it.'),
       h('a.btn.primary.wide', { href: '#account' }, C.state.user ? 'Enter invite code' : 'Sign in or join')));

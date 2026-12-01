@@ -1,7 +1,7 @@
 {
   "name": "Kindred",
   "short_name": "Kindred",
-  "description": "Lift each other. Fitness for you and your people.",
+  "description": "Lift each other. Fitness for you and your tribe.",
   "start_url": "./#today",
   "scope": "./",
   "display": "standalone",
