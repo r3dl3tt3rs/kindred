@@ -138,6 +138,17 @@ async function run(browser, base, name, viewport, touch) {
   const t1 = await page.locator('#clock').textContent();
   check(t0 !== t1, 'Clock is running (' + t0 + ' -> ' + t1 + ')');
 
+  // Dumbbell lifts say the weight is for one dumbbell.
+  const dbIdx = await page.evaluate(() => KD.workout.current.items.findIndex((it) => KD.library.perDumbbell(KD.library.get(it.exercise_key))));
+  check(dbIdx >= 0, 'Dumbbell full body has a dumbbell lift');
+  await page.evaluate((i) => KD.workout.patch({ cursor: i }).then(() => KD.nav.refresh()), dbIdx);
+  await page.waitForFunction(() => /Per dumbbell/.test((document.querySelector('#current .inputs') || {}).textContent || ''));
+  check(true, 'Dumbbell weight box says per dumbbell');
+  await shot('4a-dumbbell');
+  await page.evaluate(() => KD.workout.patch({ cursor: 0 }).then(() => KD.nav.refresh()));
+  await page.waitForFunction(() => !/Per dumbbell/.test((document.querySelector('#current .inputs') || {}).textContent || ''));
+  check(true, 'and other lifts just say Weight');
+
   // Log a set with weight
   await page.fill('input[name="weight"]', '20');
   await page.dispatchEvent('input[name="weight"]', 'change');
@@ -1997,6 +2008,16 @@ async function stats(browser, base) {
   check(true, 'Switching off the streak takes it off the card');
   await shot('3-profile');
 
+  // Body weight: logged straight from Profile.
+  check(await page.locator('#log-body-weight').isVisible(), 'Profile has a Log body weight button');
+  await page.click('#log-body-weight');
+  await page.waitForSelector('.sheet input[name="weigh-in"]');
+  await page.fill('.sheet input[name="weigh-in"]', '81.5');
+  await page.click('.sheet-btn[data-action="save-weigh-in"]');
+  await page.waitForFunction(() => /81\.5 kg/.test((document.querySelector('#me-weight-now') || {}).textContent || ''));
+  check(/Logged today/.test(await page.textContent('#me-weight')), 'Profile shows the new body weight, logged today');
+  check(await page.evaluate(async () => (await KD.athlete.get()).weight_kg) === 81.5, 'and it updates the setup answers');
+
   // Setup answers: see them all, change one.
   await page.click('#answers-link');
   await page.waitForSelector('#answers-list');
@@ -2291,6 +2312,13 @@ async function engine(browser, base) {
         const grind = P.suggest(it, [{ at, sets: [{ weight: 60, reps: 4, rir: 0 }] }], { week: wk[1], now, roundKg: 2.5 }, cv);
         return [top.weight, top.feel, grind.feel, KD.schedule.change({ weight: 60 }, top, true), KD.schedule.change({ weight: 60 }, grind, true)].join(',');
       })(),
+      dumbbell: (() => {
+        const cd = Object.assign({}, c, { perDumbbell: () => true });
+        const di = { slot: 'h_push', exercise_key: P.key('Dumbbell_Bench_Press'), role: 'main', sets: 3, reps_low: 8, reps_high: 12 };
+        const first = P.suggest(di, [], { week: wk[0], now, roundKg: 2.5 }, cd).why;
+        const up = P.suggest(di, [{ at, sets: [{ weight: 20, reps: 12, rir: 2 }, { weight: 20, reps: 12, rir: 2 }] }], { week: wk[1], now, roundKg: 2.5 }, cd).why;
+        return [first, up, KD.library.perDumbbell(KD.library.get(P.key('Dumbbell_Bench_Press'))), KD.library.perDumbbell(KD.library.get(P.key('Barbell_Squat')))];
+      })(),
       smith: [KD.library.varies(P.key('Smith_Machine_Bench_Press')), KD.library.varies(P.key('Barbell_Squat')), KD.library.canVary(KD.library.get(P.key('Pullups'))), KD.library.isBodyweight(KD.library.get(P.key('Pullups')))].join(',')
     };
   });
@@ -2302,6 +2330,8 @@ async function engine(browser, base) {
   check(r.up === 65, 'Top of the range on every set: +5 kg on a squat (' + r.up + ')');
   check(r.feel === ',heavier,lighter,up,down', 'When weight varies between machines, targets go by feel, not a number (' + r.feel + ')');
   check(r.smith === 'true,false,false,true', 'Smith machines start as varying; pull-ups are bodyweight (' + r.smith + ')');
+  check(/one dumbbell/.test(r.dumbbell[0]) && /per dumbbell/.test(r.dumbbell[1]) && r.dumbbell[2] === true && r.dumbbell[3] === false,
+    'Dumbbell targets say the weight is per dumbbell (' + r.dumbbell[0] + ' / ' + r.dumbbell[1] + ')');
   check(r.hold === 60, 'Missed the range: same weight (' + r.hold + ')');
   check(r.down === 57.5, 'A grind with sets at Max: about 5% lighter (' + r.down + ')');
   check(r.capped === 42.5, 'Easy sets still increase by at most 7% (' + r.capped + ')');

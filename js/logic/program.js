@@ -252,14 +252,18 @@
         return out;
       }
 
+      // Dumbbell lifts are logged per dumbbell, so the words say so.
+      var each = !!(ctx && ctx.perDumbbell && ctx.perDumbbell(item.exercise_key));
+      var pick = each ? 'Pick dumbbells' : 'Pick a weight';
+      var logOne = each ? ' Log the weight of one dumbbell.' : '';
       if (!last) {
         var ratio = T().startRatios[idOf(item.exercise_key)];
         if (ratio && opts.bodyKg) {
           var guess = opts.bodyKg * ratio * (T().experienceFactor[opts.experience] || 1) * (opts.age >= 55 ? 0.85 : 1);
           out.weight = Math.max(T().emptyBarKg, roundTo(guess, roundKg));
-          out.why = 'A cautious first guess. Pick a weight you could lift about ' + (hi + rx.rir) + ' times, so ' + hi + ' reps leaves ' + rx.rir + ' in the tank.';
+          out.why = 'A cautious first guess. ' + pick + ' you could lift about ' + (hi + rx.rir) + ' times, so ' + hi + ' reps leaves ' + rx.rir + ' in the tank.' + logOne;
         } else {
-          out.why = 'First time: pick a weight you could lift about ' + (hi + rx.rir) + ' times, so ' + hi + ' reps leaves ' + rx.rir + ' in the tank.';
+          out.why = 'First time: ' + pick.toLowerCase() + ' you could lift about ' + (hi + rx.rir) + ' times, so ' + hi + ' reps leaves ' + rx.rir + ' in the tank.' + logOne;
         }
         out.reps = hi;
         return out;
@@ -314,7 +318,7 @@
 
       next = Math.max(roundKg, roundTo(next, roundKg));
       var fmt = opts.fmt || function (kg) { return Math.round(kg * 10) / 10 + ' kg'; };
-      why = why.replace('{w}', fmt(w)).replace('{n}', fmt(next)).replace('{d}', fmt(next - w));
+      why = why.replace('{w}', fmt(w)).replace('{n}', fmt(next) + (each ? ' each' : '')).replace('{d}', fmt(next - w) + (each ? ' per dumbbell' : ''));
       out.weight = next;
       out.reps = opts.week.deload ? lo : (minReps >= hi ? lo : clamp(Math.max.apply(null, repsAtW) + 1, lo, hi));
       out.why = why;

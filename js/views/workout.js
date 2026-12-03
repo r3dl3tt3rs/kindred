@@ -208,6 +208,11 @@
     });
   }
 
+  /* The weight box's label. Dumbbell lifts are logged per dumbbell. */
+  function weightLabel(ex, bw, u) {
+    return (bw ? 'Added' : KD.library.perDumbbell(ex) ? 'Per dumbbell' : 'Weight') + ' (' + KD.units.label(u) + ')';
+  }
+
   /* Change a logged set: reps (or seconds), weight and how it felt. */
   function editSet(r, n, item, ex) {
     var u = units();
@@ -227,7 +232,7 @@
       : h('div',
         h('div.inputs',
           stepper('Reps', v.reps, 1, 0, function (x) { v.reps = x; }, 'edit-reps'),
-          stepper((bw ? 'Added' : 'Weight') + ' (' + KD.units.label(u) + ')', v.weight, KD.prefs.get('weightStep')[u], 0, function (x) { v.weight = x; }, 'edit-weight')),
+          stepper(weightLabel(ex, bw, u), v.weight, KD.prefs.get('weightStep')[u], 0, function (x) { v.weight = x; }, 'edit-weight')),
         h('div.label.feel-label', 'How did it feel?'), chips);
     KD.sheet({ title: 'Edit set ' + n, sub: item.name, body: body, actions: [
       { id: 'save', label: 'Save changes', fn: function () {
@@ -335,7 +340,7 @@
     var complete = mine.length >= item.sets;
     var target = (timed && item.sets === 1 ? '' : item.sets + ' x ') + (timed ? KD.timer.span(item.duration_s)
       : item.reps_low && item.reps_high ? item.reps_low + ' to ' + item.reps_high + ' reps' : item.reps + ' reps')
-      + (item.target_weight ? (bw ? ' + ' : ' @ ') + KD.units.format(item.target_weight, u) : bw ? ' · bodyweight' : '');
+      + (item.target_weight ? (bw ? ' + ' : ' @ ') + KD.units.format(item.target_weight, u) + (KD.library.perDumbbell(ex) ? ' each' : '') : bw ? ' · bodyweight' : '');
     var idx = s.items.indexOf(item);
 
     var card = h('section.card.exercise#current',
@@ -355,7 +360,8 @@
         ex.image_urls.slice(0, 2).map(function (src) { return h('img', { src: src, alt: '' }); })));
     }
     if (item.why) card.appendChild(h('div.why#why', item.why));
-    if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)));
+    if (last) card.appendChild(h('div.last', 'Last time (' + U.date(last.at) + '): ' + KD.stats.describeSets(last.sets, u)
+      + (KD.library.perDumbbell(ex) && last.sets.some(function (x) { return x.weight; }) ? ' per dumbbell' : '')));
 
     // Logged sets. Tap one to change it; the x deletes it.
     card.appendChild(h('ol.sets#sets', mine.map(function (r, i) {
@@ -403,7 +409,7 @@
           h('button.bw#add-weight', { type: 'button', onclick: function () { d.added = true; render(); } },
             h('span.bw-main', 'Bodyweight'), h('span.bw-add', '+ Added weight')));
       } else {
-        weightIn = stepper((bw ? 'Added' : 'Weight') + ' (' + KD.units.label(u) + ')', d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight');
+        weightIn = stepper(weightLabel(ex, bw, u), d.weight, KD.prefs.get('weightStep')[u], 0, function (v) { d.weight = v; }, 'weight');
         if (bw) weightIn.appendChild(h('button.link.bw-off#bodyweight-only', { type: 'button', onclick: function () { d.added = false; d.weight = null; render(); } }, 'Bodyweight only'));
       }
       var inputs = [stepper('Reps', d.reps, 1, 0, function (v) { d.reps = v; }, 'reps'), weightIn];

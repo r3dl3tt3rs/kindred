@@ -48,11 +48,28 @@
     }));
   }
 
+  /* The latest weigh-in (else the setup answer) and a Log body weight button. */
+  function bodyWeight(latest, athlete) {
+    var u = KD.prefs.get('units');
+    var kg = latest ? latest.weight_kg : athlete && athlete.weight_kg;
+    var when = latest ? 'Logged ' + KD.usageRules.ago(latest.measured_at).toLowerCase()
+      : kg ? 'From your setup answers' : 'Log it after you weigh in';
+    return h('section.card#me-weight',
+      h('div.row',
+        h('div.grow',
+          h('div.label', 'Body weight'),
+          h('div.bw-now#me-weight-now', kg ? KD.units.format(kg, u) : 'None yet'),
+          h('div.sub', when + '. Only you see this.')),
+        h('button.btn.primary#log-body-weight', { type: 'button', onclick: function () {
+          KD.goalsUI.weighSheet(kg, function () { KD.toast('Body weight saved'); KD.nav.refresh(); });
+        } }, 'Log body weight')));
+  }
+
   KD.views.me = {
     render: function (main) {
       return Promise.all([KD.library.load(), KD.workout.history(), KD.db.all('session_sets'), KD.athlete.get(),
-        KD.goals.refresh().then(KD.goals.list), KD.goals.context()]).then(function (r) {
-        var sessions = r[1], sets = r[2], athlete = r[3], goals = r[4], gctx = r[5];
+        KD.goals.refresh().then(KD.goals.list), KD.goals.context(), KD.goals.weighIns()]).then(function (r) {
+        var sessions = r[1], sets = r[2], athlete = r[3], goals = r[4], gctx = r[5], ins = r[6];
         var member = C.isMember && C.isMember();
         var prof = member ? C.state.profile : null;
         var st = sessions.length ? KD.insights.trackedOnly(KD.insights.compute(sessions, sets, KD.library.get, Date.now()), KD.library.tracked) : null;
@@ -74,6 +91,9 @@
             h('div.stat', h('div.v', String(st.streak.current)), h('div.k', 'Week streak')),
             h('div.stat', h('div.v', String(st.records.length)), h('div.k', 'Lifts with a record'))));
         }
+
+        // Body weight: one tap to log a weigh-in. Private, never shared as a number.
+        main.appendChild(bodyWeight(ins[0], athlete));
 
         // Goals: in between, yours and (unless private) shared.
         var openGoals = goals.filter(function (g) { return g.status === 'active'; });
