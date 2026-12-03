@@ -1,4 +1,4 @@
 {
-  "version": "0.26.0",
-  "notes": "Invite levels: admins invite Ambassadors or Members, Ambassadors invite Members, Members cannot invite."
+  "version": "0.26.1",
+  "notes": "Dumbbell lifts say the weight is per dumbbell; Profile has a Log body weight button."
 }

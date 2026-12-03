@@ -18,7 +18,8 @@
   var U = KD.util;
   var PG = KD.program;
 
-  function ctx() { return { get: KD.library.get, isTimed: KD.library.isTimed, varies: KD.library.varies }; }
+  function ctx() { return { get: KD.library.get, isTimed: KD.library.isTimed, varies: KD.library.varies,
+    perDumbbell: function (k) { return KD.library.perDumbbell(KD.library.get(k)); } }; }
   function units() { return KD.prefs.get('units'); }
   function roundKg() {
     var u = units();

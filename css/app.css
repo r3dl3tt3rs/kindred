@@ -1383,3 +1383,8 @@ body.drawer-open { overflow: hidden; }
 .invite .tag.level { display: inline-block; margin-top: 6px; }
 #person-level { margin: 16px 0; }
 .invite-as { margin: 14px 0 6px; }
+
+/* Profile: body weight at a glance, one tap to log. */
+#me-weight .row { align-items: center; gap: 12px; }
+#me-weight .bw-now { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 2px 0; }
+#me-weight .btn { flex: none; }

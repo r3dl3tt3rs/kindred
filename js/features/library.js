@@ -37,6 +37,11 @@
     return !!ex && ex.equipment.length === 1 && ex.equipment[0] === 'none' && !lib.isTimed(ex);
   };
 
+  /* Dumbbell lifts: the weight logged is one dumbbell, never the pair. */
+  lib.perDumbbell = function (ex) {
+    return !!ex && ex.equipment.indexOf('dumbbell') >= 0 && !lib.isTimed(ex) && !lib.isBodyweight(ex);
+  };
+
   /* Exercises whose weight means different things on different machines
    * (Smith machines, cable stacks, plate-loaded machines). The owner sets
    * this per exercise; Smith machines start switched on. Kept in prefs

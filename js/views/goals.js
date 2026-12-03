@@ -105,7 +105,7 @@
     return box;
   }
 
-  KD.goalsUI = { ring: ring, card: card, strip: strip, hitCard: hitCard, view: view };
+  KD.goalsUI = { ring: ring, card: card, strip: strip, hitCard: hitCard, view: view, weighSheet: function (last, then) { weighSheet(last, then); } };
 
   /* ---------- the list ---------- */
   KD.views.goals = {
@@ -334,7 +334,7 @@
   function weighSheet(last, then) {
     var u = units();
     var input = numInput('weigh-in', last != null ? KD.units.toDisplay(last, u) : null);
-    KD.sheet({ title: 'Log your weight', sub: 'Private to you. It also updates the body weight in your setup answers.',
+    KD.sheet({ title: 'Log body weight', sub: 'Private to you. It also updates the body weight in your setup answers.',
       body: field('Weight (' + KD.units.label(u) + ')', input),
       actions: [{ id: 'save-weigh-in', label: 'Save', fn: function () {
         var v = num(input.value);
