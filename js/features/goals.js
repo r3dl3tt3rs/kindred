@@ -18,6 +18,11 @@
   var R = function () { return KD.goalRules; };
   var OPEN = { active: true, missed: true };
 
+  /* The calendar day on this phone, for one weigh-in a day. */
+  function localDay(iso) {
+    var d = new Date(iso);
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
   function today() { return KD.schedule.key(new Date()); }
   function units() { return KD.prefs.get('units'); }
   function same(a, b) { return JSON.stringify(a || {}) === JSON.stringify(b || {}); }
@@ -127,20 +132,36 @@
       });
     },
 
-    /* Weigh-ins, newest first. */
+    /* Weigh-ins, newest first. One per day: if a day has more than one
+     * (logged twice before v0.26.2), the latest stays and the others are
+     * deleted, synced, and the count is shown once. */
     weighIns: function () {
-      return KD.db.all('weigh_ins').then(function (l) { return l.sort(function (a, b) { return a.measured_at < b.measured_at ? 1 : -1; }); });
+      return KD.db.all('weigh_ins').then(function (l) {
+        l.sort(function (a, b) { return a.measured_at < b.measured_at ? 1 : -1; });
+        var seen = {}, keep = [], extra = [];
+        l.forEach(function (w) { var k = localDay(w.measured_at); (seen[k] ? extra : keep).push(w); seen[k] = true; });
+        if (!extra.length) return keep;
+        return Promise.all(extra.map(function (w) { return KD.db.del('weigh_ins', w.id); })).then(function () {
+          KD.toast && KD.toast('Kept one weigh-in a day: removed ' + extra.length + ' extra');
+          return keep;
+        });
+      });
     },
-    /* Log a weight (kg). The newest weigh-in is also the body weight in your
-     * setup answers, so strength for your size stays current. */
+    /* Log a weight (kg). One weigh-in a day: logging again the same day
+     * changes that day's weigh-in. The newest weigh-in is also the body
+     * weight in your setup answers, so strength for your size stays current. */
     weighIn: function (kg, at, noRefresh) {
-      var row = { id: KD.util.uuid(), weight_kg: Math.round(kg * 10) / 10, measured_at: at || KD.util.nowIso() };
+      var when = at || KD.util.nowIso();
       KD.usage && KD.usage.track('weigh_in');
-      return KD.db.put('weigh_ins', row).then(G.weighIns).then(function (list) {
-        if (list[0] && list[0].id === row.id) return KD.athlete.save({ weight_kg: row.weight_kg });
-      }).then(function () { return noRefresh ? [] : G.refresh(); }).then(function (hits) {
-        (hits || []).forEach(function (g) { KD.haptic('success'); KD.toast(KD.voice.pick('win', g.id) + '. Goal hit: ' + g.title); });
-        return row;
+      return G.weighIns().then(function (list) {
+        var same = list.filter(function (w) { return localDay(w.measured_at) === localDay(when); })[0];
+        var row = Object.assign({}, same || { id: KD.util.uuid() }, { weight_kg: Math.round(kg * 100) / 100, measured_at: when });
+        return KD.db.put('weigh_ins', row).then(G.weighIns).then(function (list2) {
+          if (list2[0] && list2[0].id === row.id) return KD.athlete.save({ weight_kg: row.weight_kg });
+        }).then(function () { return noRefresh ? [] : G.refresh(); }).then(function (hits) {
+          (hits || []).forEach(function (g) { KD.haptic('success'); KD.toast(KD.voice.pick('win', g.id) + '. Goal hit: ' + g.title); });
+          return row;
+        });
       });
     },
     removeWeighIn: function (id) { return KD.db.del('weigh_ins', id).then(G.refresh); },

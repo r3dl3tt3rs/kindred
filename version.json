@@ -1,4 +1,4 @@
 {
-  "version": "0.26.1",
-  "notes": "Dumbbell lifts say the weight is per dumbbell; Profile has a Log body weight button."
+  "version": "0.26.2",
+  "notes": "Body weight typed in lb saves exactly as typed, and each day keeps one weigh-in."
 }

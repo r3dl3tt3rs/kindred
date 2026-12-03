@@ -45,7 +45,7 @@
     });
     var weight = num('weight', a.weight_kg ? KD.units.toDisplay(a.weight_kg, u) : null, { placeholder: u === 'lb' ? 'e.g. 175' : 'e.g. 80', 'aria-label': 'Weight' }, function (v) {
       var kg = v ? KD.units.fromDisplay(v, u) : null;
-      save({ weight_kg: kg && kg >= 20 && kg <= 400 ? Math.round(kg * 10) / 10 : null });
+      save({ weight_kg: kg && kg >= 20 && kg <= 400 ? Math.round(kg * 100) / 100 : null });
     });
     var height;
     if (u === 'lb') {
