@@ -74,7 +74,7 @@
         body: r.body || {}, visibility: r.visibility || 'members', created_at: r.created_at, updated_at: r.updated_at };
     },
     weigh_ins: function (r, uid) {
-      return { id: r.id, user_id: uid, weight_kg: Math.round(r.weight_kg * 10) / 10, measured_at: r.measured_at,
+      return { id: r.id, user_id: uid, weight_kg: Math.round(r.weight_kg * 100) / 100, measured_at: r.measured_at,
         created_at: r.created_at, updated_at: r.updated_at };
     },
     sessions: function (r, uid) {

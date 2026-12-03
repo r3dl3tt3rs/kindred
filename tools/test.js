@@ -2017,6 +2017,27 @@ async function stats(browser, base) {
   await page.waitForFunction(() => /81\.5 kg/.test((document.querySelector('#me-weight-now') || {}).textContent || ''));
   check(/Logged today/.test(await page.textContent('#me-weight')), 'Profile shows the new body weight, logged today');
   check(await page.evaluate(async () => (await KD.athlete.get()).weight_kg) === 81.5, 'and it updates the setup answers');
+  // Pounds come back exactly as typed (193 lb was showing 192.9 lb), and a
+  // day keeps one weigh-in: logging again changes it.
+  const lbTrip = await page.evaluate(async () => {
+    const bad = [];
+    for (let t = 1000; t <= 4000; t += 7) {
+      const lb = t / 10;
+      const row = await KD.goals.weighIn(KD.units.fromDisplay(lb, 'lb'), null, true);
+      if (KD.units.toDisplay(row.weight_kg, 'lb') !== lb) bad.push(lb);
+    }
+    return { bad, count: (await KD.db.all('weigh_ins')).length };
+  });
+  check(lbTrip.bad.length === 0, 'Body weights typed in lb (100.0 to 400.0) show back as typed' + (lbTrip.bad.length ? ': ' + lbTrip.bad.slice(0, 5).join(', ') : ''));
+  check(lbTrip.count === 1, 'Logging again the same day changes that day\'s weigh-in (' + lbTrip.count + ')');
+  const tidied = await page.evaluate(async () => {
+    const at = new Date().toISOString();
+    for (let i = 0; i < 3; i++) await KD.db.put('weigh_ins', { id: KD.util.uuid(), weight_kg: 87.5, measured_at: new Date(Date.now() - (i + 1) * 60000).toISOString() });
+    const list = await KD.goals.weighIns();
+    return [list.length, (await KD.db.all('weigh_ins')).length, list[0].weight_kg !== 87.5];
+  });
+  check(tidied.join() === '1,1,true', 'Extra weigh-ins on one day are removed, keeping the latest (' + tidied.join() + ')');
+  await page.evaluate(() => KD.goals.weighIn(81.5, null, true));
 
   // Setup answers: see them all, change one.
   await page.click('#answers-link');
@@ -2186,7 +2207,7 @@ async function goals(browser, base) {
   await page.waitForSelector('#weigh-ins');
   const bodyId = await page.evaluate(() => KD.nav.route().arg);
   check((await page.textContent('#goal-title')) === 'Lose 10 lb', 'Body goal is titled by the change (' + (await page.textContent('#goal-title')) + ')');
-  await page.clock.setFixedTime(new Date(2026, 11, 3, 12, 30));   // weighed in a little later
+  await page.clock.setFixedTime(new Date(2026, 11, 4, 8, 0));   // weighed in the next morning (one weigh-in a day)
   await page.click('#log-weight');
   await page.waitForSelector('input[name="weigh-in"]');
   await page.fill('input[name="weigh-in"]', '196');
