@@ -1,4 +1,4 @@
 {
-  "version": "0.26.2",
-  "notes": "Body weight typed in lb saves exactly as typed, and each day keeps one weigh-in."
+  "version": "0.26.3",
+  "notes": "Insights shows Sending, then Sent or Not sent, for the report going out now; no list of past reports, and none stuck on Sending."
 }

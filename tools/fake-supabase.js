@@ -508,16 +508,31 @@
       if (name === 'admin_email_report') {
         if (!configured) return err('Email is not set up yet: add the Brevo key and sender to Vault (supabase/README.md)', 'P0001');
         s.reports.labels = args.labels || s.reports.labels;
-        s.reports.last.unshift({ id: s.reports.last.length + 1, sent_at: new Date().toISOString(), kind: args.kind, scheduled: false, error: null, status_code: window.KDFakeSendError ? 401 : 201, send_error: window.KDFakeSendError || null });
+        // Like 016: the result is copied onto the report once the email
+        // service answers (after two polls here, so Sending shows first).
+        s.reports.last.unshift({ id: s.reports.last.length + 1, sent_at: new Date().toISOString(), kind: args.kind, scheduled: false, polls: 0,
+          status_code: window.KDFakeSendError ? 401 : 201, error: window.KDFakeSendError || null });
         save(s);
         return { data: { id: s.reports.last.length }, error: null };
+      }
+      if (name === 'admin_report_result') {
+        if (window.KDFakeNoReportResult) return err('Could not find the function public.admin_report_result in the schema cache', 'PGRST202');
+        var rep = s.reports.last.filter(function (x) { return x.id === args.report_id; })[0];
+        if (!rep) return err('No such report', 'P0002');
+        rep.polls++;
+        save(s);
+        var answered = rep.polls > 1 && !window.KDFakeNoAnswer;
+        return { data: { id: rep.id, kind: rep.kind, state: !answered ? 'sending' : rep.error || rep.status_code >= 300 ? 'failed' : 'sent',
+          status_code: answered ? rep.status_code : null, error: answered ? rep.error : null }, error: null };
       }
       if (name === 'admin_report_schedule') {
         s.reports.kind = args.kind || null;
         s.reports.utc_hour = args.kind ? args.utc_hour : null;
         save(s);
       }
-      return { data: { configured: configured, kind: s.reports.kind, utc_hour: s.reports.utc_hour, last: s.reports.last.slice(0, 5) }, error: null };
+      var monday = s.reports.last.filter(function (x) { return x.scheduled; })[0];
+      return { data: { configured: configured, kind: s.reports.kind, utc_hour: s.reports.utc_hour,
+        missed: monday && monday.error ? { sent_at: monday.sent_at, kind: monday.kind, error: monday.error } : null }, error: null };
     }
 
     /* Like supabase/007_delete_account.sql: refuse while photos remain, then
@@ -623,7 +638,7 @@
         if (name === 'admin_usage') return Promise.resolve(adminUsage(args || {}));
         if (name === 'admin_usage_person') return Promise.resolve(adminUsagePerson(args || {}));
         if (name === 'admin_usage_drill') return Promise.resolve(adminUsageDrill(args || {}));
-        if (['admin_report_status', 'admin_email_report', 'admin_report_schedule'].indexOf(name) >= 0) return Promise.resolve(reportsRpc(name, args || {}));
+        if (['admin_report_status', 'admin_email_report', 'admin_report_result', 'admin_report_schedule'].indexOf(name) >= 0) return Promise.resolve(reportsRpc(name, args || {}));
         if (name === 'post_comments') return Promise.resolve(postComments(args || {}));
         if (['my_notifications', 'unread_notifications', 'mark_notifications_read'].indexOf(name) >= 0 && window.KDFakeNoNotify) {
           return Promise.resolve(err('Could not find the function public.' + name + ' in the schema cache', 'PGRST202'));

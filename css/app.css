@@ -1192,7 +1192,17 @@ html, body { overflow-x: clip; }
 #drill-rows .sub { white-space: normal; }
 .report-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 14px; }
 
-/* Report log: why an email did not send, and the full error. */
+/* The report being sent now (no log: the inbox is the record), and why an
+ * email did not send, with the full error. */
+.report-status:empty { display: none; }
+.report-status { margin: -4px 0 14px; }
+.report-status .report-state { font-weight: 600; }
+.report-status.sending .report-state { color: var(--muted); }
+.report-status.sending .report-state::before { content: ''; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); margin-right: 8px; vertical-align: middle; animation: kd-report-pulse 1s ease-in-out infinite alternate; }
+.report-status.failed .report-state { color: var(--danger); }
+@keyframes kd-report-pulse { from { opacity: .25; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .report-status.sending .report-state::before { animation: none; } }
+#report-missed { margin-bottom: 12px; }
 .report-why { white-space: normal; color: var(--text); margin-top: 4px; }
 .report-raw summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-top: 4px; }
 .report-raw .small { white-space: normal; word-break: break-all; user-select: text; -webkit-user-select: text; }

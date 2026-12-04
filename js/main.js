@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.26.2';
+  KD.VERSION = '0.26.3';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;

@@ -192,6 +192,8 @@
     },
     reportStatus: function () { return call('admin_report_status', {}); },
     emailReport: function (kind) { return call('admin_email_report', { kind: kind, labels: U.labels() }); },
+    /* How one report's send went: { state: 'sending' | 'sent' | 'failed', error } (supabase/016_report_status.sql). */
+    reportResult: function (id) { return call('admin_report_result', { report_id: id }); },
     /* kind null turns the schedule off. localHour: the hour on this phone, Mondays. */
     scheduleReport: function (kind, localHour) {
       var utc = ((localHour * 60 + new Date().getTimezoneOffset()) / 60 % 24 + 24) % 24;

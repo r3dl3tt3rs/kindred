@@ -390,16 +390,18 @@
         box.appendChild(h('p.notice.soft#reports-setup', 'Email needs a one-time setup: a free Brevo API key and your sender address in Supabase Vault. The steps are in supabase/README.md.'));
       }
       box.appendChild(h('p.small', 'Sent to your sign-in email. Members are listed by name; you are left out of the numbers.'));
-      box.appendChild(h('div.report-buttons', REPORTS.map(function (r) {
-        var b = h('button.btn.small', { type: 'button', disabled: !st.configured, dataset: { report: r[0] }, onclick: function () {
-          b.disabled = true;
-          KD.usage.emailReport(r[0]).then(function () {
-            KD.toast(kindName(r[0]) + ' report is on its way');
-            return KD.usage.reportStatus().then(draw);
-          }, function (e) { b.disabled = false; KD.toast(e.message); });
-        } }, 'Email me: ' + r[1]);
-        return b;
-      })));
+      if (st.missed) {
+        var mw = sendError(st.missed.error);
+        box.appendChild(h('div.notice.soft#report-missed', h('div', 'The Monday report on ' + KD.util.date(st.missed.sent_at) + ' was not sent.'),
+          h('div.small.report-why', mw.text),
+          mw.raw !== mw.text ? h('details.report-raw', h('summary', 'Full error'), h('div.small', mw.raw)) : null));
+      }
+      configured = !!st.configured;
+      buttons = REPORTS.map(function (r) {
+        return h('button.btn.small', { type: 'button', disabled: !configured || !!sending, dataset: { report: r[0] }, onclick: function () { send(r[0]); } }, 'Email me: ' + r[1]);
+      });
+      box.appendChild(h('div.report-buttons', buttons));
+      box.appendChild(statusLine);
       var hour = 8;
       box.appendChild(h('div.label', 'Every Monday at ' + R().hour(hour) + ' (your time)'));
       box.appendChild(h('div.seg.small#report-schedule', { role: 'group' }, [[null, 'Off'], ['weekly', 'This week'], ['monthly', 'This month']].map(function (o) {
@@ -411,18 +413,55 @@
             }, function (e) { KD.toast(e.message); });
           } }, o[1]);
       })));
-      if ((st.last || []).length) {
-        box.appendChild(h('div.list.plainlist#report-log', st.last.map(function (x) {
-          var raw = x.error || x.send_error;
-          var state = raw ? 'Not sent'
-            : x.status_code == null ? 'Sending' : x.status_code < 300 ? 'Sent' : 'Not sent (' + x.status_code + ')';
-          var why = raw ? sendError(raw) : null;
-          return h('div.item.report-row' + (raw ? '.failed' : ''), h('div.body', h('div.title', kindName(x.kind) + (x.scheduled ? ', every Monday' : '')),
-            h('div.sub', KD.util.date(x.sent_at) + ', ' + KD.util.time(x.sent_at) + ' · ' + state),
-            why ? h('div.small.report-why', why.text) : null,
-            why && why.raw !== why.text ? h('details.report-raw', h('summary', 'Full error'), h('div.small', why.raw)) : null));
-        })));
+    }
+    /* Only the report being sent now: Sending, then Sent or Not sent. The
+     * inbox is the record, so past reports are not listed. */
+    var statusLine = h('div.report-status#report-status', { role: 'status', 'aria-live': 'polite' });
+    var sending = null, fade = null, buttons = [], configured = false;
+    function send(kind) {
+      if (sending) return;
+      sending = kind;
+      buttons.forEach(function (b) { b.disabled = true; });
+      show('sending', 'Sending: ' + kindName(kind) + '...');
+      KD.usage.emailReport(kind).then(function (res) {
+        return watch(res && res.id, kind);
+      }).catch(function (e) {
+        show('failed', 'Not sent: ' + kindName(kind), { text: e.message, raw: e.message });
+      }).then(function () {
+        sending = null;
+        buttons.forEach(function (b) { b.disabled = !configured; });
+      });
+    }
+    function show(state, text, why) {
+      clearTimeout(fade);
+      statusLine.textContent = '';
+      statusLine.className = 'report-status' + (state ? ' ' + state : '');
+      if (!state) return;
+      statusLine.appendChild(h('div.report-state', text));
+      if (why) {
+        statusLine.appendChild(h('div.small.report-why', why.text));
+        if (why.raw !== why.text) statusLine.appendChild(h('details.report-raw', h('summary', 'Full error'), h('div.small', why.raw)));
       }
+      if (state === 'sent') fade = setTimeout(function () { show(null); }, 8000);
+    }
+    /* Ask the database how the send went, every 2 seconds for up to a minute. */
+    function watch(id, kind) {
+      var name = kindName(kind), started = Date.now();
+      return new Promise(function (done) {
+        (function poll() {
+          if (!box.isConnected) return done();
+          KD.usage.reportResult(id).then(function (r) {
+            if (r.state === 'sent') { show('sent', 'Sent: ' + name + '. Check your inbox.'); return done(); }
+            if (r.state === 'failed') { show('failed', 'Not sent: ' + name, sendError(r.error || 'The email service answered ' + r.status_code)); return done(); }
+            if (Date.now() - started > 60000) { show('sending', 'Still sending: ' + name + '. It should reach your inbox in a few minutes.'); return done(); }
+            setTimeout(poll, 2000);
+          }, function () {
+            /* An older database (before 016) cannot say; the email is on its way. */
+            show('sent', 'On its way: ' + name + '. Check your inbox.');
+            done();
+          });
+        })();
+      });
     }
     KD.usage.reportStatus().then(draw, function (e) {
       box.textContent = '';
