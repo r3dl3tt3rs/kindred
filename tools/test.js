@@ -2845,8 +2845,12 @@ async function usage(browser, base) {
   await page.evaluate(() => KD.nav.refresh());
   await page.waitForSelector('[data-report="weekly"]:not([disabled])');
   await page.click('[data-report="weekly"]');
-  await page.waitForSelector('#report-log');
-  check(/This week/.test(await page.textContent('#report-log')) && /Sent/.test(await page.textContent('#report-log')), 'Email me sends a report and lists it');
+  await page.waitForSelector('#report-status.sending');
+  check(/Sending: This week/.test(await page.textContent('#report-status')) && await page.locator('[data-report="monthly"]').isDisabled(),
+    'Email me shows Sending while the report goes out, buttons paused');
+  await page.waitForSelector('#report-status.sent', { timeout: 10000 });
+  check(/Sent: This week/.test(await page.textContent('#report-status')) && !(await page.locator('[data-report="monthly"]').isDisabled()), 'then Sent once the email service answers');
+  check(await page.locator('#report-log, .report-row').count() === 0, 'Past reports are not listed');
   await page.click('#report-schedule [data-kind="weekly"]');
   await page.waitForSelector('#report-schedule [data-kind="weekly"].on');
   const rep = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).reports);
@@ -2855,12 +2859,25 @@ async function usage(browser, base) {
   await shot(page, '5-reports');
   await page.evaluate(() => { window.KDFakeSendError = '{"message":"We have detected you are using an unrecognised IP address 203.0.113.9. If you performed this action make sure to add the new IP address in this link: https://app.brevo.com/security/authorised_ips","code":"unauthorized"}'; });
   await page.click('[data-report="monthly"]');
-  await page.waitForSelector('#report-log .report-row.failed .report-why');
-  const why = await page.textContent('#report-log .report-row.failed .report-why');
-  check(/Authorised IPs/.test(why), 'A failed email says why in plain words');
-  await page.click('#report-log .report-row.failed .report-raw summary');
-  check(/203\.0\.113\.9/.test(await page.textContent('#report-log .report-row.failed .report-raw')), 'and the full error opens on tap');
+  await page.waitForSelector('#report-status.failed .report-why', { timeout: 10000 });
+  const why = await page.textContent('#report-status .report-why');
+  check(/Not sent: This month/.test(await page.textContent('#report-status')) && /Authorised IPs/.test(why), 'A failed email says Not sent and why in plain words');
+  await page.click('#report-status .report-raw summary');
+  check(/203\.0\.113\.9/.test(await page.textContent('#report-status .report-raw')), 'and the full error opens on tap');
   await shot(page, '5-report-error');
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem('fake-server'));
+    s.reports.last.unshift({ id: 99, sent_at: new Date(Date.now() - 3 * 864e5).toISOString(), kind: 'weekly', scheduled: true, polls: 9, status_code: 401, error: '{"message":"Key not found","code":"unauthorized"}' });
+    localStorage.setItem('fake-server', JSON.stringify(s));
+  });
+  await page.evaluate(() => KD.nav.refresh());
+  await page.waitForSelector('#report-missed');
+  check(/Monday report on .* was not sent/.test(await page.textContent('#report-missed')) && /API key/.test(await page.textContent('#report-missed')), 'A Monday report that did not go out is noted with why');
+  await page.evaluate(() => { window.KDFakeNoReportResult = true; });
+  await page.click('[data-report="people"]');
+  await page.waitForSelector('#report-status.sent', { timeout: 10000 });
+  check(/On its way: Members/.test(await page.textContent('#report-status')), 'Before 016 is run, a send still says it is on its way');
+  await page.evaluate(() => { window.KDFakeNoReportResult = false; });
   await page.evaluate(() => { window.KDFakeSendError = null; });
   await page.click('#report-schedule [data-kind="off"]');
   await page.waitForSelector('#report-schedule [data-kind="off"].on');

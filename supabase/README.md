@@ -95,11 +95,18 @@ Do these in the Supabase dashboard, in order.
    as typed. Until then the server keeps 0.1 kg (193 lb comes back as
    192.9 lb).
 
-Already set up before version 0.4.0? Run steps 5 to 16. Already on 0.4.0?
-Steps 6 to 16. On 0.4.1 to 0.12.x? Steps 7 to 16. On 0.13.x? Steps 8 to 16.
-On 0.14.x? Steps 9 to 16. On 0.15.x? Steps 10 to 16. On 0.16.x or 0.17.x?
-Steps 11 to 16. On 0.18.x? Steps 12 to 16. On 0.19.x to 0.22.x? Steps 13
-to 16. On 0.23.x? Steps 14 to 16. On 0.24.x or 0.25.x? Steps 15 and 16. On 0.26.x? Only step 16.
+17. New query again, paste `016_report_status.sql`, **Run**. Each emailed
+   report then keeps its own result, so Insights can say Sending, then Sent
+   or Not sent, while one goes out. Reports stuck on "Sending" are settled
+   (no answer from Brevo after 10 minutes counts as not sent). Until then
+   Insights says a report is on its way without checking.
+
+Already set up before version 0.4.0? Run steps 5 to 17. Already on 0.4.0?
+Steps 6 to 17. On 0.4.1 to 0.12.x? Steps 7 to 17. On 0.13.x? Steps 8 to 17.
+On 0.14.x? Steps 9 to 17. On 0.15.x? Steps 10 to 17. On 0.16.x or 0.17.x?
+Steps 11 to 17. On 0.18.x? Steps 12 to 17. On 0.19.x to 0.22.x? Steps 13
+to 17. On 0.23.x? Steps 14 to 17. On 0.24.x or 0.25.x? Steps 15 to 17. On 0.26.0 to 0.26.2? Steps 16 and 17.
+On 0.26.3 or later? Only step 17 if it has not run.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).
@@ -170,7 +177,8 @@ behind.
   `011_usage_drill.sql` usage tracking and reports, `012_notifications.sql`
   notifications, `013_chat.sql` private messages and blocks,
   `014_invite_levels.sql` invite levels (Admin, Ambassador, Member),
-  `015_weight_precision.sql` body weight kept to 0.01 kg.
+  `015_weight_precision.sql` body weight kept to 0.01 kg,
+  `016_report_status.sql` each emailed report keeps its result.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 
