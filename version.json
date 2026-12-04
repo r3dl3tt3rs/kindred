@@ -1,4 +1,4 @@
 {
-  "version": "0.26.3",
-  "notes": "Insights shows Sending, then Sent or Not sent, for the report going out now; no list of past reports, and none stuck on Sending."
+  "version": "0.27.0",
+  "notes": "Goals your tribe holds you to: a missed goal notifies you and asks to reset it or close it out, and shared goals post when set, changed, reset, hit or missed."
 }

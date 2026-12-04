@@ -9,8 +9,10 @@
  * or missed (date passed), and keeps two summaries on each row:
  *   progress  for you: { pct, have, need, line }  (owner-only on the server)
  *   public    for friends: { pct, line }  (body weight goals: the change only)
- * A goal hit while shared becomes a timeline post on the server (a database
- * trigger); friends cheer it there. It runs when the app opens, after each
+ * A shared goal shows on the timeline when it is set, hit, missed, changed
+ * or reset (database triggers, supabase/008_goals.sql and 017_goal_posts.sql);
+ * friends cheer and comment there. A missed goal asks you to reset it or
+ * close it out (Home, the goal and a notification). It runs when the app opens, after each
  * set and workout, after a weigh-in and after sync brings rows down.
  */
 (function () {
@@ -93,6 +95,25 @@
       }
       if ('due_on' in changes && next.status === 'missed') next.status = 'active';
       return context().then(function (ctx) { return KD.db.put('goals', apply(next, ctx) || next); });
+    },
+    /* A missed goal, started again: a new date (required, not past) and,
+     * if you like, a new target. Shared goals post the reset. */
+    reset: function (g, changes) {
+      KD.usage && KD.usage.track('goal_reset', { kind: g.kind, target: !!changes.target });
+      return G.update(g, Object.assign({}, changes, { status: 'active' }));
+    },
+    /* Close out a missed goal: it stays in your list under Closed, and its
+     * posts stay on the timeline. */
+    close: function (g) {
+      KD.usage && KD.usage.track('goal_close', { kind: g.kind });
+      return KD.db.put('goals', Object.assign({}, g, { status: 'ended' }));
+    },
+    /* Missed goals waiting for an answer (reset or close), newest date first. */
+    missed: function () {
+      return KD.db.all('goals').then(function (all) {
+        return all.filter(function (g) { return g.status === 'missed'; })
+          .sort(function (a, b) { return a.due_on < b.due_on ? 1 : -1; });
+      });
     },
     setVisibility: function (g, vis) { return KD.db.put('goals', Object.assign({}, g, { visibility: vis })); },
     remove: function (id) { return KD.db.del('goals', id); },

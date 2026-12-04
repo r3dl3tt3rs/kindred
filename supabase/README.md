@@ -101,12 +101,20 @@ Do these in the Supabase dashboard, in order.
    (no answer from Brevo after 10 minutes counts as not sent). Until then
    Insights says a report is on its way without checking.
 
-Already set up before version 0.4.0? Run steps 5 to 17. Already on 0.4.0?
-Steps 6 to 17. On 0.4.1 to 0.12.x? Steps 7 to 17. On 0.13.x? Steps 8 to 17.
-On 0.14.x? Steps 9 to 17. On 0.15.x? Steps 10 to 17. On 0.16.x or 0.17.x?
-Steps 11 to 17. On 0.18.x? Steps 12 to 17. On 0.19.x to 0.22.x? Steps 13
-to 17. On 0.23.x? Steps 14 to 17. On 0.24.x or 0.25.x? Steps 15 to 17. On 0.26.0 to 0.26.2? Steps 16 and 17.
-On 0.26.3 or later? Only step 17 if it has not run.
+18. New query again, paste `017_goal_posts.sql`, **Run**. Shared goals
+   then post to the timeline when set, changed, reset or missed (hits
+   already did), and your phone can tell you when a goal's date passed.
+   Goals already set get their "set a goal" post, dated when they were set,
+   and goals missed in the last 30 days get their missed post. Until then
+   only hits post, and the missed-goal notification is not added (Home and
+   the goal still ask you to reset it).
+
+Already set up before version 0.4.0? Run steps 5 to 18. Already on 0.4.0?
+Steps 6 to 18. On 0.4.1 to 0.12.x? Steps 7 to 18. On 0.13.x? Steps 8 to 18.
+On 0.14.x? Steps 9 to 18. On 0.15.x? Steps 10 to 18. On 0.16.x or 0.17.x?
+Steps 11 to 18. On 0.18.x? Steps 12 to 18. On 0.19.x to 0.22.x? Steps 13
+to 18. On 0.23.x? Steps 14 to 18. On 0.24.x or 0.25.x? Steps 15 to 18. On 0.26.0 to 0.26.2? Steps 16 to 18.
+On 0.26.3? Step 17 if it has not run, then 18. On 0.27.0 or later? Only step 18 if it has not run.
 Until a step has run, the app keeps everything on the phone, still backs up
 workouts (Friends says the database needs updating until step 10), and Account shows "needs a database update" (Delete my account
 says so too, and deletes nothing).

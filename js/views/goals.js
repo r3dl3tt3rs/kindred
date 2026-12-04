@@ -3,6 +3,7 @@
  *   #goal/new[?kind=...]      pick a kind, then set the target
  *   #goal/<id>                one goal: progress, weigh-ins, sharing
  *   #goal/<id>?edit=1         change the target, date or sharing
+ *   #goal/<id>?reset=1        a missed goal: a new date, and the target kept or changed
  *   #goal/<id>?hit=1          the same, with the celebration played
  * Kindred never suggests a target. Your current numbers show for context.
  * KD.goalsUI holds the pieces Profile, Dashboard and the workout summary use. */
@@ -45,6 +46,7 @@
   function meta(g, now) {
     if (g.status === 'achieved') return 'Hit ' + U.date(g.achieved_at);
     if (g.status === 'missed') return 'Date passed ' + day(g.due_on);
+    if (g.status === 'ended') return 'Closed' + (g.due_on ? ', was due ' + day(g.due_on) : '');
     if (!g.due_on) return 'No end date';
     var left = KD.goalRules.daysLeft(g, now);
     return 'By ' + day(g.due_on) + (left === 0 ? ', today' : ', ' + left + ' day' + (left === 1 ? '' : 's') + ' left');
@@ -65,10 +67,10 @@
   /* The post friends will see, drawn here as a preview. */
   function friendPreview(g, v) {
     var prof = KD.cloud.isMember && KD.cloud.isMember() ? KD.cloud.state.profile : null;
-    var hit = g.status === 'achieved';
+    var hit = g.status === 'achieved', missed = g.status === 'missed' || g.status === 'ended';
     return h('div.card.goalpost' + (hit ? '.hit' : '') + '#goal-preview',
       h('div.row', KD.avatar(prof), h('div.grow', h('div.sc-name', (prof && prof.display_name) || 'You'),
-        h('div.sub', hit ? 'hit a goal' : 'is working toward a goal'))),
+        h('div.sub', hit ? 'hit a goal' : missed ? 'missed a goal' : 'is working toward a goal'))),
       h('div.gp-title', g.title),
       h('div.gbar', h('span', { style: { width: Math.round(v.pct * 100) + '%' } })),
       h('div.small', v.share),
@@ -105,7 +107,8 @@
     return box;
   }
 
-  KD.goalsUI = { ring: ring, card: card, strip: strip, hitCard: hitCard, view: view, weighSheet: function (last, then) { weighSheet(last, then); } };
+  KD.goalsUI = { ring: ring, card: card, strip: strip, hitCard: hitCard, view: view,
+    missedCard: function (g, v) { return missedCard(g, v, true); }, weighSheet: function (last, then) { weighSheet(last, then); } };
 
   /* ---------- the list ---------- */
   KD.views.goals = {
@@ -113,13 +116,13 @@
       return KD.goals.refresh().then(function () { return Promise.all([KD.goals.list(), KD.goals.context()]); }).then(function (r) {
         var goals = r[0], ctx = r[1];
         main.appendChild(h('header.page', h('a.back', { href: '#me' }, 'Profile'), h('h1', 'Goals'),
-          h('p.sub', 'Set your own targets. Shared goals show friends how far along you are, and a goal you hit becomes a post they can cheer.')));
+          h('p.sub', 'Set your own targets. Your tribe holds you to them: a shared goal posts when you set it, change it, hit it or miss it.')));
         main.appendChild(h('a.btn.primary.wide#new-goal', { href: '#goal/new' }, 'Set a goal'));
         if (!goals.length) {
           main.appendChild(h('div.empty#goals-empty', h('p', 'No goals yet. A lift, a habit or a body weight: pick a number that means something to you.')));
           return;
         }
-        [['active', 'Working on'], ['achieved', 'Hit'], ['missed', 'Date passed']].forEach(function (sec) {
+        [['missed', 'Date passed'], ['active', 'Working on'], ['achieved', 'Hit'], ['ended', 'Closed']].forEach(function (sec) {
           var list = goals.filter(function (g) { return g.status === sec[0]; });
           if (!list.length) return;
           main.appendChild(h('section.goals#goals-' + sec[0], h('h3', sec[1]), list.map(function (g) { return card(g, ctx); })));
@@ -192,9 +195,10 @@
     return box;
   }
 
-  function editor(main, kind, g) {
+  function editor(main, kind, g, reset) {
     var u = units();
     var editing = !!g;
+    reset = !!(g && reset);
     var t = g ? g.target : {};
     return Promise.all([KD.library.load(), KD.db.all('session_sets'), KD.workout.history(), KD.goals.currentWeight()]).then(function (r) {
       var sets = r[1], sessions = r[2], weightNow = r[3];
@@ -206,12 +210,16 @@
         direction: t.direction || 'lose',
         start: t.start_kg != null ? KD.units.toDisplay(t.start_kg, u) : weightNow ? KD.units.toDisplay(weightNow, u) : null,
         target: kind === 'body' && t.weight_kg != null ? KD.units.toDisplay(t.weight_kg, u) : null,
-        due_on: g ? g.due_on : null,
+        due_on: g && !reset ? g.due_on : null,
         share: g ? g.visibility !== 'private' : KD.config.goalSetting.visibility === 'members'
       };
       var label = KINDS.filter(function (k) { return k.id === kind; })[0];
+      var shared = editing && g.visibility !== 'private';
       main.appendChild(h('header.page', h('a.back', { href: editing ? KD.nav.href('goal', g.id) : '#goal/new' }, editing ? g.title : 'New goal'),
-        h('h1', editing ? 'Change goal' : label.label + ' goal'), h('p.sub', editing && g.status === 'achieved' ? 'A new target starts this goal over.' : label.sub)));
+        h('h1', reset ? 'Reset goal' : editing ? 'Change goal' : label.label + ' goal'),
+        h('p.sub', reset ? 'Pick a new date. Keep your target or change it.' + (shared ? ' Your tribe sees the reset on the timeline.' : '')
+          : editing && g.status === 'achieved' ? 'A new target starts this goal over.'
+          : shared ? 'Friends see a new target or date on the timeline.' : label.sub)));
 
       var form = h('section.form.goalform#goal-form', { dataset: { kind: kind } });
       var body = h('div');
@@ -265,7 +273,7 @@
             field('Goal weight (' + KD.units.label(u) + ')', numInput('goal-target', d.target))));
           body.appendChild(h('p.small', 'Private: your weight is never shown to anyone. A shared goal shows friends only the change, like "Lost 4 of 10 lb".'));
         }
-        body.appendChild(field('By (optional)', h('input.text', { type: 'date', name: 'goal-due', value: d.due_on || '', min: editing ? null : KD.schedule.key(new Date()) })));
+        body.appendChild(field(reset ? 'New date' : 'By (optional)', h('input.text', { type: 'date', name: 'goal-due', value: d.due_on || '', min: editing && !reset ? null : KD.schedule.key(new Date()) })));
         body.appendChild(h('div.switches', h('label.switchrow',
           h('span.sw-text', h('span.sw-title', 'Share with members'),
             h('span.sw-sub', 'Friends see the goal and how far along you are, and can cheer when you hit it.')),
@@ -314,20 +322,44 @@
         error.textContent = '';
         var target = build();
         if (typeof target === 'string') { error.textContent = target; return; }
-        if (d.due_on && !editing && d.due_on < KD.schedule.key(new Date())) { error.textContent = 'The date has already passed.'; return; }
+        if (reset && !d.due_on) { error.textContent = 'Pick a new date.'; return; }
+        if (d.due_on && (!editing || reset) && d.due_on < KD.schedule.key(new Date())) { error.textContent = 'The date has already passed.'; return; }
         e.currentTarget.disabled = true;
         var vis = d.share ? 'members' : 'private';
         var same = editing && JSON.stringify(Object.assign({}, g.target, target)) === JSON.stringify(g.target);
-        var done = editing
-          ? KD.goals.update(g, Object.assign({ due_on: d.due_on, visibility: vis }, same ? {} : { target: target }))
+        var changes = Object.assign({ due_on: d.due_on, visibility: vis }, same ? {} : { target: target });
+        var done = reset ? KD.goals.reset(g, changes)
+          : editing ? KD.goals.update(g, changes)
           : KD.goals.create(kind, target, { due_on: d.due_on, visibility: vis });
         done.then(function (saved) {
-          KD.toast(editing ? 'Goal saved' : 'Goal set');
+          KD.toast(reset ? 'Goal reset. Back at it.' : editing ? 'Goal saved' : 'Goal set');
           if (editing) KD.nav.back(); else KD.nav.go('goal', saved.id, null, true);
         });
-      } }, editing ? 'Save' : 'Set goal'));
+      } }, reset ? 'Reset goal' : editing ? 'Save' : 'Set goal'));
       main.appendChild(form);
     });
+  }
+
+  /* A missed goal asks: reset it or close it out. Also used on Home. A
+   * closed goal can start again. */
+  function missedCard(g, v, compact) {
+    var closed = g.status === 'ended';
+    var shared = g.visibility !== 'private';
+    var pct = Math.round(((v && v.pct) || 0) * 100);
+    var said = closed ? 'You closed this one out.'
+      : 'The date passed ' + day(g.due_on) + (pct ? ', with you ' + pct + '% of the way there.' : '.') + ' Reset it with a new date, or close it out.';
+    return h('section.card.goalmissed#goal-missed' + (compact ? '-' + g.id : ''), { dataset: { goal: g.id } },
+      compact ? h('div.label', 'Goal date passed') : null,
+      compact ? h('div.title', g.title) : null,
+      h('p.sub', said),
+      shared && !closed ? h('p.small.muted', 'Shared: your tribe sees the miss on the timeline, and the comeback when you reset it.') : null,
+      h('div.row.gm-actions',
+        h('a.btn.primary.reset-goal', { href: KD.nav.href('goal', g.id, { reset: 1 }) }, closed ? 'Start it again' : 'Reset goal'),
+        closed ? null : h('button.btn.close-goal', { type: 'button', onclick: function () {
+          KD.confirm('Close out this goal? It stays in your goals under Closed.', 'Close goal', function () {
+            KD.goals.close(g).then(function () { KD.toast('Goal closed'); KD.nav.refresh(); });
+          });
+        } }, 'Close it out')));
   }
 
   /* ---------- one goal ---------- */
@@ -365,9 +397,7 @@
         h('div.small.muted#goal-meta', meta(g, ctx.now)));
       main.appendChild(hero);
       if (hit && party) KD.haptic('success');
-      if (g.status === 'missed') {
-        main.appendChild(h('div.notice.soft#goal-missed', 'The date passed before you got there. Move the date to keep going, or delete the goal.'));
-      }
+      if (g.status === 'missed' || g.status === 'ended') main.appendChild(missedCard(g, v));
 
       if (g.kind === 'body') {
         var since = ins.filter(function (w) { return Date.parse(w.measured_at) >= KD.schedule.parse(g.starts_on).getTime(); });
@@ -395,9 +425,9 @@
         h('p.hint', 'Friends are not on Kindred yet, so nothing is shown to anyone until they join. A private profile hides your goals too.')));
 
       main.appendChild(h('section.actions',
-        h('a.btn.wide#edit-goal', { href: KD.nav.href('goal', g.id, { edit: 1 }) }, g.status === 'missed' ? 'Change the date or target' : 'Change goal'),
+        g.status === 'missed' || g.status === 'ended' ? null : h('a.btn.wide#edit-goal', { href: KD.nav.href('goal', g.id, { edit: 1 }) }, 'Change goal'),
         h('button.btn.danger.wide#delete-goal', { type: 'button', onclick: function () {
-          KD.confirm(hit && shared ? 'Delete this goal and its post?' : 'Delete this goal?', 'Delete goal', function () {
+          KD.confirm(shared ? 'Delete this goal and its timeline posts?' : 'Delete this goal?', 'Delete goal', function () {
             KD.goals.remove(g.id).then(function () { KD.toast('Goal deleted'); KD.nav.back(); });
           });
         } }, 'Delete goal')));
@@ -411,10 +441,10 @@
         if (KD.goalRules.KINDS.indexOf(kind) < 0) return pickKind(main);
         return editor(main, kind, null);
       }
-      if (route.query.edit) {
+      if (route.query.edit || route.query.reset) {
         return KD.goals.get(route.arg).then(function (g) {
           if (!g) return detail(main, route.arg);
-          return editor(main, g.kind, g);
+          return editor(main, g.kind, g, !!route.query.reset);
         });
       }
       return detail(main, route.arg, !!route.query.hit);

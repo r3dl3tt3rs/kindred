@@ -127,7 +127,8 @@
   KD.views.today = {
     render: function (main) {
       return Promise.all([KD.workout.loadActive(), KD.library.load(), KD.library.starters(), KD.workout.history(), KD.plans.list(),
-        KD.programs.active(), KD.athlete.get()])
+        KD.programs.active(), KD.athlete.get(),
+        KD.goals.refresh().then(KD.goals.missed).catch(function (e) { console.warn('Goal check failed', e); return []; })])
         .then(function (r) {
           var program = r[5];
           return (program ? KD.programs.state(program) : Promise.resolve(null)).then(function (st) {
@@ -135,7 +136,7 @@
           });
         }).then(function (pair) {
           var r = pair[0], pst = pair[1], gaps = pair[2];
-          var active = r[0], past = r[3], plans = r[4], program = r[5], athlete = r[6];
+          var active = r[0], past = r[3], plans = r[4], program = r[5], athlete = r[6], missed = r[7];
           return Promise.all(r[2].map(function (s) { return KD.plans.find(s.id); })).then(function (starters) {
             // Home leads with the brand; the greeting and date sit under it,
             // quieter, as the opening line of the Today section.
@@ -162,6 +163,9 @@
             main.appendChild(h('div.card.weekcard',
               KD.week.strip({ label: 'This week', monday: KD.week.monday(new Date()), active: KD.week.activeDays(past),
                 planned: KD.programs.marks(pcal), tally: KD.programs.tally(pcal, KD.schedule.monday(Date.now())) })));
+
+            // A goal whose date passed asks for an answer: reset it or close it out.
+            missed.forEach(function (g) { main.appendChild(KD.goalsUI.missedCard(g, { pct: (g.progress || {}).pct })); });
 
             if (program && pst) main.appendChild(programCard(program, pst, gaps));
             else {

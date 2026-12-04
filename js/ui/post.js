@@ -55,16 +55,34 @@
     ];
   }
 
+  /* Goal posts, all made by the database (supabase/017_goal_posts.sql):
+   * set, hit, missed, changed or reset. Honest about a miss, never a lecture. */
+  function day(key) { return key ? KD.util.date(KD.schedule.parse(key).toISOString()) : ''; }
   function goalBody(row) {
     var b = row.body || {};
+    var label = 'Hit a goal', lines = [];
+    if (row.kind === 'goal_set') {
+      label = 'Set a goal';
+      lines.push(b.due_on ? 'By ' + day(b.due_on) : 'No end date');
+    } else if (row.kind === 'goal_missed') {
+      label = 'Missed a goal';
+      if (b.line) lines.push(b.line);
+      lines.push('Date passed ' + day(b.due_on) + (b.pct ? ', ' + Math.round(b.pct * 100) + '% of the way there' : ''));
+    } else if (row.kind === 'goal_update') {
+      label = b.reset ? 'Reset a goal' : 'Changed a goal';
+      if (b.prev_title) lines.push('Was ' + b.prev_title);
+      if (b.reset || b.prev_due) lines.push((b.reset ? 'Back at it. ' : '') + (b.due_on ? 'New date ' + day(b.due_on) : 'No end date now'));
+    } else if (b.line) lines.push(b.line);
+    var bar = row.kind === 'goal_missed' && b.pct ? h('div.gbar', h('span', { style: { width: Math.round(b.pct * 100) + '%' } })) : null;
     return h('div.post-goal', icon(TARGET, 'pg-icon'),
-      h('div.grow', h('div.label', 'Hit a goal'), h('div.post-title', b.title || 'A goal'), b.line ? h('div.sub', b.line) : null));
+      h('div.grow', h('div.label', label), h('div.post-title', b.title || 'A goal'), bar,
+        lines.map(function (l) { return h('div.sub', l); })));
   }
 
   function menu(row, card, opts) {
     var actions;
     var note = row.kind === 'note';
-    if (row.kind === 'goal_hit') {
+    if (/^goal_/.test(row.kind)) {
       actions = [{ id: 'open-goal', label: 'Open goal', fn: function () { KD.nav.go('goal', row.goal_id); } }];
     } else {
       var priv = row.visibility === 'private';
@@ -89,7 +107,7 @@
         } }
       ];
     }
-    KD.sheet({ title: row.kind === 'goal_hit' ? 'Your goal post' : 'Your post', actions: actions.filter(Boolean) });
+    KD.sheet({ title: /^goal_/.test(row.kind) ? 'Your goal post' : 'Your post', actions: actions.filter(Boolean) });
   }
 
   /* A friend card: name, photo, bio, and the stats that were shared.
@@ -153,7 +171,7 @@
 
     var card = h('article.card.post' + (row.visibility === 'private' ? '.private' : ''), { dataset: { post: row.id, kind: row.kind } },
       head,
-      h('div.post-body', row.kind === 'goal_hit' ? goalBody(row) : row.kind === 'note' ? h('p.post-note', row.caption || '') : workoutBody(row, u)),
+      h('div.post-body', /^goal_/.test(row.kind) ? goalBody(row) : row.kind === 'note' ? h('p.post-note', row.caption || '') : workoutBody(row, u)),
       burst,
       h('div.post-actions', heartBtn,
         opts.full ? h('span.pa.static', KD.icons.bubble(), h('span.pa-count', row.comment_count ? String(row.comment_count) : ''))

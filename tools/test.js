@@ -2286,6 +2286,87 @@ async function goals(browser, base) {
   await page.waitForFunction(async () => { await KD.sync.run(); return JSON.parse(localStorage.getItem('fake-server')).tables.goals.length === 2; }, null, { timeout: 8000, polling: 500 }).catch(() => {});
   check(await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.goals.length) === 2, 'Deleting a goal removes it from the server too');
 
+  // Accountability: a missed goal notifies, asks to reset, and posts.
+  console.log('  Missed goals');
+  const mid = await page.evaluate(async () => {
+    const all = await KD.goals.list();
+    const g = all.find((x) => x.kind === 'consistency');
+    const past = KD.schedule.addDays(KD.schedule.key(new Date()), -1);
+    await KD.db.put('goals', Object.assign({}, g, { due_on: past, starts_on: KD.schedule.addDays(past, -14) }));
+    await KD.goals.refresh();
+    return g.id;
+  });
+  check(await page.evaluate((id) => KD.goals.get(id).then((g) => g.status), mid) === 'missed', 'A goal past its date is marked missed');
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#goal-missed-' + mid);
+  check(/Goal date passed/.test(await page.textContent('#goal-missed-' + mid)) && await page.locator('#goal-missed-' + mid + ' .reset-goal').count() === 1,
+    'Home asks: reset the missed goal or close it out');
+  await page.evaluate((id) => document.getElementById('goal-missed-' + id).scrollIntoView({ block: 'center' }), mid);
+  await shot('8-home-missed');
+  await page.evaluate(() => KD.sync.run());
+  await page.waitForFunction(() => !KD.sync.state.syncing);
+  let posts = await page.evaluate((id) => JSON.parse(localStorage.getItem('fake-server')).tables.posts.filter((p) => p.goal_id === id), mid);
+  check(posts.some((p) => p.kind === 'goal_set') && posts.some((p) => p.kind === 'goal_missed'), 'A shared goal posts when set and when missed (' + posts.map((p) => p.kind).join(', ') + ')');
+  await page.evaluate(() => KD.notify.check());
+  const nts = await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.notifications || []);
+  check(nts.filter((n) => n.kind === 'goal_missed' && n.goal_id === mid).length === 1, 'and a notification says the date passed');
+  await page.evaluate(() => KD.notify.check());
+  check((await page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.notifications)).filter((n) => n.kind === 'goal_missed').length === 1, 'only once');
+  await page.goto(base + '/#notifications');
+  await page.waitForSelector('.nt-row[data-kind="goal_missed"]');
+  const ntText = await page.textContent('.nt-row[data-kind="goal_missed"]');
+  check(/Goal date passed/.test(ntText) && /Reset it/.test(ntText) && /was due/.test(ntText), 'The notification asks to reset it (' + ntText.replace(/\s+/g, ' ').trim() + ')');
+  await shot('9-notification');
+  await page.click('.nt-row[data-kind="goal_missed"]');
+  await page.waitForSelector('#goal-missed .reset-goal');
+  await shot('10-goal-missed');
+  await page.click('#goal-missed .reset-goal');
+  await page.waitForSelector('#goal-form');
+  check(/Reset goal/.test(await page.textContent('h1')) && (await page.inputValue('input[name="goal-due"]')) === '', 'Reset starts with no date');
+  check((await page.inputValue('input[name="goal-workouts"]')) === '10', 'and keeps your own target, nothing suggested');
+  await page.click('#save-goal');
+  check(/Pick a new date/.test(await page.textContent('#goal-error')), 'A reset needs a new date');
+  await page.fill('input[name="goal-due"]', KD_FUTURE());
+  await page.click('#save-goal');
+  await page.waitForSelector('#goal-hero');
+  check(await page.evaluate((id) => KD.goals.get(id).then((g) => g.status), mid) === 'active', 'Reset brings the goal back');
+  await page.evaluate(() => KD.sync.run());
+  await page.waitForFunction(() => !KD.sync.state.syncing);
+  posts = await page.evaluate((id) => JSON.parse(localStorage.getItem('fake-server')).tables.posts.filter((p) => p.goal_id === id), mid);
+  const up = posts.find((p) => p.kind === 'goal_update') || { body: {} };
+  check(up.body.reset === true && up.body.due_on === KD_FUTURE(), 'and posts the reset with the new date');
+  await page.goto(base + '/#friends');
+  await page.waitForSelector('.post[data-kind="goal_missed"]');
+  const fm = await page.textContent('.post[data-kind="goal_missed"]');
+  const fu = await page.textContent('.post[data-kind="goal_update"]');
+  check(/Missed a goal/.test(fm) && /Date passed/.test(fm) && /Reset a goal/.test(fu) && /Back at it\. New date/.test(fu), 'The timeline shows the miss and the reset');
+  check(!/—/.test(await page.textContent('body')), 'No em dashes');
+  await shot('11-timeline');
+
+  // A private goal's posts stay private; closing out a miss.
+  await page.evaluate(async (id) => {
+    const g = await KD.goals.get(id);
+    await KD.goals.setVisibility(g, 'private');
+    const g2 = await KD.goals.get(id);
+    await KD.db.put('goals', Object.assign({}, g2, { due_on: KD.schedule.addDays(KD.schedule.key(new Date()), -1) }));
+    await KD.goals.refresh();
+    await KD.sync.run();
+  }, mid);
+  await page.waitForFunction(() => !KD.sync.state.syncing);
+  posts = await page.evaluate((id) => JSON.parse(localStorage.getItem('fake-server')).tables.posts.filter((p) => p.goal_id === id), mid);
+  check(posts.length >= 3 && posts.every((p) => p.visibility === 'private'), 'Making a goal private makes its posts private');
+  await page.goto(base + '/#goal/' + mid);
+  await page.waitForSelector('#goal-missed .close-goal');
+  await page.click('#goal-missed .close-goal');
+  await page.click('.sheet-btn[data-action="confirm"]');
+  await page.waitForFunction((id) => KD.goals.get(id).then((g) => g.status === 'ended'), mid);
+  await page.goto(base + '/#goals');
+  await page.waitForSelector('#goals-ended');
+  check(await page.locator('#goals-ended .goalcard').count() === 1, 'A closed goal is listed under Closed');
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#home-today');
+  check(await page.locator('.goalmissed').count() === 0, 'and Home stops asking');
+
   const sw = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
   check(sw <= 0, 'No horizontal scroll (' + sw + ' px)');
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
@@ -3200,6 +3281,7 @@ async function menu(page, id) {
   await page.waitForFunction(() => !document.getElementById('drawer-wrap'));
 }
 /* New members see the Welcome to Kindred intro after joining; skip it. */
+function KD_FUTURE() { const d = new Date(Date.now() + 40 * 864e5); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 async function skipIntro(p) { await p.waitForSelector('#intro-skip'); await p.click('#intro-skip'); }
 function KD_tab(v) { return v; }
 function KD_round(n) { return Math.round(n * 10) / 10; }
