@@ -84,7 +84,7 @@
       case 'plan': return ['today'];
       case 'program': return a === 'preview' ? ['setup', '6'] : a === 'review' ? ['program'] : ['today'];
       case 'setup': return Number(a) > 1 ? ['setup', String(Number(a) - 1)] : ['today'];
-      case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.pick ? ['workout'] : a ? ['library'] : ['today'];
+      case 'library': return r.query.plan ? ['plan', r.query.plan] : r.query.day ? ['overview', 'program:' + r.query.day] : r.query.pick ? ['workout'] : a ? ['library'] : ['today'];
       case 'workout': return a === 'finish' ? ['workout'] : ['today'];
       case 'history': return a ? ['history'] : ['dashboard'];
       case 'stats': case 'viz': return ['dashboard'];

@@ -36,7 +36,7 @@
       rest_s: spec.rest_s != null ? spec.rest_s : d.restSeconds
     };
     // Program targets ride along so the player can show them.
-    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why', 'change', 'prev_weight'].forEach(function (k) {
+    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why', 'change', 'prev_weight', 'plan_item_id', 'added'].forEach(function (k) {
       if (spec[k] != null) it[k] = spec[k];
     });
     return it;
@@ -93,12 +93,13 @@
       return save(W.current);
     },
 
-    addExercise: function (key, spec) {
+    /* Adds at the end and goes to it (stay: keep the current exercise). */
+    addExercise: function (key, spec, stay) {
       var ex = KD.library.get(key);
       if (!ex || !W.current) return Promise.resolve(null);
       var it = itemFrom(ex, spec);
       W.current.items.push(it);
-      W.current.cursor = W.current.items.length - 1;
+      if (!stay) W.current.cursor = W.current.items.length - 1;
       return save(W.current).then(function () { return it; });
     },
 
@@ -118,6 +119,18 @@
       if (i < 0 || j < 0 || j >= s.items.length) return Promise.resolve();
       var t = s.items[i]; s.items[i] = s.items[j]; s.items[j] = t;
       if (s.cursor === i) s.cursor = j; else if (s.cursor === j) s.cursor = i;
+      return save(s);
+    },
+
+    /* Move an exercise to position j (0 is first). */
+    moveTo: function (itemId, j) {
+      var s = W.current;
+      var i = s.items.findIndex(function (it) { return it.id === itemId; });
+      if (i < 0 || j < 0 || j >= s.items.length || i === j) return Promise.resolve();
+      var cur = s.items[s.cursor];
+      var it = s.items.splice(i, 1)[0];
+      s.items.splice(j, 0, it);
+      s.cursor = Math.max(0, s.items.indexOf(cur));
       return save(s);
     },
 

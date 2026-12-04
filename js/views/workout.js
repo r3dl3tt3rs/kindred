@@ -169,12 +169,14 @@
       })));
       main.appendChild(h('div.progresstext.sub', doneSets + ' of ' + totalSets + ' sets · exercise ' + (s.cursor + 1) + ' of ' + s.items.length));
 
-      // Exercise strip.
+      // Exercise strip. Hold a chip to move that exercise.
       main.appendChild(h('nav.strip', s.items.map(function (it, i) {
         var n = (byItem[it.id] || []).length;
-        return h('button.chip' + (i === s.cursor ? '.on' : '') + (n >= it.sets ? '.done' : ''), {
+        var chip = h('button.chip' + (i === s.cursor ? '.on' : '') + (n >= it.sets ? '.done' : ''), {
           onclick: function () { showSteps = false; KD.workout.patch({ cursor: i }).then(render); }
         }, h('span.cname', it.name), h('span.cnum', n + '/' + it.sets));
+        KD.gestures.longPress(chip, function () { moveSheet(s, i); });
+        return chip;
       })));
 
       var item = s.items[s.cursor] || s.items[0];
@@ -450,7 +452,7 @@
           KD.workout.patch({ cursor: idx + 1 }).then(render);
         } }, 'Skip exercise')
         : null,
-      h('button.link.danger', { onclick: function () { KD.workout.removeItem(item.id).then(render); } }, 'Remove')));
+      h('button.link.danger', { onclick: function () { removeExercise(s, item).then(render); } }, 'Remove')));
 
     if (ex && ex.instructions.length) {
       card.appendChild(h('button.link', { onclick: function () { showSteps = !showSteps; render(); } }, showSteps ? 'Hide steps' : 'How to do it'));
@@ -462,6 +464,37 @@
       right: function () { if (idx > 0) { showSteps = false; KD.workout.patch({ cursor: idx - 1 }).then(render); } }
     });
     return card;
+  }
+
+  /* Move an exercise in the running workout. A program workout's day plan
+   * changes with it (this workout only). */
+  function moveSheet(s, i) {
+    var it = s.items[i], last = s.items.length - 1;
+    function to(j) {
+      KD.programs.ofSession(s).then(function (o) {
+        var ok = o && s.items.every(function (x) { return x.plan_item_id; });
+        if (!ok) return KD.workout.moveTo(it.id, j);
+        var ids = s.items.map(function (x) { return x.plan_item_id; });
+        ids.splice(i, 1); ids.splice(j, 0, it.plan_item_id);
+        return KD.programs.reorder(o.p, o.w, o.d, ids);
+      }).then(render);
+    }
+    KD.sheet({ title: it.name, actions: [
+      i > 0 ? { id: 'first', label: 'Move to the start', fn: function () { to(0); } } : null,
+      i > 0 ? { id: 'earlier', label: 'Move earlier', fn: function () { to(i - 1); } } : null,
+      i < last ? { id: 'later', label: 'Move later', fn: function () { to(i + 1); } } : null,
+      i < last ? { id: 'end', label: 'Move to the end', fn: function () { to(last); } } : null
+    ] });
+  }
+
+  /* Remove an exercise from the running workout (and, for a program workout,
+   * from that day's plan for this workout). */
+  function removeExercise(s, item) {
+    return KD.programs.ofSession(s).then(function (o) {
+      return o && item.plan_item_id ? KD.programs.removeItem(o.p, o.w, o.d, item.plan_item_id) : null;
+    }).then(function () {
+      return s.items.some(function (x) { return x.id === item.id; }) ? KD.workout.removeItem(item.id) : null;
+    });
   }
 
   function footer(sets) {

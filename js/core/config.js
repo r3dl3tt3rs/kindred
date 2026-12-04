@@ -179,6 +179,7 @@
         program_create:  { label: 'Started a program', group: 'Programs' },
         program_advance: { label: 'Moved to the next phase', group: 'Programs' },
         workout_move:    { label: 'Moved a program workout', group: 'Programs' },
+        program_add:     { label: 'Added an exercise to a program workout', group: 'Programs' },
         goal_create:     { label: 'Set a goal', group: 'Goals' },
         goal_hit:        { label: 'Hit a goal', group: 'Goals' },
         goal_reset:      { label: 'Reset a missed goal', group: 'Goals' },

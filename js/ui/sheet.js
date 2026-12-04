@@ -1,5 +1,5 @@
 /* Bottom sheets and a full-screen photo viewer.
- *   KD.sheet({ title, sub, actions: [{ label, danger, fn }] })   action sheet
+ *   KD.sheet({ title, sub, actions: [{ label, danger, fn }], onclose(picked) })   action sheet
  *   KD.viewer(urls, start)                                      photos, full screen
  * Both close with Cancel, a tap outside, Escape, the back button or a swipe down. */
 (function () {
@@ -7,10 +7,12 @@
   var h = KD.h;
   var open = null;
 
-  function close() {
+  /* picked: the action chosen, or nothing when dismissed. */
+  function close(picked) {
     if (!open) return;
     var o = open;
     open = null;
+    if (o.onclose) o.onclose(picked && picked.label ? picked : null);
     o.wrap.classList.add('closing');
     document.removeEventListener('keydown', onKey);
     window.removeEventListener('hashchange', close);
@@ -34,10 +36,10 @@
     });
   }
 
-  function mount(wrap, panel) {
+  function mount(wrap, panel, onclose) {
     close();
     document.body.appendChild(wrap);
-    open = { wrap: wrap };
+    open = { wrap: wrap, onclose: onclose };
     document.addEventListener('keydown', onKey);
     // Navigating away (including swipe or browser back) closes it.
     setTimeout(function () { window.addEventListener('hashchange', close); }, 0);
@@ -53,13 +55,13 @@
       opts.body ? h('div.sheet-body', opts.body) : null,
       h('div.sheet-actions', opts.actions.filter(Boolean).map(function (a) {
         return h('button.sheet-btn' + (a.danger ? '.danger' : ''), { type: 'button', dataset: { action: a.id || '' }, onclick: function () {
-          close();
+          close(a);
           setTimeout(a.fn, 0);
         } }, a.label);
       })),
-      h('button.sheet-btn.cancel', { type: 'button', onclick: close }, 'Cancel'));
+      h('button.sheet-btn.cancel', { type: 'button', onclick: function () { close(); } }, 'Cancel'));
     var wrap = h('div.sheet-wrap', panel);
-    mount(wrap, panel);
+    mount(wrap, panel, opts.onclose);
     var first = panel.querySelector('.sheet-btn');
     if (first && !('ontouchstart' in window)) first.focus();
     return close;

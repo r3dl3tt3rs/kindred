@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell and library so Kindred opens offline.
  * Bump CACHE with KD.VERSION (js/main.js) and version.json. */
-var CACHE = 'kindred-0.27.0';
+var CACHE = 'kindred-0.28.0';
 var IMAGES = 'kindred-images-v1';
 var MAX_IMAGES = 400;
 
@@ -44,6 +44,7 @@ var SHELL = [
   'js/ui/keyboard.js',
   'js/ui/timefield.js',
   'js/ui/sheet.js',
+  'js/ui/dayplan.js',
   'js/ui/drawer.js',
   'js/ui/player.js',
   'js/ui/post.js',
