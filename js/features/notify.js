@@ -5,8 +5,9 @@
  *   KD.notify.unread()          refreshes the badge on the Notifications tab
  *   KD.notify.markRead()        all read (opening the tab does this)
  *   KD.notify.check()           reminders from this phone, after a sync:
- *                               a goal due within a week, a program phase
- *                               done and ready to review. Each is made once
+ *                               a goal due within a week, a goal whose
+ *                               date passed (asks to reset it), a program
+ *                               phase done and ready to review. Each is made once
  *                               (its key), so a new phone does not repeat it.
  * The server makes cheers, comments, replies and "joined with your invite".
  * Settings > Notifications switches kinds off (prefs 'notify'); the server
@@ -95,13 +96,18 @@
       var made = 0;
       var day = today(), soon = KD.schedule.addDays(day, 7);
       var goals = wanted('goals') ? KD.goals.list().then(function (list) {
-        return list.filter(function (g) { return g.status === 'active' && g.due_on && g.due_on >= day && g.due_on <= soon; })
-          .reduce(function (p, g) {
-            return p.then(function () {
-              return add({ kind: 'goal_deadline', goal_id: g.id, key: 'goal_deadline:' + g.id + ':' + g.due_on,
-                data: { title: g.title, due_on: g.due_on } }).then(function (ok) { if (ok) made++; });
-            });
-          }, Promise.resolve());
+        // Due within a week, and missed (date passed in the last 30 days, so
+        // old goals on a new phone stay quiet). Once per goal and date.
+        var since = KD.schedule.addDays(day, -30);
+        return list.filter(function (g) {
+          return g.due_on && ((g.status === 'active' && g.due_on >= day && g.due_on <= soon) || (g.status === 'missed' && g.due_on >= since));
+        }).reduce(function (p, g) {
+          var kind = g.status === 'missed' ? 'goal_missed' : 'goal_deadline';
+          return p.then(function () {
+            return add({ kind: kind, goal_id: g.id, key: kind + ':' + g.id + ':' + g.due_on,
+              data: { title: g.title, due_on: g.due_on } }).then(function (ok) { if (ok) made++; });
+          });
+        }, Promise.resolve());
       }) : Promise.resolve();
       var program = wanted('program') ? KD.programs.active().then(function (p) {
         if (!p) return;

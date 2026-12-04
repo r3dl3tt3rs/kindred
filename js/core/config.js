@@ -62,7 +62,7 @@
       { id: 'cheer', label: 'Cheers', sub: 'Someone cheered your workout or post' },
       { id: 'comment', label: 'Comments', sub: 'On your posts, and replies on posts you commented on' },
       { id: 'joined', label: 'New members', sub: 'Someone joined with your invite' },
-      { id: 'goals', label: 'Goal deadlines', sub: 'A goal is due within a week' },
+      { id: 'goals', label: 'Goal deadlines', sub: 'A goal is due within a week, or its date passed' },
       { id: 'program', label: 'Your program', sub: 'Your next phase is ready to review' }
     ],
 
@@ -181,6 +181,8 @@
         workout_move:    { label: 'Moved a program workout', group: 'Programs' },
         goal_create:     { label: 'Set a goal', group: 'Goals' },
         goal_hit:        { label: 'Hit a goal', group: 'Goals' },
+        goal_reset:      { label: 'Reset a missed goal', group: 'Goals' },
+        goal_close:      { label: 'Closed a missed goal', group: 'Goals' },
         weigh_in:        { label: 'Logged body weight', group: 'Goals' },
         post_workout:    { label: 'Posted a workout', group: 'Friends' },
         post_note:       { label: 'Posted a note', group: 'Friends' },

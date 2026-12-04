@@ -56,7 +56,9 @@
             var i = t.findIndex(function (r) { return r[rk] === row[rk]; });
             var copy = JSON.parse(JSON.stringify(row));
             copy.updated_at = now;
+            var before = i >= 0 ? t[i] : null;
             if (i >= 0) t[i] = copy; else t.push(copy);
+            if (table === 'goals') goalTriggers(s, before, copy);
           });
           save(s);
           return { data: null, error: null };
@@ -81,7 +83,7 @@
           }
           if (table === 'notifications') {
             // Like the policy in supabase/012_notifications.sql: your phone adds only its own kinds, once per key.
-            if (q.rows.some(function (row) { return row.user_id !== me() || ['goal_deadline', 'phase_ready'].indexOf(row.kind) < 0 || !row.key; })) {
+            if (q.rows.some(function (row) { return row.user_id !== me() || ['goal_deadline', 'goal_missed', 'phase_ready'].indexOf(row.kind) < 0 || !row.key; })) {
               return err('new row violates row-level security policy for table "notifications"', '42501');
             }
             if (q.rows.some(function (row) { return t.some(function (r) { return r.user_id === row.user_id && r.key === row.key; }); })) {
@@ -122,6 +124,9 @@
           if (table === 'likes') t.filter(match).forEach(function (l) {
             s.tables.notifications = (s.tables.notifications || []).filter(function (n) { return !(n.kind === 'cheer' && n.post_id === l.post_id && n.actor_id === l.user_id); });
           });
+          if (table === 'goals') t.filter(match).forEach(function (g) {   // posts.goal_id on delete cascade
+            s.tables.posts = (s.tables.posts || []).filter(function (p) { return p.goal_id !== g.id; });
+          });
           if (table === 'comments' || table === 'posts') t.filter(match).forEach(function (x) {
             s.tables.notifications = (s.tables.notifications || []).filter(function (n) { return n[table === 'posts' ? 'post_id' : 'comment_id'] !== x.id; });
           });
@@ -149,6 +154,43 @@
      * members when it is shared and its author's profile is not private. */
     function me() { var x = session(); return x ? x.user.id : null; }
     function uuid() { return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, function () { return (Math.random() * 16 | 0).toString(16); }); }
+
+    /* Like the goal triggers in supabase/008_goals.sql and 017_goal_posts.sql:
+     * a goal posts when set, hit, missed, changed or reset. */
+    var postClock = 0;
+    function stamp() { postClock = Math.max(Date.now(), postClock + 1); return new Date(postClock).toISOString(); }
+    function goalTriggers(s, old, g) {
+      var posts = s.tables.posts = s.tables.posts || [];
+      var pub = g.public || {};
+      var b = { title: g.title, kind: g.kind, line: pub.line || '', pct: typeof pub.pct === 'number' ? pub.pct : 0, due_on: g.due_on || null };
+      var add = function (kind, body, at) { posts.push({ id: uuid(), user_id: g.owner_id, kind: kind, goal_id: g.id, session_id: null, caption: null, body: body, visibility: g.visibility || 'members', created_at: at || stamp() }); };
+      // goal_hit (file 8)
+      var hit = posts.filter(function (p) { return p.goal_id === g.id && p.kind === 'goal_hit'; })[0];
+      if (g.status === 'achieved') {
+        var hb = { title: g.title, kind: g.kind, line: pub.line || '' };
+        if (hit) { hit.body = hb; hit.visibility = g.visibility; } else add('goal_hit', hb, g.achieved_at || stamp());
+      } else if (hit) posts.splice(posts.indexOf(hit), 1);
+      if (!old) {
+        if (g.status === 'active' || g.status === 'missed') add('goal_set', b, g.created_at || stamp());
+        if (g.status === 'missed') add('goal_missed', b);
+        return;
+      }
+      if (g.visibility !== old.visibility) posts.forEach(function (p) { if (p.goal_id === g.id && p.kind !== 'goal_hit') p.visibility = g.visibility; });
+      if (g.status === 'missed' && old.status !== 'missed') {
+        if (!posts.some(function (p) { return p.goal_id === g.id && p.kind === 'goal_missed' && p.body.due_on === g.due_on; })) add('goal_missed', b);
+      } else if (g.status === 'active' && (old.status === 'missed' || g.title !== old.title || (g.due_on || null) !== (old.due_on || null))) {
+        var prev = posts.filter(function (p) { return p.goal_id === g.id; }).sort(function (a, c) { return a.created_at < c.created_at ? 1 : -1; })[0];
+        var tChanged = g.title !== old.title, dChanged = (g.due_on || null) !== (old.due_on || null);
+        if (old.status !== 'missed' && prev && (prev.kind === 'goal_set' || prev.kind === 'goal_update') && Date.now() - Date.parse(prev.created_at) < 864e5) {
+          var keep = prev.kind === 'goal_set' ? {} : { prev_title: prev.body.prev_title || (tChanged ? old.title : undefined),
+            prev_due: prev.body.prev_due || (dChanged ? old.due_on : undefined), reset: prev.body.reset };
+          prev.body = JSON.parse(JSON.stringify(Object.assign({}, b, keep)));
+        } else {
+          add('goal_update', JSON.parse(JSON.stringify(Object.assign({}, b, { prev_title: tChanged ? old.title : undefined,
+            prev_due: dChanged ? old.due_on : undefined, reset: old.status === 'missed' ? true : undefined }))));
+        }
+      }
+    }
 
     /* Like supabase/012_notifications.sql: the switches, the triggers and the list. */
     function wanted(s, uid, what) {
@@ -248,7 +290,7 @@
       }).sort(function (a, b) { return a.created_at < b.created_at ? 1 : a.created_at > b.created_at ? -1 : a.id < b.id ? 1 : -1; });
       rows = rows.slice(0, Math.min(Math.max(args.page_size || 30, 1), 100)).map(function (n) {
         var a = profs[n.actor_id] || {}, p = posts[n.post_id], c = comments[n.comment_id];
-        var line = p ? (p.kind === 'workout' ? (p.body || {}).name : p.kind === 'goal_hit' ? (p.body || {}).title : p.caption) : null;
+        var line = p ? (p.kind === 'workout' ? (p.body || {}).name : /^goal_/.test(p.kind) ? (p.body || {}).title : p.caption) : null;
         return { id: n.id, kind: n.kind, created_at: n.created_at, read_at: n.read_at, actor_id: n.actor_id,
           actor_name: a.display_name || null, actor_handle: a.handle || null, actor_avatar: a.avatar_path || null,
           post_id: n.post_id, post_kind: p ? p.kind : null, post_line: line ? String(line).slice(0, 80) : null,

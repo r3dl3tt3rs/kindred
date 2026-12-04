@@ -11,11 +11,12 @@
   var C = KD.cloud;
 
   var ICON = {
+    goal_missed: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm-1 3h2v6h-2zm0 8h2v2h-2z',
     goal_deadline: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 2a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10zm0 2a3 3 0 1 1 0 6 3 3 0 0 1 0-6z',
     phase_ready: 'M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2zM5 9v10h14V9zm5.6 8.2L7.4 14l1.4-1.4 1.8 1.8 4.6-4.6 1.4 1.4z'
   };
 
-  function what(kind) { return kind === 'workout' ? 'workout' : kind === 'goal_hit' ? 'goal' : 'post'; }
+  function what(kind) { return kind === 'workout' ? 'workout' : /^goal_/.test(kind) ? 'goal post' : 'post'; }
   function quote(s) { return s ? '“' + s + '”' : ''; }
   function day(k) { return KD.schedule.parse(k).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }); }
 
@@ -48,6 +49,8 @@
       case 'joined': return { who: who, text: ' joined Kindred with your invite. Say hi.', line: r.actor_handle ? '@' + r.actor_handle : '', href: '#person/' + r.actor_id };
       case 'goal_deadline': var dw = d.due_on ? KD.goalRules.dueWords(d.due_on, KD.schedule.key(new Date())) : { lead: 'Goal due soon', rest: '. Time to push.' };
         return { who: dw.lead, text: dw.rest, line: (d.title || 'Your goal') + (d.due_on ? ', due ' + day(d.due_on) : ''), href: r.goal_id ? '#goal/' + r.goal_id : '#goals' };
+      case 'goal_missed': return { who: 'Goal date passed', text: '. Reset it with a new date, or close it out.',
+        line: (d.title || 'Your goal') + (d.due_on ? ', was due ' + day(d.due_on) : ''), href: r.goal_id ? '#goal/' + r.goal_id : '#goals' };
       case 'phase_ready': return { who: (d.phase || 'Your phase') + ' is done.', text: ' Your next phase is ready to review.', line: d.program || '', href: '#program/review' };
       default: return { who: who, text: '', line: '', href: '#notifications' };
     }

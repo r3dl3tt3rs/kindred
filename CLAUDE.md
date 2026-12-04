@@ -156,8 +156,15 @@ until then everything is local on the device.
   prefill a target (the owner's rule); show the person's own numbers only.
   Goals are shared with members by default and can be private. Friends read
   only `member_goals` (title, `public` { pct, line }); body weight goals share
-  the change, never the weight. A hit shared goal becomes a `goal_hit` post
-  made by a database trigger; `likes` are the cheers.
+  the change, never the weight. Accountability: database triggers post a
+  goal when it is set (`goal_set`), hit (`goal_hit`), missed (`goal_missed`,
+  once per date) or changed and reset (`goal_update`; edits within a day
+  make one post), all following the goal's shared or private switch
+  (`supabase/017_goal_posts.sql`). A missed goal asks for an answer on Home,
+  on the goal and in a `goal_missed` notification: Reset goal
+  (`#goal/<id>?reset=1`, a new date required, target kept or changed by the
+  person) or Close it out (status `ended`, listed under Closed). The client
+  never offers to remove a goal post; `likes` are the cheers.
 - Timeline (`js/features/social.js`, cards in `js/ui/post.js`, body rules in
   `js/logic/posts.js`, SQL in `supabase/009_timeline.sql`): posts are
   workouts (post id = session id; body is a summary, never notes, effort,
@@ -174,7 +181,7 @@ until then everything is local on the device.
   SQL `supabase/012_notifications.sql`): rows in `notifications`, readable
   only by the person they are for (admins too). The database makes cheers,
   comments, replies and "joined with your invite" with triggers; the phone
-  adds only its own reminders (`goal_deadline`, `phase_ready`) once per
+  adds only its own reminders (`goal_deadline`, `goal_missed`, `phase_ready`) once per
   `key`, after a sync (`KD.notify.check`). Time-based copy is exact and
   worked out when shown (`KD.goalRules.dueWords`: "2 days left", "Due
   tomorrow"), never rounded to a week. Read through `my_notifications()`

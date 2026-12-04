@@ -1092,6 +1092,17 @@ html, body { overflow-x: clip; }
 .post-ex .badge { font-size: 10px; padding: 2px 6px; }
 .post-goal { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: var(--accent-soft); }
 .post-goal .pg-icon { width: 36px; height: 36px; flex: none; fill: var(--accent); }
+.post-goal .gbar { margin: 8px 0 4px; }
+.post-goal .sub + .sub { margin-top: 2px; }
+.post.card[data-kind="goal_missed"] .post-goal, .post.card[data-kind="goal_update"] .post-goal { background: var(--surface-2); }
+.post.card[data-kind="goal_missed"] .post-goal .pg-icon { fill: var(--muted); }
+/* A goal whose date passed: reset it or close it out. */
+.goalmissed { border-color: var(--accent); }
+.goalmissed .label { color: var(--accent); }
+.goalmissed .title { font-weight: 800; margin-bottom: 2px; }
+.goalmissed p { margin: 6px 0; }
+.gm-actions { gap: 10px; margin-top: 10px; flex-wrap: wrap; }
+.gm-actions .btn { flex: 1 1 140px; justify-content: center; }
 .post-actions { display: flex; gap: 4px; margin-top: 6px; border-top: 1px solid var(--line); padding-top: 4px; }
 .pa { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--muted); font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
 .pa svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
