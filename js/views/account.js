@@ -5,11 +5,10 @@
   var h = KD.h;
   var C = KD.cloud;
   var pendingEmail = '';   // email a code was sent to (kept across re-renders)
-  var INVITE_KEY = 'kindred-invite';
 
-  /* An invite code from a join link, kept until it is used. */
-  function savedInvite() { try { return localStorage.getItem(INVITE_KEY) || ''; } catch (e) { return ''; } }
-  function keepInvite(code) { try { if (code) localStorage.setItem(INVITE_KEY, code); else localStorage.removeItem(INVITE_KEY); } catch (e) {} }
+  /* An invite code from a join link, kept until it is used (KD.cloud). */
+  function savedInvite() { return C.savedInvite(); }
+  function keepInvite(code) { C.keepInvite(code); }
 
   function errorBox() { return h('p.error', { role: 'alert', hidden: true }); }
   function showError(box, e) { box.hidden = false; box.textContent = (e && e.message) || String(e); }
@@ -34,31 +33,41 @@
       }, 'Email me a code');
       email.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send.click(); } });
       main.appendChild(h('section.form',
-        savedInvite() ? h('p.notice#invited', 'You have been invited to Kindred. Sign in with your email first; your invite code is saved for the next step.') : null,
-        h('p', 'Sign in to back up your workouts and train with your friends. We email you a sign-in link. No password.'),
+        savedInvite() ? h('p.notice#invited', 'You\u2019re invited. Sign in with your email first; your invite code is saved for the next step.') : null,
+        h('p', 'Sign in to back up your workouts and train with your tribe. We email you a code to type in. No password.'),
         h('label', 'Email', email), err, send));
       return;
     }
-    var code = h('textarea.text#code-or-link', { name: 'code', rows: 2, autocomplete: 'one-time-code', autocapitalize: 'off', spellcheck: false,
-      placeholder: 'Paste the link, or type the code', 'aria-label': 'Link or code from the email' });
+    // The code from the email (6 to 10 digits). A sign-in link pasted from an
+    // older email still works.
+    var code = h('input.text.otp#code-or-link', { type: 'text', name: 'code', inputMode: 'numeric', autocomplete: 'one-time-code',
+      autocapitalize: 'off', spellcheck: false, placeholder: 'Code from the email', 'aria-label': 'Code from the email' });
     var go = h('button.btn.primary.big.wide#verify-code', {
       onclick: function () {
         var v = code.value.trim();
         var isLink = /https?:\/\//.test(v);
-        if (!isLink && !/^\d{6,10}$/.test(v.replace(/\s+/g, ''))) return showError(err, 'Paste the link from the email, or type the code.');
+        if (!isLink && !/^\d{6,10}$/.test(v.replace(/\s+/g, ''))) return showError(err, 'Type the code from the email: just the numbers.');
         busy(go, true, 'Checking...');
         (isLink ? C.verifyLink(v) : C.verifyCode(pendingEmail, v)).then(function () { pendingEmail = ''; KD.nav.refresh(); },
-          function (e) { busy(go, false, 'Sign in'); showError(err, e); });
+          function (e) {
+            busy(go, false, 'Sign in');
+            showError(err, /expired|invalid/i.test(e && e.message) && !isLink ? 'That code did not work. It may have expired: tap Send a new code.' : e);
+          });
       }
     }, 'Sign in');
-    code.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); go.click(); } });
+    code.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); go.click(); } });
+    var again = h('button.link#resend-code', { onclick: function () {
+      again.disabled = true;
+      C.sendCode(pendingEmail).then(function () { again.textContent = 'New code sent'; KD.toast('New code sent'); },
+        function (e) { again.disabled = false; showError(err, /rate|seconds|security/i.test(e.message) ? 'Wait a minute, then try again.' : e); });
+    } }, 'Send a new code');
     main.appendChild(h('section.form',
-      h('p', 'We sent an email to ', h('strong', pendingEmail), '. It can take a minute; check spam too.'),
-      h('ol.steps.tight',
-        h('li', 'In the email, press and hold the sign-in link and tap ', h('strong', 'Copy'), '. Do not open it: that uses it up in Safari.'),
-        h('li', 'Paste it below and tap Sign in.')),
-      h('label', 'Link or code from the email', code), err, go,
+      h('p', 'We emailed a code to ', h('strong', pendingEmail), '.'),
+      h('p.hint#spam-hint', 'It can take a minute. Not there? Check spam or junk for an email from Kindred.'),
+      h('label', 'Code from the email', code), err, go,
+      again,
       h('button.link', { onclick: function () { pendingEmail = ''; KD.nav.refresh(); } }, 'Use a different email')));
+    setTimeout(function () { try { code.focus(); } catch (e) {} }, 50);
   }
 
   /* Download, sign out, delete: the account's own controls. */
@@ -118,13 +127,26 @@
           function (e) { busy(join, false, 'Join'); showError(err, e); });
       }
     }, 'Join');
+    // Pasting the whole invite text (or the link) keeps just the code.
+    invite.addEventListener('input', function () {
+      var c = C.findInvite(invite.value);
+      if (c && c !== invite.value) invite.value = c;
+    });
+    var paste = navigator.clipboard && navigator.clipboard.readText ? h('button.btn.small#paste-invite', { type: 'button', onclick: function () {
+      navigator.clipboard.readText().then(function (t) {
+        var c = C.findInvite(t);
+        if (!c) return showError(err, 'No invite code on the clipboard. Copy it from the invite text, then try again.');
+        invite.value = c; err.hidden = true;
+        if (!name.value.trim()) name.focus();
+      }, function () { showError(err, 'Paste the invite code into the box instead.'); });
+    } }, 'Paste') : null;
     [invite, name].forEach(function (el) { el.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); join.click(); } }); });
     main.appendChild(h('section.form',
       h('p', 'Signed in as ', h('strong', C.maskEmail(C.state.user.email) || 'you'), '. Kindred is invite only.'),
-      h('p#drop-code', 'Got a code from a friend? Drop it here. It is not the code from the sign-in email.'),
+      h('p#drop-code', savedInvite() ? 'Your invite code is filled in. Add your name and you\u2019re in.' : 'Drop in the invite code from your friend\u2019s text (it starts with kindred-). It is not the code from the sign-in email.'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
       h('p.hint#join-usage-note', 'Kindred records how the app is used, to make it better. Never what you write.'),
-      h('label', 'Invite code', invite), h('label', 'Your name', name), err, join,
+      h('label', 'Invite code', h('div.row.invite-field', invite, paste)), h('label', 'Your name', name), err, join,
       h('button.link', { onclick: signOut }, 'Sign out'),
       h('button.link#delete-account', { onclick: function (e) { deleteAccount(e.currentTarget); } }, 'Delete my sign-in')));
   }

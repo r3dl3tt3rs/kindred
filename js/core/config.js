@@ -147,6 +147,17 @@
     },
     // What an admin can invite someone to, default first.
     inviteLevels: ['member', 'ambassador'],
+    // The invite text Send puts in Messages (js/views/invites.js): this, the
+    // code, the steps numbered, then the link. Keep it short.
+    inviteText: {
+      intro: 'Join me on Kindred, our workout app.',
+      code: 'Your invite code:',
+      steps: [
+        'Tap the link below and open it in Chrome',
+        'Add it to your home screen (iPhone: Share icon, then Add to Home Screen. Android: \u22ee menu, then Add to Home screen)',
+        'Open Kindred from your home screen and sign in with your email'
+      ]
+    },
 
     // Usage tracking (js/features/usage.js, supabase/010_usage.sql) and the
     // admin Insights screen (js/views/insights.js). Behavior only, never
@@ -162,6 +173,7 @@
       { id: 'goals', label: 'Goals', href: '#goals' },
       { id: 'program', label: 'Your program', href: '#program' },
       { id: 'invites', label: 'Invite friends', href: '#invites', invite: true },
+      { id: 'members', label: 'Members', href: '#members', admin: true },
       { id: 'insights', label: 'Insights', href: '#insights', admin: true },
       { id: 'settings', label: 'Settings', href: '#settings', foot: true }
     ],
@@ -192,6 +204,7 @@
         cheer:           { label: 'Cheered a post', group: 'Friends' },
         comment:         { label: 'Commented', group: 'Friends' },
         invite_create:   { label: 'Made an invite', group: 'Friends' },
+        invite_text:     { label: 'Texted an invite', group: 'Friends' },
         profile_edit:    { label: 'Edited their profile', group: 'Profile' },
         photo_set:       { label: 'Changed their photo', group: 'Profile' },
         setting_change:  { label: 'Changed a setting', group: 'Profile' },
@@ -211,6 +224,7 @@
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',
         program: 'Your program', setup: 'Setup questions', answers: 'Setup answers', day: 'A day', goals: 'Goals', goal: 'A goal',
+        join: 'Invite landing page', members: 'Members',
         post: 'A post', person: 'A member', insights: 'Insights', 'insights/person': 'Insights: a member', drill: 'Insights: details'
       },
       visitGapMinutes: 30,   // away this long, and the next open is a new visit

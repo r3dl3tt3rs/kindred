@@ -1,7 +1,8 @@
-/* Invites: admins and Ambassadors make single-use invite codes and share a
- * join link.
+/* Invites: admins and Ambassadors make single-use invite codes and text
+ * them from their own phone (an sms: link opens Messages, nothing is sent by
+ * Kindred, so it is free).
  *   #invites
- * The link opens Account with the code filled in (#account?invite=<code>).
+ * The link opens the invite landing page (#join?invite=<code>, js/views/join.js).
  * Admins pick what the invite makes the person (KD.config.accessLevels) and see
  * who can invite; Ambassadors never see a level, only their own invites. */
 (function () {
@@ -10,9 +11,31 @@
   var C = KD.cloud;
   var U = KD.util;
 
+  /* The invite text: short, with the three steps and the code (on iPhone the
+   * home screen app cannot see the code the browser saved, so it is here to
+   * copy too). Words live in KD.config.inviteText. */
   function message(code) {
-    return 'Join me on Kindred, our workout app. Open this link, sign in with your email, and your invite code '
-      + code + ' is filled in for you: ' + C.inviteLink(code);
+    var T = KD.config.inviteText;
+    return T.intro + ' ' + T.code + ' ' + code + '\n'
+      + T.steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n')
+      + '\n' + C.inviteLink(code);
+  }
+
+  /* A phone number as Messages wants it: digits, with a leading + kept. */
+  function cleanPhone(v) {
+    var t = String(v || '').trim();
+    var d = t.replace(/\D/g, '');
+    return d ? (t.charAt(0) === '+' ? '+' : '') + d : '';
+  }
+
+  /* Messages with the number and the invite text filled in. Nothing is sent
+   * by Kindred: the text goes from the admin's own phone, so it is free. */
+  function smsUrl(phone, code) {
+    return 'sms:' + (phone || '') + '?&body=' + encodeURIComponent(message(code));
+  }
+  function text(phone, code) {
+    KD.usage && KD.usage.track('invite_text');
+    KD.views.invites.open(smsUrl(phone, code));
   }
 
   /* Share sheet where there is one (phones), else copy to the clipboard. */
@@ -35,7 +58,7 @@
   function status(r) {
     if (r.used_by) return { cls: '.joined', text: 'Joined' + (r.joined_name ? ': ' + r.joined_name : '') + (r.used_at ? ' · ' + U.date(r.used_at) : '') };
     if (r.expires_at && Date.parse(r.expires_at) < Date.now()) return { cls: '.expired', text: 'Expired ' + U.date(r.expires_at) };
-    return { cls: '.waiting', text: 'Waiting' + (r.expires_at ? ' · valid until ' + U.date(r.expires_at) : '') };
+    return { cls: '.waiting', text: 'Sent, not joined yet' + (r.expires_at ? ' · valid until ' + U.date(r.expires_at) : '') };
   }
 
   /* Admins: everyone who can invite, each opening their profile, where an
@@ -55,6 +78,8 @@
   }
 
   KD.views.invites = {
+    /* Opens Messages (tests swap this out). */
+    open: function (url) { location.href = url; },
     render: function (main) {
       main.appendChild(h('header.page', h('a.back', { href: '#account' }, 'Account'), h('h1', 'Invite friends')));
       if (!C.canInvite()) {
@@ -84,52 +109,84 @@
         picker = h('div.invite-as', h('div.label', 'Invite as'), seg, levelHint);
       }
       var err = h('p.error', { role: 'alert', hidden: true });
-      var note = h('input.text', { type: 'text', name: 'invite-note', maxLength: 60, placeholder: 'Who is it for? (only you see this)', 'aria-label': 'Who is it for' });
-      var make = h('button.btn.primary.big.wide#make-invite', {
+      var phone = h('input.text#invite-phone', { type: 'tel', name: 'invite-phone', autocomplete: 'tel', inputMode: 'tel', placeholder: 'Their mobile number', 'aria-label': 'Their mobile number' });
+      var note = h('input.text', { type: 'text', name: 'invite-note', maxLength: 60, placeholder: 'Their name (only you see this)', 'aria-label': 'Who is it for' });
+      var ready = h('div#invite-ready');
+      function create(then) {
+        err.hidden = true;
+        var who = note.value.trim();
+        var num = cleanPhone(phone.value);
+        return C.createInvite(who || (num ? 'Texted to \u2022\u2022' + num.slice(-4) : ''), level).then(function (row) {
+          note.value = '';
+          phone.value = '';
+          return then(row, num);
+        }, function (e) { err.hidden = false; err.textContent = e.message; });
+      }
+      var send = h('button.btn.primary.big.wide#send-invite', {
         onclick: function () {
-          err.hidden = true;
-          make.disabled = true;
-          C.createInvite(note.value, level).then(function (row) {
-            note.value = '';
-            make.disabled = false;
-            return share(row.code).then(function () { KD.nav.refresh(); });
-          }, function (e) { make.disabled = false; err.hidden = false; err.textContent = e.message; });
+          if (cleanPhone(phone.value).replace('+', '').length < 7) { err.hidden = false; err.textContent = 'Enter their mobile number.'; return; }
+          send.disabled = true;
+          create(function (row, num) {
+            send.disabled = false;
+            // If Messages did not open (some browsers want a fresh tap), this button does it.
+            ready.textContent = '';
+            ready.appendChild(h('div.notice', h('div', 'Invite ready. Messages opens with the text filled in; tap send there.'),
+              h('button.btn.small#open-messages', { type: 'button', onclick: function () { text(num, row.code); } }, 'Open Messages')));
+            text(num, row.code);
+            loadList();
+          }).then(function () { send.disabled = false; });
         }
-      }, 'Make an invite');
+      }, 'Send invite');
+      var make = h('button.link#make-invite', {
+        onclick: function () {
+          make.disabled = true;
+          create(function (row) {
+            return share(row.code).then(function () { KD.nav.refresh(); });
+          }).then(function () { make.disabled = false; });
+        }
+      }, 'Or make a link to share another way');
       main.appendChild(h('section.form',
-        h('p.sub', 'Each invite works once, for one person, for ' + KD.config.inviteDays + ' days. Kindred makes a code and a link you can text. Your friend opens the link, signs in with their email, and joins.'),
-        h('label', 'Who is it for', note), picker, err, make));
+        h('p.sub', 'Each invite works once, for one person, for ' + KD.config.inviteDays + ' days. Send opens Messages on your phone with the invite and three short steps filled in. It goes from your number, so it costs nothing.'),
+        h('label', 'Their mobile number', phone),
+        h('label', 'Who is it for', note), picker, err, send, ready, make));
 
       var list = h('section#invite-list', h('p.sub', 'Loading invites...'));
       main.appendChild(list);
-      return C.listInvites().then(function (rows) {
-        list.textContent = '';
-        list.appendChild(h('h3', 'Your invites'));
-        if (!rows.length) { list.appendChild(h('p.hint', 'No invites yet.')); return; }
-        rows.forEach(function (r) {
-          var st = status(r);
-          var open = !r.used_by && st.cls === '.waiting';
-          var armed = false;
-          var cancel = open ? h('button.link.danger', { type: 'button', onclick: function () {
-            if (!armed) { armed = true; cancel.textContent = 'Tap again to cancel'; return; }
-            C.cancelInvite(r.code).then(function () { KD.toast('Invite cancelled'); KD.nav.refresh(); }, function (e) { KD.toast(e.message); });
-          } }, 'Cancel') : null;
-          list.appendChild(h('div.card.invite' + st.cls, { dataset: { code: r.code } },
-            h('div.row', h('div.grow',
-              h('div.title', r.note || (r.role === 'admin' ? 'Admin invite' : 'Invite')),
-              h('div.sub', st.text),
-              admin && r.role !== 'admin' ? h('span.tag.level', (L[r.level] || L.member).label) : null,
-              admin && r.made_by ? h('div.small.muted.madeby', 'Made by ' + r.made_by) : null),
-              open ? h('button.btn.small.share', { type: 'button', onclick: function () { share(r.code); } }, 'Share') : null),
-            h('div.code', r.code),
-            open ? h('div.small.linktext', C.inviteLink(r.code)) : null,
-            cancel));
+      var who = admin ? h('div#inviters-box') : null;
+      if (who) main.appendChild(who);
+      function loadList() {
+        return C.listInvites().then(function (rows) {
+          list.textContent = '';
+          list.appendChild(h('h3', 'Your invites'));
+          if (!rows.length) { list.appendChild(h('p.hint', 'No invites yet.')); return; }
+          rows.forEach(function (r) {
+            var st = status(r);
+            var open = !r.used_by && st.cls === '.waiting';
+            var armed = false;
+            var cancel = open ? h('button.link.danger', { type: 'button', onclick: function () {
+              if (!armed) { armed = true; cancel.textContent = 'Tap again to cancel'; return; }
+              C.cancelInvite(r.code).then(function () { KD.toast('Invite cancelled'); KD.nav.refresh(); }, function (e) { KD.toast(e.message); });
+            } }, 'Cancel') : null;
+            list.appendChild(h('div.card.invite' + st.cls, { dataset: { code: r.code } },
+              h('div.row', h('div.grow',
+                h('div.title', r.note || (r.role === 'admin' ? 'Admin invite' : 'Invite')),
+                h('div.sub', st.text),
+                admin && r.role !== 'admin' ? h('span.tag.level', (L[r.level] || L.member).label) : null,
+                admin && r.made_by ? h('div.small.muted.madeby', 'Made by ' + r.made_by) : null),
+                open ? h('div.invite-acts',
+                  h('button.btn.small.text-invite', { type: 'button', onclick: function () { text('', r.code); } }, 'Text'),
+                  h('button.btn.small.share', { type: 'button', onclick: function () { share(r.code); } }, 'Share')) : null),
+              h('div.code', r.code),
+              open ? h('div.small.linktext', C.inviteLink(r.code)) : null,
+              cancel));
+          });
+          if (admin) { who.textContent = ''; return inviters(who); }
+        }, function (e) {
+          list.textContent = '';
+          list.appendChild(h('p.error', e.message));
         });
-        if (admin) return inviters(main);
-      }, function (e) {
-        list.textContent = '';
-        list.appendChild(h('p.error', e.message));
-      });
+      }
+      return loadList();
     }
   };
 })();

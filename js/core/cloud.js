@@ -1,9 +1,10 @@
 /* Supabase connection: sign-in and profile.
  *
- * Sign-in is by email. Tapping the emailed link on an iPhone opens Safari,
- * not the installed app, so the app also accepts the link pasted in (it
- * reads the one-time token from it) or a 6-digit code, when the project's
- * email template includes {{ .Token }} (needs custom SMTP on the free plan).
+ * Sign-in is by email: the email carries a one-time code ({{ .Token }}, 6 to
+ * 10 digits, set in the Supabase dashboard) that the person types into the
+ * app. A code works in the installed app, where a tapped link would sign in
+ * the browser instead (on iPhone the two keep separate storage). Older
+ * emails had a link; the app still accepts it pasted in.
  *
  * Privacy: the email address is only for signing in. It lives in Supabase
  * auth, which other members can never read, and the app shows it only to its
@@ -18,6 +19,7 @@
   var client = null;
   var listeners = [];
   var signed = {};   // avatar path -> { url, until }
+  var INVITE_KEY = 'kindred-invite';
 
   function factory() {
     // Tests swap in a fake client; the app uses the vendored supabase-js.
@@ -208,8 +210,52 @@
     canInvite: function () { return C.isMember() && (C.isAdmin() || C.state.canInvite === true); },
 
     /* Invites */
+    /* Opens the invite landing page (js/views/join.js). Older links went
+     * straight to #account?invite=, which still works. */
     inviteLink: function (code) {
-      return location.origin + location.pathname + '#account?invite=' + encodeURIComponent(code);
+      return location.origin + location.pathname + '#join?invite=' + encodeURIComponent(code);
+    },
+
+    /* An invite code from a join link, kept on this device until it is used.
+     * On iPhone the home screen app does not share storage with the browser,
+     * so the landing page also shows the code to copy (js/views/join.js). */
+    savedInvite: function () { try { return localStorage.getItem(INVITE_KEY) || ''; } catch (e) { return ''; } },
+    keepInvite: function (code) {
+      try { if (code) localStorage.setItem(INVITE_KEY, String(code).trim().slice(0, 60)); else localStorage.removeItem(INVITE_KEY); } catch (e) {}
+    },
+    /* The invite code in pasted text: the whole invite message, the link or
+     * the code alone. '' when there is none. */
+    findInvite: function (text) {
+      var t = String(text || '');
+      var m = t.match(/invite=([^&\s#]+)/) || t.match(/\bkindred-[a-z0-9]{6,12}\b/i);
+      var c = m ? m[1] || m[0] : t.trim();
+      try { c = decodeURIComponent(c).trim(); } catch (e) { c = c.trim(); }
+      if (/^kindred-/i.test(c)) c = c.toLowerCase();   // codes are lower case; phones capitalise
+      return /^\S{4,60}$/.test(c) && !/^https?:/i.test(c) ? c : '';
+    },
+
+    /* What the landing page may know before sign-in: { status: 'open' |
+     * 'used' | 'expired' | 'unknown', from: inviter's first name }, or null
+     * when it cannot tell (offline, or supabase/019_onboarding.sql not run). */
+    invitePreview: function (code) {
+      var sb = C.client();
+      if (!sb || !code) return Promise.resolve(null);
+      return sb.rpc('invite_preview', { invite_code: code }).then(function (res) {
+        return res && !res.error && res.data ? res.data : null;
+      }, function () { return null; });
+    },
+
+    /* Admin Members list, newest first, a page at a time (cursor: the last
+     * row's joined and id). Rows: { id, name, avatar_path, level, joined,
+     * last_seen, visits, seconds, workouts, invited_by, disabled }. */
+    members: function (cursor, size) {
+      if (!C.isAdmin()) return Promise.reject(new Error('Admins only.'));
+      return C.client().rpc('admin_members', { before_at: cursor ? cursor.joined : null, before_id: cursor ? cursor.id : null, page_size: size || 50 }).then(function (res) {
+        if (res && res.error && /schema cache|PGRST202|admin_members/.test(res.error.message + ' ' + res.error.code)) {
+          throw new Error('Members needs the latest database update: run supabase/019_onboarding.sql.');
+        }
+        return fail(res) || [];
+      });
     },
 
     /* A new single-use code that lasts 30 days. note: who it is for.

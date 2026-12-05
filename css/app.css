@@ -1429,3 +1429,41 @@ body.drawer-open { overflow: hidden; }
 .dayedit-actions .btn { margin-top: 0; }
 .chg.added { background: var(--accent-soft); color: var(--accent); margin-left: 4px; }
 .dayedit .more { border: 0; background: none; }
+
+/* Invite landing page (js/views/join.js): full screen, no tabs. */
+body[data-view="join"] #tabs, body[data-view="join"] #mini-player { display: none; }
+.join { max-width: 520px; margin: 0 auto; padding: 8px 4px 32px; }
+.join-head { font-size: 28px; line-height: 1.15; font-weight: 850; letter-spacing: -.02em; margin: 18px 0 6px; text-align: center; }
+.join-sub { color: var(--muted); font-size: 17px; line-height: 1.4; text-align: center; margin: 0 0 14px; }
+.join-steps { list-style: none; padding: 0; margin: 16px 0; display: flex; flex-direction: column; gap: 12px; }
+.join-step { display: flex; gap: 12px; background: var(--surface); border-radius: 14px; padding: 14px; }
+.join-num { flex: none; width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--on-accent, #fff);
+  font-weight: 800; display: flex; align-items: center; justify-content: center; }
+.join-body { flex: 1; min-width: 0; }
+.join-title { font-weight: 800; font-size: 17px; margin: 3px 0 6px; }
+.join-body p { margin: 4px 0; line-height: 1.4; }
+.join-code-row { align-items: center; gap: 10px; margin: 6px 0; }
+.join-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 18px; font-weight: 800; min-width: 0;
+  background: var(--surface-2); border-radius: 10px; padding: 10px 12px; user-select: all; -webkit-user-select: all; white-space: nowrap; overflow-x: auto; }
+.join-link { word-break: break-all; user-select: all; -webkit-user-select: all; color: var(--muted); }
+.join #install-app { margin: 6px 0; }
+.link.inline { display: inline; padding: 0; font-size: inherit; }
+
+/* Sign-in code and invite code fields (js/views/account.js). */
+.text.otp { font-size: 22px; letter-spacing: .12em; font-variant-numeric: tabular-nums; }
+.invite-field { gap: 8px; align-items: center; }
+.invite-field .text { flex: 1; min-width: 0; }
+.invite-field .btn { flex: none; margin: 0; }
+.invite .invite-acts { display: flex; gap: 6px; flex: none; }
+.invite .invite-acts .btn { margin: 0; }
+#invite-ready .notice { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#invite-ready .btn { flex: none; margin: 0; }
+
+/* Members (js/views/members.js), admins only. */
+.member .title .tag { margin-left: 6px; vertical-align: middle; }
+.member-stats { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-top: 10px; }
+.mstat { background: var(--surface-2); border-radius: 10px; padding: 8px; min-width: 0; }
+.mstat-v { font-weight: 750; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mstat-k { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.invite-out.expired { opacity: .6; }
+#members-more[hidden], #install-app[hidden] { display: none; }

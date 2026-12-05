@@ -100,8 +100,9 @@ until then everything is local on the device.
   timestamps), never in localStorage or the `settings` store. A new setting
   is a `KD.config.defaults` entry plus `KD.prefs.set`; a new switch map goes in
   `MAPS` in `js/core/prefs.js`.
-- Accounts (`js/core/cloud.js`): sign-in by emailed 6-digit code or pasted
-  link, then membership by invite (`redeem_invite`), then profile setup. The
+- Accounts (`js/core/cloud.js`): sign-in by a code from the email (typed;
+  template in `supabase/email/`, code only, since a tapped link signs in the
+  browser, not the home screen app; a pasted link still works), then membership by invite (`redeem_invite`), then profile setup. The
   app never waits on the network. The email is never shown to anyone but its
   owner, and then masked; body stats and programs are owner-only (body stats can be shared later only by their own switch).
 - One phone, one account (`js/features/account.js`): the device setting
@@ -256,6 +257,17 @@ until then everything is local on the device.
   animate only on the card on screen; reduced motion shows them finished).
   Finishing or skipping stores the version in prefs `introSeen` (synced);
   raise `KD.config.intro.version` to show a changed intro again.
+- Onboarding: invite links open `#join?invite=<code>` (`js/views/join.js`,
+  full screen), which says who invited you (`invite_preview()`, file 019)
+  and gives home screen steps for the phone and browser it detects. On
+  iPhone the home screen app has its own storage, so the code is shown to
+  copy and the join form has Paste (`KD.cloud.findInvite` pulls the code out
+  of any pasted text). The installed app's first open, signed out, goes to
+  sign in. Admins and Ambassadors send invites from `#invites`: number,
+  level, Send opens Messages (`sms:` link, free; text in
+  `KD.config.inviteText`). Admins see `#members` (`admin_members()`): level,
+  joined, last active, visits, time in app, workouts, who invited them, and
+  invites not used yet.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.

@@ -414,7 +414,7 @@ async function accounts(browser, base) {
   await page.fill('[name="code"]', '000000');
   await page.click('#verify-code');
   await page.waitForSelector('.error:not([hidden])');
-  check(/invalid/i.test(await page.textContent('.error')), 'Wrong code shows an error');
+  check(/did not work/i.test(await page.textContent('.error')), 'Wrong code shows an error');
   await page.fill('[name="code"]', '123456');
   await page.click('#verify-code');
   await page.waitForSelector('#join');
@@ -747,8 +747,10 @@ async function invites(browser, base) {
   console.log('\nInvites (fake Supabase, phone)');
   const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
   const errors = [];
-  async function device(serverState) {
-    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+  async function device(serverState, opts) {
+    opts = opts || {};
+    const ctx = await browser.newContext(Object.assign({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true }, opts.userAgent ? { userAgent: opts.userAgent } : {}));
+    if (opts.standalone) await ctx.addInitScript(() => { const mm = window.matchMedia.bind(window); window.matchMedia = (q) => /display-mode: standalone/.test(q) ? { matches: true, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} } : mm(q); });
     await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
     await ctx.route(/supabase\.co/, (r) => r.abort());
     if (serverState) await ctx.addInitScript((s) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', s); }, serverState);
@@ -782,29 +784,95 @@ async function invites(browser, base) {
   await page.waitForSelector('#invites-link');
   check(true, 'Admins see Invite friends on Account');
   await page.click('#invites-link');
-  await page.waitForSelector('#make-invite');
-  await page.evaluate(() => { navigator.share = undefined; window.__copied = ''; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+  await page.waitForSelector('#send-invite');
+  await page.evaluate(() => { window.__sms = ''; KD.views.invites.open = (u) => { window.__sms = u; }; });
+  // Send by text: number, level, Send opens Messages with the invite filled in.
+  await page.click('#send-invite');
+  check(/mobile number/.test(await page.textContent('.error')), 'Send asks for a number first');
+  await page.fill('#invite-phone', '+1 (555) 010-2030');
   await page.fill('input[name="invite-note"]', 'Test User B');
-  await page.click('#make-invite');
+  await page.click('#send-invite');
+  await page.waitForFunction(() => window.__sms);
+  const sms = await page.evaluate(() => window.__sms);
+  check(sms.indexOf('sms:+15550102030?&body=') === 0, 'Send opens Messages to the number typed (' + sms.slice(0, 22) + ')');
+  const body = decodeURIComponent(sms.slice(sms.indexOf('body=') + 5));
   await page.waitForSelector('.invite.waiting');
-  const copied = await page.evaluate(() => window.__copied);
   const code = await page.locator('.invite .code').first().textContent();
   check(/^kindred-[a-z0-9]{8}$/.test(code), 'Invite code is made (' + code + ')');
-  check(copied.includes('#account?invite=' + code) && copied.includes(code), 'Share text holds the join link and the code');
-  check(/Test User B/.test(await page.textContent('#invite-list')) && /Waiting/.test(await page.textContent('#invite-list')), 'Invite shows who it is for, waiting');
+  check(body.includes('#join?invite=' + code) && body.includes(code), 'The text holds the join link and the code');
+  check(/Chrome/.test(body) && /Add to Home Screen/.test(body) && /\n1\. /.test(body) && /\n3\. /.test(body), 'The text has three short steps: Chrome, home screen, sign in');
+  check(body.length < 400 && !/—/.test(body), 'The text is short, with no em dashes (' + body.length + ' characters)');
+  check(await page.locator('#open-messages').count() === 1, 'An Open Messages button is there if Messages did not open');
+  check(/Test User B/.test(await page.textContent('#invite-list')) && /Sent, not joined yet/.test(await page.textContent('#invite-list')), 'Invite shows who it is for, sent');
+  await page.evaluate(() => { navigator.share = undefined; window.__copied = ''; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+  await page.locator('.invite.waiting .share').first().click();
+  await page.waitForFunction(() => window.__copied);
+  const copied = await page.evaluate(() => window.__copied);
+  check(copied === body, 'Share sends the same text');
   await page.screenshot({ path: path.join(root, 'screenshots', 'invites.png') }).catch(() => {});
   const serverState = await page.evaluate(() => localStorage.getItem('fake-server'));
   const link = copied.slice(copied.indexOf('http'));
   await A.ctx.close();
 
-  // A friend opens the link on their phone.
-  const B = await device(serverState);
-  page = B.page;
+  // A friend taps the link on an iPhone, in Chrome: the landing page.
+  const CRIOS = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/131.0.6778.73 Mobile/15E148 Safari/604.1';
+  const B0 = await device(serverState, { userAgent: CRIOS });
+  page = B0.page;
   await page.goto(link.replace(/^https?:\/\/[^/]+/, base));
-  await page.waitForSelector('#invited');
-  check(true, 'Invite link says you were invited');
-  await signIn(page, 'friend@example.com');
-  check((await page.inputValue('input[name="invite"]')) === code, 'Join form has the invite code filled in');
+  await page.waitForSelector('#join-head');
+  await page.waitForFunction(() => /Owner invited you/.test(document.querySelector('#join-head').textContent));
+  check(true, 'Landing page says who sent the invite');
+  check(await page.evaluate(() => getComputedStyle(document.getElementById('tabs')).display) === 'none', 'Landing page is full screen (no tabs)');
+  const steps = await page.textContent('.join-steps');
+  check(/top right, next to the address bar/.test(steps) && /Add to Home Screen/.test(steps), 'iPhone Chrome gets Chrome steps');
+  check((await page.textContent('#join-code')).trim() === code, 'Landing page shows the invite code to copy');
+  check(/paste this in once/.test(steps) && /spam/.test(steps), 'iPhone steps explain pasting the code once, and checking spam');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'join-iphone-chrome.png'), fullPage: true });
+  await page.evaluate(() => { window.__copied = ''; navigator.clipboard.writeText = (t) => { window.__copied = t; return Promise.resolve(); }; });
+  await page.click('#copy-code');
+  check(await page.evaluate(() => window.__copied) === code, 'Copy puts the invite code on the clipboard');
+  await B0.ctx.close();
+
+  // Safari and Android get their own steps; a used-up invite says so.
+  const SAFARI = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1';
+  const B1 = await device(serverState, { userAgent: SAFARI });
+  await B1.page.goto(link.replace(/^https?:\/\/[^/]+/, base));
+  await B1.page.waitForSelector('#join-head');
+  check(/Prefer Chrome/.test(await B1.page.textContent('.join-steps')), 'iPhone Safari offers to copy the link into Chrome');
+  await B1.ctx.close();
+  const DROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+  const B2a = await device(serverState, { userAgent: DROID });
+  await B2a.page.goto(link.replace(/^https?:\/\/[^/]+/, base));
+  await B2a.page.waitForSelector('#join-head');
+  check(/Add to Home screen/.test(await B2a.page.textContent('.join-steps')) && /fills itself in/.test(await B2a.page.textContent('.join-steps')), 'Android Chrome gets the menu steps');
+  if (SHOTS) await B2a.page.screenshot({ path: path.join(root, 'screenshots', 'join-android.png'), fullPage: true });
+  await B2a.ctx.close();
+
+  // The home screen app on iPhone starts with empty storage: it opens on
+  // sign in, and the invite text pastes in as just the code.
+  const B = await device(serverState, { userAgent: CRIOS, standalone: true });
+  page = B.page;
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#send-code');
+  check(await page.evaluate(() => location.hash) === '#account', 'First open of the installed app goes to sign in');
+  check(/We email you a code/.test(await page.textContent('main')), 'Sign in says a code is emailed, not a link');
+  await page.fill('input[name="email"]', 'friend@example.com');
+  await page.click('#send-code');
+  await page.waitForSelector('#verify-code');
+  check(/spam/.test(await page.textContent('#spam-hint')) && await page.locator('#resend-code').count() === 1, 'Code step mentions spam and can send a new code');
+  check(!/Copy|paste the link/i.test(await page.textContent('main')), 'Code step no longer asks to copy a link');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'signin-code.png') });
+  await page.fill('[name="code"]', '123456');
+  await page.click('#verify-code');
+  await page.waitForSelector('#join');
+  check((await page.inputValue('input[name="invite"]')) === '', 'Home screen app does not have the code from the browser (iPhone)');
+  await page.evaluate((t) => { navigator.clipboard.readText = () => Promise.resolve(t); }, body);
+  await page.click('#paste-invite');
+  check((await page.inputValue('input[name="invite"]')) === code, 'Paste takes the code out of the whole invite text');
+  await page.fill('input[name="invite"]', 'Hey ' + link);
+  await page.dispatchEvent('input[name="invite"]', 'input');
+  check((await page.inputValue('input[name="invite"]')) === code, 'Pasting the link keeps just the code');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'join-form.png') });
   await page.fill('input[name="display-name"]', 'Test User B');
   await page.click('#join');
   await skipIntro(page);
@@ -814,8 +882,25 @@ async function invites(browser, base) {
   await page.goto(base + '/#account');
   await page.waitForSelector('#sync-now');
   check(await page.locator('#invites-link').count() === 0, 'Members do not see Invite friends');
+  await page.goto(base + '/#members');
+  await page.waitForSelector('main .sub');
+  check(/Only the admin/.test(await page.textContent('main')) && await page.locator('.member').count() === 0, 'Members list is admin only');
+  check(/Only the admin can see members/.test(await page.evaluate(() => KD.cloud.client().rpc('admin_members', {}).then((r) => r.error && r.error.message))), 'The server refuses the Members list to non-admins');
+  await page.evaluate(() => KD.usage.track('screen', { screen: 'today' }));
+  await page.evaluate(() => KD.sync.run());
   const used = await page.evaluate(() => localStorage.getItem('fake-server'));
   await B.ctx.close();
+
+  // The link in a browser that already holds the code (Android, or the old
+  // link): sign in and the code is filled in.
+  const D = await device(used);
+  await D.page.goto(base + '/#account?invite=' + code);
+  await D.page.waitForSelector('#invited');
+  check(true, 'Old invite links still open sign in with the code kept');
+  await D.page.goto(base + '/#join?invite=' + code);
+  await D.page.waitForSelector('#join-status:not([hidden])');
+  check(/already used/.test(await D.page.textContent('#join-status')), 'A used invite says so on the landing page');
+  await D.ctx.close();
 
   // The owner sees who joined; the code cannot be used twice.
   const A2 = await device(used);
@@ -831,6 +916,24 @@ async function invites(browser, base) {
     return s.tables.invites.filter((r) => r.code === c)[0].used_by ? 'used' : 'open';
   }, code);
   check(reuse === 'used', 'Invite is marked used on the server');
+  // The Members list: who joined, their level and key stats.
+  await page.goto(base + '/#members');
+  await page.waitForSelector('.member');
+  const mtext = await page.textContent('#member-list');
+  check(await page.locator('.member').count() === 2 && /Test User B/.test(mtext) && /Owner/.test(mtext), 'Members lists everyone who joined');
+  const bCard = page.locator('.member', { hasText: 'Test User B' });
+  const bText = await bCard.textContent();
+  check(/invited by Owner/.test(bText) && /Member/.test(bText) && /Last active/.test(bText) && /Time in app/.test(bText) && /Workouts/.test(bText), 'A member shows level, who invited them, last active, time in app and workouts');
+  check(/Today/.test(bText), 'Last active shows today for the friend (' + bText.replace(/\s+/g, ' ').slice(0, 120) + ')');
+  check(/Admin/.test(await page.locator('.member', { hasNotText: 'Test User B' }).textContent()), 'The admin shows as Admin');
+  await page.waitForSelector('#members-invites h3');
+  check(/Invites not used yet/.test(await page.textContent('#members-invites')), 'Members lists invites not used yet');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'members.png'), fullPage: true });
+  await bCard.click();
+  await page.waitForFunction(() => /^#insights\//.test(location.hash));
+  check(true, 'Tapping a member opens their Insights');
+  await page.goto(base + '/#invites');
+  await page.waitForSelector('#send-invite');
   // Cancel an unused invite.
   await page.evaluate(() => { navigator.share = undefined; navigator.clipboard.writeText = () => Promise.resolve(); });
   await page.click('#make-invite');
