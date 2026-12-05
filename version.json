@@ -1,4 +1,4 @@
 {
-  "version": "0.29.1",
-  "notes": "The invite text is easier to read: the code on its own line and a blank line between each step."
+  "version": "0.30.0",
+  "notes": "Workout posts on Friends are short now, with a tap to see every exercise. Program workouts have new names, like Armor (Upper)."
 }
