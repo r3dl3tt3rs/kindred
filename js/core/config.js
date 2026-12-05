@@ -52,6 +52,9 @@
       letSlide: '',
       // The Welcome to Kindred intro version this account has seen (0: never).
       introSeen: 0,
+      // The Privacy Policy and Terms version this account agreed to, and when
+      // ({ version, at }); see js/core/policy.js and js/features/consent.js.
+      agreed: null,
       // Notification kinds switched on (Settings > Notifications); see notifyKinds.
       notify: { cheer: true, comment: true, joined: true, goals: true, program: true }
     },
@@ -211,6 +214,7 @@
         data_download:   { label: 'Downloaded their data', group: 'Profile' },
         intro_done:      { label: 'Finished the welcome intro', group: 'App' },
         intro_skip:      { label: 'Skipped the welcome intro', group: 'App' },
+        terms_agree:     { label: 'Agreed to the privacy policy and terms', group: 'App' },
         menu_open:       { label: 'Opened the side menu', group: 'App' },
         notification_open: { label: 'Opened a notification', group: 'Friends' },
         chat_start:      { label: 'Started a chat', group: 'Friends' },
@@ -224,7 +228,7 @@
         exercise: 'An exercise', overview: 'Workout overview', plan: 'Plan a workout', workout: 'Workout player',
         'workout/finish': 'Workout complete', history: 'Progress', 'history/one': 'A past workout', viz: 'Workout visualized',
         program: 'Your program', setup: 'Setup questions', answers: 'Setup answers', day: 'A day', goals: 'Goals', goal: 'A goal',
-        join: 'Invite landing page', members: 'Members',
+        join: 'Invite landing page', members: 'Members', privacy: 'Privacy and terms', agree: 'Agree to privacy and terms',
         post: 'A post', person: 'A member', insights: 'Insights', 'insights/person': 'Insights: a member', drill: 'Insights: details'
       },
       visitGapMinutes: 30,   // away this long, and the next open is a new visit

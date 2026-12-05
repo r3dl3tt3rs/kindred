@@ -68,6 +68,13 @@
           if (table === 'likes' && q.rows.some(function (row) { return t.some(function (r) { return r.post_id === row.post_id && r.user_id === row.user_id; }); })) {
             return err('duplicate key value violates unique constraint "likes_pkey"', '23505');
           }
+          // consents: one per person per version (supabase/020_consent.sql), only your own.
+          if (table === 'consents') {
+            if (q.rows.some(function (row) { return row.user_id !== me(); })) return err('new row violates row-level security policy for table "consents"', '42501');
+            if (q.rows.some(function (row) { return t.some(function (r) { return r.user_id === row.user_id && r.version === row.version; }); })) {
+              return err('duplicate key value violates unique constraint "consents_pkey"', '23505');
+            }
+          }
           if ((table === 'likes' || table === 'comments') && window.KDFakeNoTimeline) return err('relation does not exist', '42P01');
           if (table === 'messages') {
             // Like supabase/013_chat.sql: only into your own conversation, not when blocked; the server sets the time.

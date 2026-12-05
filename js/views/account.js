@@ -5,6 +5,8 @@
   var h = KD.h;
   var C = KD.cloud;
   var pendingEmail = '';   // email a code was sent to (kept across re-renders)
+  var pendingName = '';    // name and invite typed on the join form (kept while reading the policy)
+  var pendingInvite = '';
 
   /* An invite code from a join link, kept until it is used (KD.cloud). */
   function savedInvite() { return C.savedInvite(); }
@@ -35,7 +37,8 @@
       main.appendChild(h('section.form',
         savedInvite() ? h('p.notice#invited', 'You\u2019re invited. Sign in with your email first; your invite code is saved for the next step.') : null,
         h('p', 'Sign in to back up your workouts and train with your tribe. We email you a code to type in. No password.'),
-        h('label', 'Email', email), err, send));
+        h('label', 'Email', email), err, send,
+        h('p.hint.center', h('a.link.inline#signin-privacy', { href: '#privacy' }, 'Privacy and terms'))));
       return;
     }
     // The code from the email (6 to 10 digits). A sign-in link pasted from an
@@ -107,16 +110,24 @@
 
   function joinForm(main) {
     var err = errorBox();
-    var invite = h('input.text', { type: 'text', name: 'invite', autocapitalize: 'off', autocomplete: 'off', placeholder: 'Invite code', 'aria-label': 'Invite code', value: savedInvite() });
-    var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, autocomplete: 'nickname', placeholder: 'What friends call you', 'aria-label': 'Your name' });
+    var invite = h('input.text', { type: 'text', name: 'invite', autocapitalize: 'off', autocomplete: 'off', placeholder: 'Invite code', 'aria-label': 'Invite code', value: pendingInvite || savedInvite() });
+    var name = h('input.text', { type: 'text', name: 'display-name', maxLength: 60, autocomplete: 'nickname', placeholder: 'What friends call you', 'aria-label': 'Your name', value: pendingName });
+    name.addEventListener('input', function () { pendingName = name.value; });
+    // Required: agree to the Privacy Policy and Terms (js/core/policy.js). Saved once a member.
+    var agree = h('input#agree-terms', { type: 'checkbox', name: 'agree', checked: KD.consent.ticked(), onchange: function () { KD.consent.tick(agree.checked); } });
+    var tick = h('label.terms-tick', agree, h('span', 'I agree to the ', h('a.link.inline#terms-link', { href: '#privacy' }, 'Privacy Policy and Terms'),
+      '. I am 18 or over, and I understand Kindred is not medical advice.'));
     var join = h('button.btn.primary.big.wide#join', {
       onclick: function () {
         if (!invite.value.trim()) return showError(err, 'Drop in the invite code from your friend.');
         if (!name.value.trim()) return showError(err, 'Enter your name.');
+        if (!agree.checked) return showError(err, 'Tick the box to agree to the Privacy Policy and Terms.');
+        KD.consent.tick(true);
         busy(join, true, 'Joining...');
         C.redeem(invite.value.trim(), name.value.trim()).then(function () {
           keepInvite('');
-          return KD.account.claim().then(function () { return KD.sync.run(); });
+          pendingName = ''; pendingInvite = '';
+          return KD.account.claim().then(function () { return KD.consent.accept(); }).then(function () { return KD.sync.run(); });
         }).then(function () { return KD.athlete.get(); }).then(function (a) {
           // New members see the intro once, set up their profile, then answer
           // the training questions.
@@ -131,12 +142,13 @@
     invite.addEventListener('input', function () {
       var c = C.findInvite(invite.value);
       if (c && c !== invite.value) invite.value = c;
+      pendingInvite = invite.value;
     });
     var paste = navigator.clipboard && navigator.clipboard.readText ? h('button.btn.small#paste-invite', { type: 'button', onclick: function () {
       navigator.clipboard.readText().then(function (t) {
         var c = C.findInvite(t);
         if (!c) return showError(err, 'No invite code on the clipboard. Copy it from the invite text, then try again.');
-        invite.value = c; err.hidden = true;
+        invite.value = c; pendingInvite = c; err.hidden = true;
         if (!name.value.trim()) name.focus();
       }, function () { showError(err, 'Paste the invite code into the box instead.'); });
     } }, 'Paste') : null;
@@ -146,7 +158,7 @@
       h('p#drop-code', savedInvite() ? 'Your invite code is filled in. Add your name and you\u2019re in.' : 'Drop in the invite code from your friend\u2019s text (it starts with kindred-). It is not the code from the sign-in email.'),
       h('p.hint', 'Your email is only for signing in. Nobody else in Kindred can see it.'),
       h('p.hint#join-usage-note', 'Kindred records how the app is used, to make it better. Never what you write.'),
-      h('label', 'Invite code', h('div.row.invite-field', invite, paste)), h('label', 'Your name', name), err, join,
+      h('label', 'Invite code', h('div.row.invite-field', invite, paste)), h('label', 'Your name', name), tick, err, join,
       h('button.link', { onclick: signOut }, 'Sign out'),
       h('button.link#delete-account', { onclick: function (e) { deleteAccount(e.currentTarget); } }, 'Delete my sign-in')));
   }
@@ -190,7 +202,9 @@
       h('p.sub', 'Download a file with everything your account holds: profile, photo, setup answers, settings, plans, programs and every workout and set.'),
       dl,
       h('p.sub', 'Deleting your account removes all of it from Kindred for good.'),
-      del));
+      del,
+      h('a.card.tap#account-privacy', { href: '#privacy' }, h('div.row', h('div.grow', h('div.title', 'Privacy and terms'),
+        h('div.sub', 'What Kindred keeps, who sees it, and your choices')), h('span.chev', '\u203a')))));
   }
 
   KD.views.account = {

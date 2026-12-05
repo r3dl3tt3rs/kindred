@@ -1,4 +1,4 @@
 {
-  "version": "0.30.1",
-  "notes": "Fixes \"The database connection is closing\" after switching apps (say, to Mail for your sign-in code)."
+  "version": "0.31.0",
+  "notes": "Privacy and terms in plain English (Settings > Privacy and terms), and an I agree step when you join."
 }

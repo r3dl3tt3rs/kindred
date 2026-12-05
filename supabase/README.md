@@ -117,7 +117,12 @@ Do these in the Supabase dashboard, in order.
    landing page then says who sent the invite and whether it still works,
    and admins get the Members list (Side menu > Members).
 
-Already set up before version 0.4.0? Run steps 5 to 20. On 0.28.x? Step 20, plus 19 if it has not run. Already on 0.4.0?
+21. New query again, paste `020_consent.sql`, **Run**. This keeps a record
+   of each member agreeing to the Privacy Policy and Terms (which version,
+   and when). Until it runs, agreements stay on each phone and are sent
+   once it has.
+
+Already set up before version 0.4.0? Run steps 5 to 21. On 0.31.x? Step 21. On 0.28.x? Step 20, plus 19 if it has not run, then 21. Already on 0.4.0?
 Steps 6 to 18. On 0.4.1 to 0.12.x? Steps 7 to 18. On 0.13.x? Steps 8 to 18.
 On 0.14.x? Steps 9 to 18. On 0.15.x? Steps 10 to 18. On 0.16.x or 0.17.x?
 Steps 11 to 18. On 0.18.x? Steps 12 to 18. On 0.19.x to 0.22.x? Steps 13
@@ -198,7 +203,8 @@ behind.
   `016_report_status.sql` each emailed report keeps its result,
   `017_goal_posts.sql` goal set, missed and changed posts,
   `018_goal_post_time.sql` a changed goal's post moves to the time of the change,
-  `019_onboarding.sql` the invite landing page's preview and the admin Members list.
+  `019_onboarding.sql` the invite landing page's preview and the admin Members list,
+  `020_consent.sql` who agreed to which version of the Privacy Policy and Terms, and when.
   `email/` the sign-in email template to paste into the dashboard.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.

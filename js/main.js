@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.30.1';
+  KD.VERSION = '0.31.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -22,9 +22,11 @@
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
-          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights', 'drill', 'notifications', 'chat', 'members', 'join'].indexOf(v) >= 0) KD.nav.refresh();
+          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights', 'drill', 'notifications', 'chat', 'members', 'join', 'privacy'].indexOf(v) >= 0) KD.nav.refresh();
           // First settle whose data this phone holds, so accounts never mix.
           KD.account.claim().then(function (ok) { if (ok && KD.cloud.isMember()) KD.sync.run(); });
+          // Members agree to the current Privacy Policy and Terms once (js/features/consent.js).
+          KD.consent.check();
         });
         // Show rows that arrived from another device on screens that list them.
         // Your friend card follows your workouts (saved only when it changed).

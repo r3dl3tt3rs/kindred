@@ -125,6 +125,7 @@
         code ? codeStep(code, d) : null,
         openStep(code ? 3 : 2)));
       wrap.appendChild(h('p.center', h('a.link.small#join-here', { href: '#account' }, 'Or sign in right here in the browser')));
+      wrap.appendChild(h('p.center', h('a.link.small#join-privacy', { href: '#privacy' }, 'Privacy and terms')));
 
       if (code) {
         C.invitePreview(code).then(function (p) {

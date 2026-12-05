@@ -11,6 +11,7 @@
  *   #notifications  #chat (tabs)  #chat/new  #chat/<conversation id>
  *   #welcome[?next=profile] (the intro, full screen)
  *   #join?invite=<code> (the invite landing page, full screen)
+ *   #privacy (the Privacy Policy and Terms)  #agree[?to=<hash>] (agree to them, full screen)
  *   #members (admin only)
  *   #insights[?days=&me=0]  #insights/<member id>  #drill?by=&<filters> (admin only)
  *
@@ -31,7 +32,7 @@
   // menu's Profile, Dashboard, Library, Settings, a post or a member...)
   // opens under the tab you were on, like X; opened straight from a link,
   // a post or member goes under Friends, anything else under Home.
-  var TAB_OF = { day: 'week', welcome: 'today', join: 'today' };
+  var TAB_OF = { day: 'week', welcome: 'today', join: 'today', agree: 'today' };
   var LINKED = { post: 'friends', person: 'friends' };
   var lastTab = 'today';
   var lastPainted = false;  // nothing drawn yet: the app opened on this screen
@@ -105,6 +106,8 @@
       case 'insights': return a ? ['insights'] : ['me'];
       case 'members': return ['me'];
       case 'join': return ['account'];
+      case 'privacy': return ['settings'];
+      case 'agree': return ['today'];
       case 'drill': return r.query.user ? ['insights', r.query.user] : ['insights'];
       default: return ['today'];
     }
@@ -117,6 +120,12 @@
   function render() {
     var route = parse(location.hash);
     var view = KD.views[route.view] ? route.view : 'today';
+    // A member who has not agreed to the current Privacy Policy and Terms
+    // agrees first (js/features/consent.js), then carries on where they were.
+    if (KD.consent && KD.consent.blocks(view)) {
+      pending = null;
+      return N.go('agree', null, { to: location.hash.replace(/^#/, '') }, true);
+    }
     var st = history.state;
     var how = pending;
     pending = null;

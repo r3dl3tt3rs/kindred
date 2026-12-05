@@ -32,7 +32,8 @@
     ['gyms', 'user_id'], ['live_status', 'user_id', 'user_id'], ['posts', 'user_id'], ['comments', 'user_id'],
     ['likes', 'user_id', 'post_id'], ['invites', 'created_by', 'code'], ['goals', 'owner_id'], ['weigh_ins', 'user_id'],
     ['profile_cards', 'user_id', 'user_id'], ['app_events', 'user_id'], ['notifications', 'user_id'],
-    ['messages', 'sender_id'], ['blocks', 'blocker_id', 'blocked_id']
+    ['messages', 'sender_id'], ['blocks', 'blocker_id', 'blocked_id'],
+    ['consents', 'user_id', 'version']
   ];
 
   function uid() { var u = KD.cloud.state.user; return u ? u.id : null; }
