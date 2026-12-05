@@ -1,4 +1,4 @@
 {
-  "version": "0.28.0",
-  "notes": "Change a program workout before you start: add an exercise (just this workout or every week), drag to reorder, and the workout sheet stays in step. A goal changed again now posts at the time of the change."
+  "version": "0.29.0",
+  "notes": "Onboarding: invite links open a welcome page with home screen steps for your phone, sign in by typing the emailed code, admins text invites from Messages, and a Members list for admins."
 }

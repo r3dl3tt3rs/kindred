@@ -113,7 +113,11 @@ Do these in the Supabase dashboard, in order.
    again soon after (like a reset right after an edit) then shows on the
    timeline at the time of the latest change, not the earlier one.
 
-Already set up before version 0.4.0? Run steps 5 to 19. Already on 0.4.0?
+20. New query again, paste `019_onboarding.sql`, **Run**. The invite
+   landing page then says who sent the invite and whether it still works,
+   and admins get the Members list (Side menu > Members).
+
+Already set up before version 0.4.0? Run steps 5 to 20. On 0.28.x? Step 20, plus 19 if it has not run. Already on 0.4.0?
 Steps 6 to 18. On 0.4.1 to 0.12.x? Steps 7 to 18. On 0.13.x? Steps 8 to 18.
 On 0.14.x? Steps 9 to 18. On 0.15.x? Steps 10 to 18. On 0.16.x or 0.17.x?
 Steps 11 to 18. On 0.18.x? Steps 12 to 18. On 0.19.x to 0.22.x? Steps 13
@@ -144,16 +148,17 @@ for a member is `insert into invites (code) values ('another-code');`.)
    `smtp-relay.brevo.com`, port `587`, the Brevo SMTP login and key, and a
    verified sender address. Raise **Authentication > Rate Limits** to about 30
    emails an hour.
-3. With custom SMTP the templates are editable. Adding
-   `<p>Your Kindred code: <strong>{{ .Token }}</strong></p>` to **Confirm
-   signup** and **Magic Link** lets people type a 6-digit code. Pasting the
-   sign-in link still works too (press and hold it, tap **Copy**; opening it
-   would sign in Safari instead of the installed app, and use it up).
+3. With custom SMTP the templates are editable. Sign-in is by code: paste
+   [`email/sign-in-code.html`](email/sign-in-code.html) into **Magic Link**
+   and **Confirm signup** under **Authentication > Emails > Templates**, with
+   the subject `Your Kindred code: {{ .Token }}`. It has the code only, no
+   link: a tapped link would sign in the browser, not the home screen app.
+   The app still accepts a link pasted in from an older email.
 
 ### 4. Join
 
-Open Kindred, go to **Settings > Account**, enter your email, paste the link
-from the email (or type the code), then enter the invite code from step 2 and
+Open Kindred, go to **Settings > Account**, enter your email, type the code
+from the email, then enter the invite code from step 2 and
 your name.
 
 ## Checks
@@ -192,7 +197,9 @@ behind.
   `015_weight_precision.sql` body weight kept to 0.01 kg,
   `016_report_status.sql` each emailed report keeps its result,
   `017_goal_posts.sql` goal set, missed and changed posts,
-  `018_goal_post_time.sql` a changed goal's post moves to the time of the change.
+  `018_goal_post_time.sql` a changed goal's post moves to the time of the change,
+  `019_onboarding.sql` the invite landing page's preview and the admin Members list.
+  `email/` the sign-in email template to paste into the dashboard.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 

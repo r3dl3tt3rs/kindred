@@ -10,6 +10,8 @@
  *   #friends (the timeline)  #post/<id>  #person/<member id>
  *   #notifications  #chat (tabs)  #chat/new  #chat/<conversation id>
  *   #welcome[?next=profile] (the intro, full screen)
+ *   #join?invite=<code> (the invite landing page, full screen)
+ *   #members (admin only)
  *   #insights[?days=&me=0]  #insights/<member id>  #drill?by=&<filters> (admin only)
  *
  * Like a native app, screens form a stack inside each tab:
@@ -29,7 +31,7 @@
   // menu's Profile, Dashboard, Library, Settings, a post or a member...)
   // opens under the tab you were on, like X; opened straight from a link,
   // a post or member goes under Friends, anything else under Home.
-  var TAB_OF = { day: 'week', welcome: 'today' };
+  var TAB_OF = { day: 'week', welcome: 'today', join: 'today' };
   var LINKED = { post: 'friends', person: 'friends' };
   var lastTab = 'today';
   var lastPainted = false;  // nothing drawn yet: the app opened on this screen
@@ -101,6 +103,8 @@
       case 'invites': return ['account'];
       case 'welcome': return r.query.next === 'profile' ? ['profile'] : ['settings'];
       case 'insights': return a ? ['insights'] : ['me'];
+      case 'members': return ['me'];
+      case 'join': return ['account'];
       case 'drill': return r.query.user ? ['insights', r.query.user] : ['insights'];
       default: return ['today'];
     }

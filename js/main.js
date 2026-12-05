@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.28.0';
+  KD.VERSION = '0.29.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -22,7 +22,7 @@
         // Accounts and sync start in the background; the app never waits on the network.
         KD.cloud.onChange(function () {
           var v = KD.nav.route().view;
-          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights', 'drill', 'notifications', 'chat'].indexOf(v) >= 0) KD.nav.refresh();
+          if (['account', 'settings', 'profile', 'friends', 'post', 'person', 'me', 'insights', 'drill', 'notifications', 'chat', 'members', 'join'].indexOf(v) >= 0) KD.nav.refresh();
           // First settle whose data this phone holds, so accounts never mix.
           KD.account.claim().then(function (ok) { if (ok && KD.cloud.isMember()) KD.sync.run(); });
         });
@@ -46,7 +46,7 @@
             if (hits.length || ['today', 'history', 'me', 'dashboard', 'goals', 'goal'].indexOf(v) >= 0) KD.nav.refresh();
           }).catch(function (e) { console.warn(e); });
         });
-        KD.cloud.init();
+        KD.cloud.init().then(firstOpen);
         // Goals catch up with the calendar (a date passing) in the background.
         KD.goals.refresh().catch(function (e) { console.warn(e); });
         // Library loads in the background so the first screen is quick.
@@ -56,6 +56,18 @@
         console.error(e);
         document.getElementById('main').textContent = 'Kindred could not start: ' + e.message;
       });
+  }
+
+  /* The first time the installed app opens on a phone, signed out, it goes
+   * straight to sign in (a new member's next step). Once per phone. */
+  function firstOpen(st) {
+    var installed = window.navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+    var KEY = 'kindred-first-open';
+    try {
+      if (!installed || !st || st.user || !KD.cloud.configured() || localStorage.getItem(KEY)) return;
+      localStorage.setItem(KEY, '1');
+    } catch (e) { return; }
+    if (KD.nav.route().view === 'today') KD.nav.go('account', null, null, true);
   }
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

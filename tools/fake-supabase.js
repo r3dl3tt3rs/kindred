@@ -449,6 +449,41 @@
       })), error: null };
     }
 
+    /* Like supabase/019_onboarding.sql. */
+    function invitePreview(args) {
+      if (window.KDFakeNoOnboarding) return err('Could not find the function public.invite_preview in the schema cache', 'PGRST202');
+      var s = server(), code = String(args.invite_code || '').trim();
+      var inv = s.invites[code] || (s.tables.invites || []).filter(function (r) { return r.code === code; })[0];
+      if (!inv) return { data: { status: 'unknown' }, error: null };
+      var by = profilesById(s)[inv.created_by];
+      return { data: { status: inv.used_by ? 'used' : inv.expires_at && Date.parse(inv.expires_at) <= Date.now() ? 'expired' : 'open',
+        from: by && !by.disabled ? String(by.display_name || '').trim().split(' ')[0] || null : null }, error: null };
+    }
+    function adminMembers(args) {
+      if (window.KDFakeNoOnboarding) return err('Could not find the function public.admin_members in the schema cache', 'PGRST202');
+      var s = server();
+      if (!isAdmin(s)) return err('Only the admin can see members', '42501');
+      var profs = profilesById(s), lv = {};
+      (s.tables.member_levels || []).forEach(function (l) { lv[l.user_id] = l.level; });
+      var ev = s.tables.app_events || [];
+      var invs = (s.tables.invites || []).concat(Object.keys(s.invites).map(function (k) { return Object.assign({ code: k }, s.invites[k]); }));
+      var rows = s.tables.profiles.map(function (p) {
+        var mine = ev.filter(function (e) { return e.user_id === p.id; });
+        var by = {};
+        mine.forEach(function (e) { if (e.app_session) (by[e.app_session] = by[e.app_session] || []).push(Date.parse(e.at)); });
+        var secs = Object.keys(by).reduce(function (a, k) { return a + (Math.max.apply(null, by[k]) - Math.min.apply(null, by[k])) / 1000; }, 0);
+        var inv = invs.filter(function (i) { return i.used_by === p.id; })[0];
+        return { id: p.id, name: p.display_name, avatar_path: p.avatar_path || null, joined: p.created_at || '2026-11-28T00:00:00.000Z', disabled: !!p.disabled,
+          level: p.role === 'admin' ? 'admin' : lv[p.id] || 'member',
+          last_seen: mine.map(function (e) { return e.at; }).sort().pop() || null,
+          visits: Object.keys(by).length, seconds: Math.round(secs),
+          workouts: (s.tables.sessions || []).filter(function (x) { return x.user_id === p.id && x.status === 'done'; }).length,
+          invited_by: inv && inv.created_by && profs[inv.created_by] ? profs[inv.created_by].display_name : null };
+      }).sort(function (a, b) { return a.joined < b.joined ? 1 : a.joined > b.joined ? -1 : a.id < b.id ? 1 : -1; });
+      if (args.before_at) rows = rows.filter(function (r) { return r.joined < args.before_at || (r.joined === args.before_at && r.id < args.before_id); });
+      return { data: rows.slice(0, Math.min(Math.max(args.page_size || 50, 1), 200)), error: null };
+    }
+
     /* Like supabase/011_usage_drill.sql: drill-downs and reports. */
     function screenSeconds(all) {
       var bySess = {}, out = {};
@@ -678,6 +713,8 @@
         }
         if (name === 'feed') return Promise.resolve(feed(args || {}));
         if (name === 'admin_usage') return Promise.resolve(adminUsage(args || {}));
+        if (name === 'invite_preview') return Promise.resolve(invitePreview(args || {}));
+        if (name === 'admin_members') return Promise.resolve(adminMembers(args || {}));
         if (name === 'admin_usage_person') return Promise.resolve(adminUsagePerson(args || {}));
         if (name === 'admin_usage_drill') return Promise.resolve(adminUsageDrill(args || {}));
         if (['admin_report_status', 'admin_email_report', 'admin_report_result', 'admin_report_schedule'].indexOf(name) >= 0) return Promise.resolve(reportsRpc(name, args || {}));
