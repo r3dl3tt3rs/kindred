@@ -1392,7 +1392,7 @@ async function weekly(browser, base) {
   check(/#day\/2026-12-01$/.test(page.url()), 'Tapping a day opens that day');
   const day1 = p0.data.phase.days[0].name;
   check((await page.textContent('#main')).includes(day1) && await page.locator('.dayplan.planned').count() === 1, 'The day shows its planned workout (' + day1 + ')');
-  check(await page.locator('.dayplan .dayitems li').count() === p0.data.phase.days[0].items.length, 'with every exercise and its target');
+  check(await page.locator('.dayplan .dayedit .editrow').count() === p0.data.phase.days[0].items.length, 'with every exercise and its target, ready to change');
   await shot('2-day');
   await page.goBack();
   await page.waitForSelector('.week');
@@ -1669,6 +1669,139 @@ async function early(browser, base) {
   const p1 = await page.evaluate(() => KD.programs.active());
   check((p1.data.phase.missed || []).join(',') === '0/1,0/2', 'When the week ends the early workout is not missed (' + (p1.data.phase.missed || []).join(',') + ')');
   check(!!p1.data.phase.plans[1], 'and week 2 is built');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+async function dayedit(browser, base) {
+  console.log('\nChanging a program workout: add, drag, every week, in sync with the workout (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true, colorScheme: 'dark', deviceScaleFactor: SHOTS ? 2 : 1 });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `dayedit-${n}.png`), fullPage: true }); };
+  const at = (y, m, d, hr) => new Date(y, m - 1, d, hr || 10);
+  const go = async (hash, sel) => { await page.evaluate((h) => { if (location.hash === h) KD.nav.refresh(); else location.hash = h; }, hash); await page.waitForSelector(sel); await page.waitForTimeout(200); };
+  const names = () => page.$$eval('.dayedit .editrow', (rows) => rows.map((r) => (r.querySelector('.title') || r.querySelector('a')).textContent.trim()));
+  let BENCH = '';
+
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.evaluate(() => KD.prefs.set('units', 'lb'));
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'intermediate',
+    days_per_week: 3, session_minutes: 60, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await go('#program/preview', '#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+
+  // Monday: the day screen's plan can change before the workout starts.
+  await page.clock.setFixedTime(at(2026, 11, 30, 9));
+  await go('#day/2026-11-30', '.dayedit');
+  const before = await names();
+  check(before.length >= 3 && !before.includes(BENCH), 'The day plan lists its exercises with drag handles (' + before.length + ')');
+  check(await page.evaluate(() => !KD.workout.current), 'No workout is running');
+  await page.click('.day-add');
+  await page.waitForSelector('#day-back');
+  await page.fill('input.search', 'barbell shrug');
+  await page.waitForTimeout(250);
+  BENCH = (await page.locator('#exercise-list .item .title').first().textContent()).trim();
+  check(!before.includes(BENCH), 'Adding one not in the plan (' + BENCH + ')');
+  await page.locator('.btn.add').first().click();
+  await page.waitForSelector('.sheet-btn[data-action="today"]');
+  check(/Every .* in this phase/.test(await page.textContent('.sheet-btn[data-action="every"]')), 'Adding asks: just this workout or every week');
+  await shot('1-ask');
+  await page.click('.sheet-btn[data-action="today"]');
+  await page.waitForSelector('.btn.add.added');
+  check(await page.evaluate(() => !KD.workout.current), 'Adding did not start the clock');
+  await page.click('#day-back');
+  await page.waitForSelector('.dayedit');
+  await page.waitForTimeout(250);
+  let now = await names();
+  check(now[now.length - 1] === BENCH, 'The day plan shows it, at the end');
+  check(/Added for this workout/.test(await page.locator('.dayedit .editrow').last().textContent()), 'marked as added for this workout');
+
+  // Drag it to the start by its handle.
+  const grip = page.locator('.dayedit .editrow').last().locator('.grip');
+  const gb = await grip.boundingBox();
+  const fb = await page.locator('.dayedit .editrow').first().boundingBox();
+  // A finger, as on a phone.
+  const cdp = await ctx.newCDPSession(page);
+  const tx = gb.x + gb.width / 2, ty = gb.y + gb.height / 2;
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: tx, y: ty }] });
+  for (let i = 1; i <= 8; i++) await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: tx, y: ty + (fb.y - gb.y - 6) * i / 8 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(400);
+  now = await names();
+  check(now[0] === BENCH && now.length === before.length + 1, 'Dragging moves it to the start (' + now[0] + ')');
+  check(JSON.stringify(now.slice(1)) === JSON.stringify(before), 'and keeps the rest in order');
+  await shot('2-day');
+
+  const p = await page.evaluate(() => KD.programs.active());
+  const next = await page.evaluate(() => KD.programs.active().then((p) => KD.programs.dayItems(p, 1, 0).map((x) => x.name)));
+  check(!next.includes(BENCH) && next[0] === before[0], 'Next week\'s same workout is unchanged (today only)');
+
+  // The overview agrees, and the workout starts in that order.
+  const ref = 'program:' + p.id + ':0:0';
+  await go('#overview/' + encodeURIComponent(ref), '#start-workout');
+  const ov = await names();
+  check(ov[0] === BENCH && ov.length === now.length, 'The overview shows the same plan');
+  await shot('2b-overview');
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  const s1 = await page.evaluate(() => KD.workout.current.items.map((x) => x.name));
+  check(s1[0] === BENCH && s1.length === now.length, 'The workout starts with it');
+
+  // In the workout: add one for every week; it shows in the workout and the day plan.
+  await page.evaluate(() => { location.hash = KD.nav.href('library', null, { pick: 1 }); });
+  await page.waitForSelector('input.search');
+  await page.fill('input.search', 'hammer curls');
+  await page.waitForTimeout(250);
+  const hammer = await page.locator('#exercise-list .item .title').first().textContent();
+  await page.locator('.btn.add').first().click();
+  await page.waitForSelector('.sheet-btn[data-action="every"]');
+  await page.click('.sheet-btn[data-action="every"]');
+  await page.waitForSelector('#done-set');
+  await page.waitForTimeout(200);
+  const s2 = await page.evaluate(() => KD.workout.current.items.map((x) => x.name));
+  check(s2[s2.length - 1] === hammer, 'The workout gets it (' + hammer + ')');
+  const next2 = await page.evaluate(() => KD.programs.active().then((p) => KD.programs.dayItems(p, 1, 0).map((x) => x.name)));
+  check(next2.includes(hammer) && !next2.includes(BENCH), 'Every week: next week has it too, but not the one-off');
+
+  // Hold a chip to move it; the day plan follows.
+  await page.locator('.strip .chip').last().dispatchEvent('contextmenu');
+  await page.waitForSelector('.sheet-btn[data-action="earlier"]');
+  await page.click('.sheet-btn[data-action="earlier"]');
+  await page.waitForTimeout(300);
+  const s3 = await page.evaluate(() => KD.workout.current.items.map((x) => x.name));
+  check(s3[s3.length - 2] === hammer, 'Moving in the workout works');
+  await go('#day/2026-11-30', '.dayedit');
+  check(!(await page.evaluate(() => document.body.classList.contains('player-open'))), 'The workout is minimized');
+  now = await names();
+  check(JSON.stringify(now) === JSON.stringify(s3), 'The day plan under the workout matches it (' + now.length + ' exercises)');
+  check(/Added every week/.test(await page.locator('.dayedit .editrow').nth(now.length - 2).textContent()), 'and marks the every-week one');
+  await shot('3-live');
+
+  // Change the plan while the workout runs: the workout changes too.
+  const third = now[2];
+  await page.locator('.dayedit .editrow').nth(2).locator('.more').click();
+  await page.waitForSelector('.sheet-btn[data-action="first"]');
+  await page.click('.sheet-btn[data-action="first"]');
+  await page.waitForTimeout(300);
+  const s4 = await page.evaluate(() => KD.workout.current.items.map((x) => x.name));
+  check(s4[0] === third && (await names())[0] === third, 'Moving on the day plan moves it in the running workout');
+  await page.locator('.dayedit .editrow').nth(now.length - 2).locator('.more').click();
+  await page.waitForSelector('.sheet-btn[data-action="remove"]');
+  check(/Remove from every/.test(await page.textContent('.sheet-btn[data-action="remove"]')), 'An every-week exercise offers Remove from every week');
+  await page.click('.sheet-btn[data-action="remove"]');
+  await page.waitForTimeout(300);
+  const s5 = await page.evaluate(() => KD.workout.current.items.map((x) => x.name));
+  check(!s5.includes(hammer) && !(await names()).includes(hammer), 'Removing it takes it out of both');
+  const next3 = await page.evaluate(() => KD.programs.active().then((p) => KD.programs.dayItems(p, 1, 0).map((x) => x.name)));
+  check(!next3.includes(hammer), 'and out of next week');
   check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -2362,7 +2495,7 @@ async function goals(browser, base) {
   await page.waitForFunction((id) => KD.goals.get(id).then((g) => g.status === 'ended'), mid);
   await page.goto(base + '/#goals');
   await page.waitForSelector('#goals-ended');
-  check(await page.locator('#goals-ended .goalcard').count() === 1, 'A closed goal is listed under Closed');
+  { const n = await page.locator('#goals-ended .goalcard').count(); check(n === 1, 'A closed goal is listed under Closed (' + n + ', ' + (await page.locator('#goals-ended').count()) + ')'); }
   await page.goto(base + '/#today');
   await page.waitForSelector('#home-today');
   check(await page.locator('.goalmissed').count() === 0, 'and Home stops asking');
@@ -3298,6 +3431,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
+    if (process.argv.includes('--dayedit')) { await dayedit(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--goals')) { await goals(browser, base); return; }
     if (process.argv.includes('--timeline')) { await timeline(browser, base); return; }
@@ -3316,6 +3450,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await early(browser, base);
     await slipped(browser, base);
     await overlay(browser, base);
+    await dayedit(browser, base);
     await stats(browser, base);
     await goals(browser, base);
     await timeline(browser, base);

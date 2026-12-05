@@ -35,7 +35,17 @@
       h('div.status.' + status + (entry.when ? '.' + entry.when : ''), entry.session
         ? (entry.when ? 'Done ' + KD.programs.whenNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
         : STATUS[status]));
-    if (t) {
+    var editable = !entry.session && status === 'planned' && entry.week >= st.position.week;
+    if (t && editable) {
+      // Change this workout before (or while) doing it: add, drag, take out.
+      card.appendChild(KD.dayPlan.list(p, entry.week, entry.day, t.items, function (it) {
+        return h('div.grow', h('a', { href: KD.nav.href('library', it.exercise_key) }, it.name),
+          h('div.small', targetLine(it), ' ', KD.week.change(it), KD.dayPlan.addedTag(it)));
+      }, function () { KD.nav.refresh(); }));
+      card.appendChild(h('div.row.dayedit-actions',
+        h('a.btn.day-add', { href: KD.dayPlan.addHref(p, entry.week, entry.day) }, '+ Add exercise'),
+        t.items.length > 1 ? h('span.small.muted', 'Drag the handle to reorder') : null));
+    } else if (t) {
       card.appendChild(h('ol.dayitems', t.items.map(function (it) {
         return h('li' + (it.role === 'main' ? '.main' : ''),
           h('div.grow', h('a', { href: KD.nav.href('library', it.exercise_key) }, it.name),

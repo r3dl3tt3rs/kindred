@@ -282,11 +282,12 @@
       if (!day || !week) return Promise.resolve(null);
       var info = p.data.inputs || {};
       var now = R.now();
+      var list = R.dayItems(p, w, d);
       return KD.library.load().then(function () {
-        return Promise.all(day.items.map(function (it) { return KD.workout.pastSets(it.exercise_key); }));
+        return Promise.all(list.map(function (it) { return KD.workout.pastSets(it.exercise_key); }));
       }).then(function (pasts) {
         var plan = phase.plans && phase.plans[w];
-        var items = day.items.map(function (it, i) {
+        var items = list.map(function (it, i) {
           var rx = PG.weekRx(it, week);
           // The week's targets, set when the week began; live for weeks not reached yet.
           var made = plan && (plan.days[d] || []).filter(function (x) { return x.id === it.id && x.exercise_key === it.exercise_key; })[0];
@@ -297,7 +298,8 @@
             sets: rx.sets, reps: rx.duration_s ? null : sg.reps, duration_s: rx.duration_s ? sg.duration_s : null,
             rest_s: it.rest_s, reps_low: rx.reps_low, reps_high: rx.reps_high, rir: rx.rir,
             target_weight: sg.weight, why: sg.why,
-            change: made ? made.change : null, prev_weight: made && made.prev ? made.prev.weight : null
+            change: made ? made.change : null, prev_weight: made && made.prev ? made.prev.weight : null,
+            plan_item_id: it.id, added: !it.added ? null : day.items.indexOf(it) >= 0 ? 'every' : 'today'
           };
         });
         var t = {
@@ -318,6 +320,120 @@
     find: function (ref) {
       var m = String(ref).split(':');
       return R.get(m[1]).then(function (p) { return p ? R.workout(p, Number(m[2]), Number(m[3])) : null; });
+    },
+
+    /* ---- Changing one workout's exercises ------------------------------
+     * phase.edits['w/d'] = { add: [items for that workout only], order: [item ids],
+     *                        drop: [planned item ids left out of that workout] }
+     * "Every week" adds go into the day itself (phase.days[d].items, added: true).
+     * While that workout is running, every change goes to the session too,
+     * so the day plan and the workout sheet always match. */
+    edits: function (p, w, d) {
+      var all = p.data.phase.edits || {};
+      return all[w + '/' + d] || { add: [], order: null, drop: [] };
+    },
+    editsFor: function (p, w, d) {
+      var ph = p.data.phase, k = w + '/' + d;
+      ph.edits = ph.edits || {};
+      var e = ph.edits[k] = ph.edits[k] || {};
+      e.add = e.add || []; e.drop = e.drop || [];
+      return e;
+    },
+
+    /* The running workout, if it is this program day. */
+    live: function (p, w, d) {
+      var s = KD.workout.current;
+      return s && s.status === 'in_progress' && s.program_id === p.id && s.program_week === w && s.program_day === d
+        && (s.program_phase == null || s.program_phase === p.data.phase.no) ? s : null;
+    },
+
+    /* The items of a program day as written, with this workout's changes. */
+    dayItems: function (p, w, d) {
+      var day = p.data.phase.days[d], e = R.edits(p, w, d);
+      var drop = e.drop || [];
+      var items = day.items.concat(e.add || []).filter(function (it) { return drop.indexOf(it.id) < 0; });
+      if (e.order && e.order.length) {
+        var pos = function (it) { var i = e.order.indexOf(it.id); return i < 0 ? 1e6 + items.indexOf(it) : i; };
+        items = items.slice().sort(function (a, b) { return pos(a) - pos(b); });
+      }
+      return items;
+    },
+
+    /* A program item for an exercise someone added: targets like any accessory
+     * (a barbell compound lift is treated as a main lift). */
+    newItem: function (p, ex) {
+      var ph = p.data.phase, info = p.data.inputs || {};
+      var id = ex.key.slice(ex.key.indexOf(':') + 1);
+      var slots = KD.config.training.slots, slot = null;
+      Object.keys(slots).some(function (s) { if ((slots[s].candidates || []).indexOf(id) >= 0) { slot = s; return true; } return false; });
+      var lower = ['quadriceps', 'hamstrings', 'glutes', 'calves', 'adductors', 'abductors'];
+      if (!slot && ex.primary_muscles.some(function (m) { return lower.indexOf(m) >= 0; })) slot = 'squat';
+      var role = ex.mechanic === 'compound' && ex.equipment.indexOf('barbell') >= 0 ? 'main' : 'accessory';
+      var r = PG.rx(info, role, slot, PG.phaseDef(info.goal, ph.stage || 0), ph.carry || {}, KD.library.isTimed(ex));
+      return Object.assign({ id: 'a' + U.uuid().slice(0, 8), slot: slot, exercise_key: ex.key, name: ex.name, role: role,
+        added: true, alternatives: [] }, r);
+    },
+
+    /* Add an exercise to week w, day d: that workout only, or every week of the
+     * phase. A running workout gets it at the end (stay: without going to it). */
+    addExercise: function (p, w, d, key, every, stay) {
+      var ex = KD.library.get(key);
+      if (!ex) return Promise.resolve(null);
+      var it = R.newItem(p, ex);
+      if (every) p.data.phase.days[d].items.push(it);
+      else R.editsFor(p, w, d).add.push(it);
+      KD.usage && KD.usage.track('program_add', { every: !!every, live: !!R.live(p, w, d) });
+      return R.save(p).then(function () {
+        if (!R.live(p, w, d)) return it;
+        return R.workout(p, w, d).then(function (t) {
+          var spec = t.items.filter(function (x) { return x.plan_item_id === it.id; })[0];
+          return KD.workout.addExercise(key, spec, stay).then(function () { return it; });
+        });
+      });
+    },
+
+    /* Put a workout's exercises in this order (item ids). Only that workout. */
+    reorder: function (p, w, d, ids) {
+      R.editsFor(p, w, d).order = ids.slice();
+      return R.save(p).then(function () {
+        var s = R.live(p, w, d);
+        if (!s) return;
+        var cur = s.items[s.cursor];
+        var pos = function (it) { var i = ids.indexOf(it.plan_item_id); return i < 0 ? 1e6 + s.items.indexOf(it) : i; };
+        var items = s.items.slice().sort(function (a, b) { return pos(a) - pos(b); });
+        return KD.workout.patch({ items: items, cursor: Math.max(0, items.indexOf(cur)) });
+      });
+    },
+
+    /* Take an exercise out of this workout. Something you added goes away for
+     * good (from every week too if it was added there); a planned one is left
+     * out of this workout only. Sets already logged stay in the workout. */
+    removeItem: function (p, w, d, id) {
+      var e = R.editsFor(p, w, d), day = p.data.phase.days[d];
+      var n = e.add.length;
+      e.add = e.add.filter(function (x) { return x.id !== id; });
+      if (e.add.length === n) {
+        var mine = day.items.filter(function (x) { return x.id === id && x.added; })[0];
+        if (mine) day.items.splice(day.items.indexOf(mine), 1);
+        else if (e.drop.indexOf(id) < 0) e.drop.push(id);
+      }
+      if (e.order) e.order = e.order.filter(function (x) { return x !== id; });
+      return R.save(p).then(function () {
+        var s = R.live(p, w, d);
+        var it = s && s.items.filter(function (x) { return x.plan_item_id === id; })[0];
+        if (!it) return;
+        return KD.workout.sets().then(function (sets) {
+          if (!sets.some(function (r) { return r.item_id === it.id; })) return KD.workout.removeItem(it.id);
+        });
+      });
+    },
+
+    /* The program day a running workout belongs to: { p, w, d } or null. */
+    ofSession: function (s) {
+      if (!s || !s.program_id) return Promise.resolve(null);
+      return R.get(s.program_id).then(function (p) {
+        return p && p.status === 'active' && R.live(p, s.program_week, s.program_day) ? { p: p, w: s.program_week, d: s.program_day } : null;
+      });
     },
 
     /* Swap one exercise for another that fits the same slot. */

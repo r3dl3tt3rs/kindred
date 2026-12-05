@@ -109,7 +109,11 @@ Do these in the Supabase dashboard, in order.
    only hits post, and the missed-goal notification is not added (Home and
    the goal still ask you to reset it).
 
-Already set up before version 0.4.0? Run steps 5 to 18. Already on 0.4.0?
+19. New query again, paste `018_goal_post_time.sql`, **Run**. A goal changed
+   again soon after (like a reset right after an edit) then shows on the
+   timeline at the time of the latest change, not the earlier one.
+
+Already set up before version 0.4.0? Run steps 5 to 19. Already on 0.4.0?
 Steps 6 to 18. On 0.4.1 to 0.12.x? Steps 7 to 18. On 0.13.x? Steps 8 to 18.
 On 0.14.x? Steps 9 to 18. On 0.15.x? Steps 10 to 18. On 0.16.x or 0.17.x?
 Steps 11 to 18. On 0.18.x? Steps 12 to 18. On 0.19.x to 0.22.x? Steps 13
@@ -186,7 +190,9 @@ behind.
   notifications, `013_chat.sql` private messages and blocks,
   `014_invite_levels.sql` invite levels (Admin, Ambassador, Member),
   `015_weight_precision.sql` body weight kept to 0.01 kg,
-  `016_report_status.sql` each emailed report keeps its result.
+  `016_report_status.sql` each emailed report keeps its result,
+  `017_goal_posts.sql` goal set, missed and changed posts,
+  `018_goal_post_time.sql` a changed goal's post moves to the time of the change.
 - They are checked on plain Postgres 16 with stub `auth` and `storage` schemas before each
   change. New changes go in a new numbered file; never edit one that has run.
 

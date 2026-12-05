@@ -33,6 +33,11 @@
         var hero = KD.library.get(t.items[0] && t.items[0].exercise_key);
 
         var prog = t.program;
+        return (prog ? KD.programs.get(prog.id).then(function (p) {
+          if (!p || p.status !== 'active') return false;
+          prog.p = p;
+          return KD.programs.state(p).then(function (st) { return !st.position.done[prog.week + '/' + prog.day] && prog.week >= st.position.week; });
+        }) : Promise.resolve(false)).then(function (editable) {
         main.appendChild(h('header.page', prog ? h('a.back', { href: '#program' }, 'Program') : h('a.back', { href: '#today' }, 'Home')));
         main.appendChild(h('section.hero',
           hero && hero.image_urls[0] ? h('img.heroimg', { src: hero.image_urls[0], alt: '' }) : null,
@@ -57,17 +62,28 @@
             h('div.tags', t.equipment.map(function (e) { return h('span.tag.alt', KD.equipLabel(e)); }))));
         }
 
-        main.appendChild(h('section', h('h3', 'The workout'),
-          t.items.length ? h('div.list.plainlist', t.items.map(function (it, i) {
-            return h('a.item.tap', { href: KD.nav.href('library', it.exercise_key) },
-              h('span.idx', String(i + 1)),
-              thumb(it.exercise_key),
-              h('div.body', h('div.title', it.name),
-                h('div.sub' + (prog ? '.wrap' : ''), prog ? targetLine(it) : KD.planMath.describeItem(it)),
-                prog ? KD.week.change(it) : null,
-                prog && it.why ? h('div.small.why', it.why) : null),
-              h('span.mins', '~' + Math.max(1, Math.round(KD.planMath.itemSeconds(it) / 60)) + ' min'));
-          })) : h('p.sub', 'No exercises yet.')));
+        function row(it, i) {
+          return h('a.item.tap', { href: KD.nav.href('library', it.exercise_key) },
+            h('span.idx', String(i + 1)),
+            thumb(it.exercise_key),
+            h('div.body', h('div.title', it.name),
+              h('div.sub' + (prog ? '.wrap' : ''), prog ? targetLine(it) : KD.planMath.describeItem(it)),
+              prog ? KD.week.change(it) : null,
+              prog ? KD.dayPlan.addedTag(it) : null,
+              prog && it.why ? h('div.small.why', it.why) : null),
+            h('span.mins', '~' + Math.max(1, Math.round(KD.planMath.itemSeconds(it) / 60)) + ' min'));
+        }
+        // A program workout can change before it starts (and while it runs):
+        // add an exercise, drag to reorder, leave one out.
+        if (prog && editable) {
+          main.appendChild(h('section', h('h3', 'The workout'),
+            KD.dayPlan.list(prog.p, prog.week, prog.day, t.items, row, function () { KD.nav.refresh(); }, 'div.plainlist'),
+            h('a.btn.wide#overview-add', { href: KD.dayPlan.addHref(prog.p, prog.week, prog.day) }, '+ Add exercise'),
+            t.items.length > 1 ? h('p.hint', 'Drag the handle to reorder. Changes are for this workout only, unless you add an exercise to every week.') : null));
+        } else {
+          main.appendChild(h('section', h('h3', 'The workout'),
+            t.items.length ? h('div.list.plainlist', t.items.map(row)) : h('p.sub', 'No exercises yet.')));
+        }
 
         var actions = h('section.actions');
         // Program workouts have no skip button on purpose: a workout that
@@ -95,6 +111,7 @@
           }, 'Start workout'));
         }
         main.appendChild(bar);
+        });
       });
     }
   };

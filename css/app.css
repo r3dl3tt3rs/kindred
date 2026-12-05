@@ -1409,3 +1409,23 @@ body.drawer-open { overflow: hidden; }
 #me-weight .row { align-items: center; gap: 12px; }
 #me-weight .bw-now { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; margin: 2px 0; }
 #me-weight .btn { flex: none; }
+
+/* Editing a program workout (js/ui/dayplan.js): drag handle, lifted row. */
+.dayedit { list-style: none; padding: 0; margin: 8px 0 0; }
+.dayedit .editrow { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line);
+  background: var(--surface); transition: transform .16s ease; position: relative; }
+.dayedit.plainlist .editrow { background: var(--bg); }
+.dayedit .editrow > .item { flex: 1; min-width: 0; }
+.dayedit .editrow.main a { font-weight: 700; }
+.dayedit .editrow a { color: var(--text); }
+.dayedit.reordering .editrow { user-select: none; -webkit-user-select: none; }
+.dayedit .editrow.lifting { transition: none; z-index: 2; box-shadow: 0 8px 24px rgba(0, 0, 0, .35); border-radius: 12px; }
+.grip { flex: none; width: 28px; height: 40px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 3px;
+  touch-action: none; cursor: grab; color: var(--muted); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.grip i { display: block; width: 14px; height: 2px; border-radius: 1px; background: currentColor; }
+.lifting .grip { cursor: grabbing; color: var(--accent); }
+.dayedit .more { flex: none; color: var(--muted); }
+.dayedit-actions { align-items: center; gap: 12px; margin-top: 8px; }
+.dayedit-actions .btn { margin-top: 0; }
+.chg.added { background: var(--accent-soft); color: var(--accent); margin-left: 4px; }
+.dayedit .more { border: 0; background: none; }

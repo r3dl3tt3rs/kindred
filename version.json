@@ -1,4 +1,4 @@
 {
-  "version": "0.27.0",
-  "notes": "Goals your tribe holds you to: a missed goal notifies you and asks to reset it or close it out, and shared goals post when set, changed, reset, hit or missed."
+  "version": "0.28.0",
+  "notes": "Change a program workout before you start: add an exercise (just this workout or every week), drag to reorder, and the workout sheet stays in step. A goal changed again now posts at the time of the change."
 }

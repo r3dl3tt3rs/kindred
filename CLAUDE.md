@@ -119,6 +119,15 @@ until then everything is local on the device.
   `js/core/training.js`. Program workouts are worked out fresh from the plan
   plus logged sets (`js/features/programs.js`); weights progress only from
   what was logged and rated.
+- Changing one program workout (`js/ui/dayplan.js`, `KD.programs.addExercise`,
+  `reorder`, `removeItem`): on the day screen and the overview, before Start,
+  and from the workout sheet. Adds ask "Just this workout" (default,
+  `phase.edits['w/d'].add`) or "Every <day> in this phase" (into
+  `phase.days[d].items`, `added: true`); drag by the `.grip` handle
+  (`KD.reorder`) or hold for a sheet; order and left-out items are per
+  workout (`edits.order`, `edits.drop`). Program workouts are built from
+  `KD.programs.dayItems`; session items keep `plan_item_id`, and while that
+  workout runs every change goes to the session too, so the two always match.
 - Program calendar (`js/logic/schedule.js`): each program day has a weekday
   (`data.schedule`), each program week a calendar week (`phase.anchors`).
   When a calendar week ends, unfinished days are marked missed (unless none
@@ -159,8 +168,10 @@ until then everything is local on the device.
   the change, never the weight. Accountability: database triggers post a
   goal when it is set (`goal_set`), hit (`goal_hit`), missed (`goal_missed`,
   once per date) or changed and reset (`goal_update`; edits within a day
-  make one post), all following the goal's shared or private switch
-  (`supabase/017_goal_posts.sql`). A missed goal asks for an answer on Home,
+  make one post, moved to the time of the latest change, file 018), all
+  following the goal's shared or private switch
+  (`supabase/017_goal_posts.sql`). A post's time is always when the event
+  happened. A missed goal asks for an answer on Home,
   on the goal and in a `goal_missed` notification: Reset goal
   (`#goal/<id>?reset=1`, a new date required, target kept or changed by the
   person) or Close it out (status `ended`, listed under Closed). The client
@@ -271,7 +282,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    Accounts and sync run against `tools/fake-supabase.js`, never a real
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
-   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--stats` the statistics,
+   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--dayedit` changing a program workout, `--stats` the statistics,
    `--goals` goals, `--timeline` the Friends timeline, `--usage` usage
    tracking and Insights.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
