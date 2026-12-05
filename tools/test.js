@@ -801,6 +801,7 @@ async function invites(browser, base) {
   check(/^kindred-[a-z0-9]{8}$/.test(code), 'Invite code is made (' + code + ')');
   check(body.includes('#join?invite=' + code) && body.includes(code), 'The text holds the join link and the code');
   check(/Chrome/.test(body) && /Add to Home Screen/.test(body) && /\n1\. /.test(body) && /\n3\. /.test(body), 'The text has three short steps: Chrome, home screen, sign in');
+  check(body.includes('code:\n\n' + code + '\n\n1. ') && /\n\n2\. /.test(body) && /\n\n3\. [^\n]+\n\nhttps?:/.test(body), 'The text has a blank line after the intro, the code and each step');
   check(body.length < 400 && !/—/.test(body), 'The text is short, with no em dashes (' + body.length + ' characters)');
   check(await page.locator('#open-messages').count() === 1, 'An Open Messages button is there if Messages did not open');
   check(/Test User B/.test(await page.textContent('#invite-list')) && /Sent, not joined yet/.test(await page.textContent('#invite-list')), 'Invite shows who it is for, sent');

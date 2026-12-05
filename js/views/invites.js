@@ -16,9 +16,12 @@
    * copy too). Words live in KD.config.inviteText. */
   function message(code) {
     var T = KD.config.inviteText;
-    return T.intro + ' ' + T.code + ' ' + code + '\n'
-      + T.steps.map(function (s, i) { return (i + 1) + '. ' + s; }).join('\n')
-      + '\n' + C.inviteLink(code);
+    /* A blank line between parts so it reads easily in Messages: the
+     * intro, the code on its own, each step, then the link. */
+    return [T.intro + ' ' + T.code, code]
+      .concat(T.steps.map(function (s, i) { return (i + 1) + '. ' + s; }))
+      .concat([C.inviteLink(code)])
+      .join('\n\n');
   }
 
   /* A phone number as Messages wants it: digits, with a leading + kept. */

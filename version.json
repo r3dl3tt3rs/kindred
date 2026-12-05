@@ -1,4 +1,4 @@
 {
-  "version": "0.29.0",
-  "notes": "Onboarding: invite links open a welcome page with home screen steps for your phone, sign in by typing the emailed code, admins text invites from Messages, and a Members list for admins."
+  "version": "0.29.1",
+  "notes": "Text invites are easier to read: the code, each step and the link sit on their own lines with space between."
 }
