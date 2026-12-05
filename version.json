@@ -1,4 +1,4 @@
 {
-  "version": "0.30.0",
-  "notes": "Workout posts on Friends are short now, with a tap to see every exercise. Program workouts have new names, like Armor (Upper)."
+  "version": "0.30.1",
+  "notes": "Fixes \"The database connection is closing\" after switching apps (say, to Mail for your sign-in code)."
 }

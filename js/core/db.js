@@ -71,28 +71,60 @@
         if (!db.objectStoreNames.contains('events')) db.createObjectStore('events', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('outbox')) db.createObjectStore('outbox', { keyPath: 'seq', autoIncrement: true });
       };
-      r.onsuccess = function () { res(r.result); };
-      r.onerror = function () { rej(r.error); };
+      r.onsuccess = function () {
+        var db = r.result;
+        // The browser can close the connection under us: iPhone does it when
+        // the app goes to the background (say, to Mail for the sign-in code),
+        // and another tab opening a newer version asks us to let go. Forget
+        // this connection so the next call opens a fresh one.
+        db.onclose = function () { if (dbp === mine) dbp = null; };
+        db.onversionchange = function () { db.close(); if (dbp === mine) dbp = null; };
+        res(db);
+      };
+      r.onerror = function () { if (dbp === mine) dbp = null; rej(r.error); };
+      r.onblocked = function () { console.warn('Kindred: database upgrade waiting for another tab to close'); };
     });
+    var mine = dbp;
     return dbp;
   }
 
-  function tx(stores, mode) {
-    return open().then(function (db) { return db.transaction(stores, mode || 'readonly'); });
+  /* Errors that mean the connection went away, not that the request was bad.
+   * A transaction that fails this way commits nothing, so running it again on
+   * a fresh connection is safe. */
+  function lost(e) {
+    if (!e) return false;
+    var m = String(e.message || '');
+    return e.name === 'InvalidStateError' || /closing|closed|connection.*lost|server lost/i.test(m)
+      || (e.name === 'UnknownError' && /connection|server/i.test(m));
+  }
+
+  /* Run body(transaction) on stores; if the connection was closed under us,
+   * reopen and run it once more. body returns a promise for the result. */
+  function run(stores, mode, body) {
+    function once() {
+      return open().then(function (db) { return body(db.transaction(stores, mode || 'readonly')); });
+    }
+    return once().catch(function (e) {
+      if (!lost(e)) throw e;
+      console.warn('Kindred: database connection was closed, reopening', e);
+      dbp = null;
+      return once();
+    });
   }
 
   KD.db = {
     open: open,
+    lost: lost,
     synced: SYNCED,
 
     get: function (store, id) {
-      return tx([store]).then(function (t) { return req(t.objectStore(store).get(id)); });
+      return run([store], 'readonly', function (t) { return req(t.objectStore(store).get(id)); });
     },
     all: function (store) {
-      return tx([store]).then(function (t) { return req(t.objectStore(store).getAll()); });
+      return run([store], 'readonly', function (t) { return req(t.objectStore(store).getAll()); });
     },
     byIndex: function (store, index, value) {
-      return tx([store]).then(function (t) { return req(t.objectStore(store).index(index).getAll(value)); });
+      return run([store], 'readonly', function (t) { return req(t.objectStore(store).index(index).getAll(value)); });
     },
 
     /* Insert or replace rows. Synced tables get updated_at and an outbox entry. */
@@ -100,7 +132,7 @@
       rows = Array.isArray(rows) ? rows : [rows];
       var synced = !!SYNCED[store];
       var stores = synced ? [store, 'outbox'] : [store];
-      return tx(stores, 'readwrite').then(function (t) {
+      return run(stores, 'readwrite', function (t) {
         var now = KD.util.nowIso();
         rows.forEach(function (row) {
           if (synced) {
@@ -120,7 +152,7 @@
     /* Write rows exactly as given: no stamps, no outbox. Used by sync when
      * bringing rows down from the server. */
     putRaw: function (store, rows) {
-      return tx([store], 'readwrite').then(function (t) {
+      return run([store], 'readwrite', function (t) {
         rows.forEach(function (row) { t.objectStore(store).put(row); });
         return done(t);
       });
@@ -130,7 +162,7 @@
      * deleted on another device. */
     delRaw: function (store, ids) {
       if (!ids.length) return Promise.resolve();
-      return tx([store], 'readwrite').then(function (t) {
+      return run([store], 'readwrite', function (t) {
         ids.forEach(function (id) { t.objectStore(store).delete(id); });
         return done(t);
       });
@@ -139,7 +171,7 @@
     /* Remove handled outbox entries by their seq numbers. */
     outboxDone: function (seqs) {
       if (!seqs.length) return Promise.resolve();
-      return tx(['outbox'], 'readwrite').then(function (t) {
+      return run(['outbox'], 'readwrite', function (t) {
         seqs.forEach(function (s) { t.objectStore('outbox').delete(s); });
         return done(t);
       });
@@ -148,7 +180,7 @@
     del: function (store, id) {
       var synced = !!SYNCED[store];
       var stores = synced ? [store, 'outbox'] : [store];
-      return tx(stores, 'readwrite').then(function (t) {
+      return run(stores, 'readwrite', function (t) {
         t.objectStore(store).delete(id);
         if (synced) t.objectStore('outbox').add({ table: store, op: 'delete', row_id: id, at: KD.util.nowIso() });
         return done(t).then(function () { if (synced && KD.sync) KD.sync.soon(); });
@@ -175,7 +207,7 @@
 
     /* Empty stores without queueing anything (an account leaving this phone). */
     clear: function (stores) {
-      return tx(stores, 'readwrite').then(function (t) {
+      return run(stores, 'readwrite', function (t) {
         stores.forEach(function (n) { t.objectStore(n).clear(); });
         return done(t);
       });
@@ -184,7 +216,7 @@
     /* Put saved outbox entries back in the queue, in their order. */
     requeue: function (entries) {
       if (!entries.length) return Promise.resolve();
-      return tx(['outbox'], 'readwrite').then(function (t) {
+      return run(['outbox'], 'readwrite', function (t) {
         entries.forEach(function (e) { var x = Object.assign({}, e); delete x.seq; t.objectStore('outbox').add(x); });
         return done(t);
       });
@@ -192,6 +224,7 @@
 
     erase: function () {
       return open().then(function (db) {
+        db.onclose = db.onversionchange = null;
         db.close(); dbp = null;
         return req(indexedDB.deleteDatabase(NAME));
       });
