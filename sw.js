@@ -1,6 +1,6 @@
 /* Service worker: caches the app shell and library so Kindred opens offline.
  * Bump CACHE with KD.VERSION (js/main.js) and version.json. */
-var CACHE = 'kindred-0.30.1';
+var CACHE = 'kindred-0.31.0';
 var IMAGES = 'kindred-images-v1';
 var MAX_IMAGES = 400;
 
@@ -19,6 +19,7 @@ var SHELL = [
   'js/core/ns.js',
   'js/core/config.js',
   'js/core/training.js',
+  'js/core/policy.js',
   'js/core/db.js',
   'js/core/prefs.js',
   'js/core/nav.js',
@@ -60,6 +61,7 @@ var SHELL = [
   'js/features/chat.js',
   'js/features/sync.js',
   'js/features/account.js',
+  'js/features/consent.js',
   'js/features/usage.js',
   'js/views/today.js',
   'js/views/library.js',
@@ -87,6 +89,7 @@ var SHELL = [
   'js/views/drill.js',
   'js/views/welcome.js',
   'js/views/join.js',
+  'js/views/privacy.js',
   'js/views/members.js',
   'js/views/notifications.js',
   'js/views/chat.js',

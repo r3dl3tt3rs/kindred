@@ -269,6 +269,17 @@ until then everything is local on the device.
   joined, last active, visits, time in app, workouts, who invited them, and
   invites not used yet.
 - Setup answers: `#answers` lists them; `#setup/<n>?edit=1` changes one.
+- Privacy Policy and Terms (`#privacy`, words in `js/core/policy.js`, screens
+  in `js/views/privacy.js`): plain English, true to what the code keeps and
+  shares. A feature that keeps something new or shares it in a new way
+  updates the policy too; a change that matters raises `KD.policy.version`
+  and `updated`. Joining needs the "I agree" tick (`KD.consent.tick`, saved
+  by `accept` once a member). A member the server says has not agreed to the
+  current version is sent to `#agree` (full screen) by nav.js before any
+  other screen (`KD.consent.blocks`; Account and Privacy stay open). Record:
+  `consents` (owner only, insert only, `supabase/020_consent.sql`) plus
+  prefs `agreed`; an agreement made offline is sent on the next check.
+  Never stop anyone on a network guess.
 - Third-party code is vendored in `vendor/` with an exact version in the file
   name and its licence beside it. No npm or build step in the app.
 - The workout timer stores timestamps, never a running count.
@@ -296,7 +307,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    `--gestures` only touch gestures and navigation, `--weekly` the program
    calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--dayedit` changing a program workout, `--stats` the statistics,
    `--goals` goals, `--timeline` the Friends timeline, `--usage` usage
-   tracking and Insights.
+   tracking and Insights, `--privacy` the privacy policy and agreeing to it.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,
    `version.json` (with a one-line note), and `CACHE` in `sw.js`.
 3. Check `git status` for stray data or backup files before committing.

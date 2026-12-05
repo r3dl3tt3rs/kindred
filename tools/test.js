@@ -3,7 +3,7 @@
  * and desktop widths, and fails on any script error.
  *   node tools/test.js            run everything
  *   node tools/test.js --shots    also save screenshots to screenshots/
- *   --accounts, --programs, --updates, --goals, --timeline, --usage   run only that part (after the logic checks)
+ *   --accounts, --programs, --updates, --goals, --timeline, --usage, --privacy   run only that part (after the logic checks)
  * Exercise images are faked so tests never depend on the network. */
 const http = require('http');
 const fs = require('fs');
@@ -453,11 +453,11 @@ async function accounts(browser, base) {
   check(await page.evaluate(() => KD.sync.enabled()) === false, 'Signed in without an invite is not a member (no sync)');
   await page.fill('input[name="invite"]', 'WRONG');
   await page.fill('input[name="display-name"]', 'Test User A');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   await page.waitForSelector('.error:not([hidden])');
   check(/not valid/.test(await page.textContent('.error')), 'Bad invite code is refused');
   await page.fill('input[name="invite"]', 'TEST-INVITE');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   // Welcome to Kindred: shown once after joining, card by card.
   await page.waitForSelector('#intro .intro-slide.on');
   const cards = await page.evaluate(() => KD.config.intro.slides.length);
@@ -675,7 +675,7 @@ async function accounts(browser, base) {
         await pg.waitForSelector('#join');
         await pg.fill('input[name="invite"]', invite);
         await pg.fill('input[name="display-name"]', name);
-        await pg.click('#join');
+        await pg.check('#agree-terms'); await pg.click('#join');
         await skipIntro(pg);
         await pg.waitForSelector('#save-profile');
       } else await pg.waitForSelector('#sync-now');
@@ -755,8 +755,8 @@ async function accounts(browser, base) {
     await pg.click('#delete-account');
     await pg.click('.sheet-btn[data-action="delete"]');
     await pg.click('.sheet-btn[data-action="confirm"]');
-    await pg.waitForSelector('.toast');
-    check(/database update/.test(await pg.textContent('.toast')), 'Delete before the SQL update explains what is needed');
+    await pg.waitForFunction(() => [...document.querySelectorAll('.toast')].some((t) => /database update/.test(t.textContent)), null, { timeout: 5000 }).catch(() => {});
+    check([...await pg.$$eval('.toast', (ts) => ts.map((t) => t.textContent))].some((t) => /database update/.test(t)), 'Delete before the SQL update explains what is needed');
     check(await pg.evaluate(() => !!KD.cloud.state.user) && (await fakeSrv()).tables.sessions.some((s) => s.user_id === bId), 'A refused delete keeps the account');
     await pg.evaluate(() => { window.KDFakeNoDelete = false; });
     await pg.click('#delete-account');
@@ -809,7 +809,7 @@ async function invites(browser, base) {
   await signIn(page, 'owner@example.com');
   await page.fill('input[name="invite"]', 'TEST-ADMIN');
   await page.fill('input[name="display-name"]', 'Owner');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   await skipIntro(page);
   await page.waitForSelector('#save-profile');
   await page.goto(base + '/#account');
@@ -906,7 +906,7 @@ async function invites(browser, base) {
   check((await page.inputValue('input[name="invite"]')) === code, 'Pasting the link keeps just the code');
   if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'join-form.png') });
   await page.fill('input[name="display-name"]', 'Test User B');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   await skipIntro(page);
   await page.waitForSelector('#save-profile');
   check(await page.evaluate(() => KD.cloud.isMember() && !KD.cloud.isAdmin()), 'Friend joins as a member, not an admin');
@@ -996,7 +996,7 @@ async function invites(browser, base) {
   await page.goto(base + '/#account?invite=' + ambCode);
   await signIn(page, 'ambassador@example.com');
   await page.fill('input[name="display-name"]', 'Test User E');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   await skipIntro(page);
   await page.waitForSelector('#save-profile');
   check(await page.evaluate(() => KD.cloud.canInvite() && !KD.cloud.isAdmin()), 'An Ambassador can invite and is not an admin');
@@ -2546,7 +2546,7 @@ async function goals(browser, base) {
   await page.waitForSelector('#join');
   await page.fill('input[name="invite"]', 'TEST-INVITE');
   await page.fill('input[name="display-name"]', 'Test User G');
-  await page.click('#join');
+  await page.check('#agree-terms'); await page.click('#join');
   await skipIntro(page);
   await page.waitForSelector('#save-profile');
   await page.waitForFunction(() => { const s = JSON.parse(localStorage.getItem('fake-server') || '{}'); return s.tables && (s.tables.goals || []).length === 3; }, null, { timeout: 8000 }).catch(() => {});
@@ -2744,6 +2744,8 @@ async function timeline(browser, base) {
   }
   const state = JSON.stringify({
     tables: {
+      // Everyone has agreed to the current Privacy Policy and Terms.
+      consents: [A, B, Cp].map((u) => ({ user_id: u, version: 1, accepted_at: '2026-12-01T00:00:00Z' })),
       profiles: [
         { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
         { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: 'Squats on Mondays', avatar_path: null },
@@ -2997,6 +2999,8 @@ async function usage(browser, base) {
   for (let i = 0; i < 60; i++) events.push(ev(B, 5 + i / 100, 'set_log', 'workout'));
   const state = JSON.stringify({
     tables: {
+      // Everyone has agreed to the current Privacy Policy and Terms.
+      consents: [A, B, Cp].map((u) => ({ user_id: u, version: 1, accepted_at: '2026-12-01T00:00:00Z' })),
       profiles: [
         { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null, created_at: new Date(now - 90 * DAY).toISOString() },
         { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null, created_at: new Date(now - 60 * DAY).toISOString() },
@@ -3288,6 +3292,8 @@ async function notifications(browser, base) {
   for (let i = 0; i < 31; i++) old.push({ id: id(700 + i), user_id: A, kind: 'phase_ready', key: 'old:' + i, data: { phase: 'Phase ' + i, program: 'Old program' }, created_at: iso((2 + i) * 86400e3), read_at: iso(86400e3), actor_id: null, post_id: null, comment_id: null, goal_id: null });
   const state = JSON.stringify({
     tables: {
+      // Everyone has agreed to the current Privacy Policy and Terms.
+      consents: [A, B, Cp].map((u) => ({ user_id: u, version: 1, accepted_at: '2026-12-01T00:00:00Z' })),
       profiles: [
         { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
         { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null },
@@ -3421,6 +3427,8 @@ async function chat(browser, base) {
   for (let i = 0; i < 45; i++) older.push({ id: id(1000 + i), conversation_id: id(77), sender_id: i % 2 ? A : E, body: 'Old message ' + i, created_at: iso((50 - i) * 3600e3) });
   const state = JSON.stringify({
     tables: {
+      // Everyone has agreed to the current Privacy Policy and Terms.
+      consents: [A, B, Cp, E].map((u) => ({ user_id: u, version: 1, accepted_at: '2026-12-01T00:00:00Z' })),
       profiles: [
         { id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null },
         { id: B, display_name: 'Test User B', role: 'member', visibility: 'members', disabled: false, handle: 'testb', bio: null, avatar_path: null },
@@ -3557,6 +3565,130 @@ async function chat(browser, base) {
   check(errors.length === 0, 'No script errors in chat' + (errors.length ? ': ' + errors.join(' | ') : ''));
 }
 /* Open a side menu item, from Home's menu button. */
+/* Privacy Policy and Terms: the page, the join tick, and existing members
+ * agreeing once (again when the version goes up). */
+async function privacy(browser, base) {
+  console.log('\nPrivacy policy and agreeing to it (phone, fake Supabase)');
+  const fake = fs.readFileSync(path.join(__dirname, 'fake-supabase.js'), 'utf8');
+  const A = '00000000-0000-4000-8000-00000000000a';
+  const N = '00000000-0000-4000-8000-0000000000ee';
+  const errors = [];
+  async function device(uid, email, state, version) {
+    const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
+    await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+    await ctx.route(/supabase\.co/, (r) => r.abort());
+    if (version) {
+      // A new version of the policy, as a later release would ship it.
+      await ctx.route(/js\/core\/policy\.js/, async (r) => {
+        const body = fs.readFileSync(path.join(root, 'js/core/policy.js'), 'utf8').replace(/version: \d+,/, 'version: ' + version + ',');
+        r.fulfill({ status: 200, contentType: 'application/javascript', body });
+      });
+    }
+    await ctx.addInitScript((st) => { if (!localStorage.getItem('fake-server')) localStorage.setItem('fake-server', st); }, JSON.stringify(state));
+    await ctx.addInitScript((a) => { if (!localStorage.getItem('fake-session')) localStorage.setItem('fake-session', JSON.stringify({ user: { id: a[0], email: a[1] }, access_token: 'fake' })); }, [uid, email]);
+    await ctx.addInitScript(fake);
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+    return { ctx, page };
+  }
+  const tables = () => ({ profiles: [{ id: A, display_name: 'Test User A', role: 'admin', visibility: 'members', disabled: false, handle: 'testa', bio: null, avatar_path: null }],
+    workout_templates: [], sessions: [], session_sets: [], athlete_profiles: [], programs: [], user_settings: [], invites: [], posts: [], likes: [], comments: [] });
+  const consents = (page) => page.evaluate(() => JSON.parse(localStorage.getItem('fake-server')).tables.consents || []);
+
+  // The policy itself: plain text, no em dashes, every section listed.
+  let d = await device(A, 'test.user.a@example.com', { tables: Object.assign(tables(), { consents: [{ user_id: A, version: 1, accepted_at: '2026-12-01T00:00:00Z' }] }), invites: {}, users: {} });
+  let page = d.page;
+  await page.goto(base + '/#settings');
+  await page.waitForSelector('#privacy-link');
+  await page.click('#privacy-link');
+  await page.waitForSelector('#policy-short');
+  const pol = await page.evaluate(() => ({ text: document.getElementById('main').textContent, secs: document.querySelectorAll('.policy-sec').length, n: KD.policy.sections.length, ver: document.getElementById('policy-version').textContent }));
+  check(pol.secs === pol.n && pol.n >= 8, 'Settings opens Privacy and terms with every section (' + pol.n + ')');
+  check(/Version 1, updated/.test(pol.ver), 'The policy shows its version and date');
+  check(!/—/.test(pol.text), 'The policy has no em dashes');
+  check(/not medical advice/i.test(pol.text) && /end-to-end/.test(pol.text) && /Download my data/.test(pol.text) && /Delete my account/.test(pol.text) && /30 days/.test(pol.text),
+    'The policy covers medical advice, chat encryption, download, delete and backups');
+  check(!/example\.com|@/.test(pol.text.replace(/\(@[a-z0-9_]+\)/g, '')), 'The policy names no email address');
+  check(await page.locator('#policy-agreed').count() === 1, 'A member who agreed sees when');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'privacy-1-policy.png') });
+  // Agreed already (on the server): no prompt, and the phone learns it.
+  await page.goto(base + '/#friends');
+  await page.waitForTimeout(800);
+  check(!/#agree/.test(page.url()) && await page.evaluate(() => (KD.prefs.get('agreed') || {}).version) === 1, 'A member who agreed is not asked again, and the phone keeps it');
+  await d.ctx.close();
+
+  // An existing member who has not agreed: asked once, then back where they were.
+  d = await device(A, 'test.user.a@example.com', { tables: tables(), invites: {}, users: {} });
+  page = d.page;
+  await page.goto(base + '/#friends');
+  await page.waitForSelector('#agree-btn');
+  check(/#agree\?to=friends/.test(page.url()) && !(await page.isVisible('#tabs')), 'A member who has not agreed gets the full-screen agree step first');
+  check(await page.locator('.policy-short li').count() === (await page.evaluate(() => KD.policy.short.length)), 'The agree step shows the short version');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'privacy-2-agree.png') });
+  await page.evaluate(() => { location.hash = '#dashboard'; });
+  await page.waitForTimeout(300);
+  check(/#agree/.test(page.url()), 'Other screens wait until they agree');
+  await page.click('#agree-read');
+  await page.waitForSelector('#policy-short');
+  check(/#privacy/.test(page.url()), 'They can read the full policy first');
+  await page.evaluate(() => KD.nav.back());
+  await page.waitForSelector('#agree-btn');
+  await page.click('#agree-btn');
+  await page.waitForFunction(() => !/#agree/.test(location.hash));
+  await page.waitForTimeout(300);
+  let rows = await consents(page);
+  check(rows.length === 1 && rows[0].user_id === A && rows[0].version === 1 && rows[0].accepted_at, 'Agreeing saves the version and time on the server');
+  check(await page.evaluate(() => (KD.prefs.get('agreed') || {}).version) === 1, 'and in synced settings');
+  await page.reload();
+  await page.waitForTimeout(800);
+  check(!/#agree/.test(page.url()), 'Asked only once');
+  await d.ctx.close();
+
+  // The version goes up: asked again, with words that say it changed.
+  const prior = { tables: Object.assign(tables(), { consents: [{ user_id: A, version: 1, accepted_at: '2026-12-01T00:00:00Z' }],
+    user_settings: [{ user_id: A, id: 'me', prefs: { agreed: { version: 1, at: '2026-12-01T00:00:00Z' } }, share: {}, stamps: { agreed: '2026-12-01T00:00:00Z' } }] }), invites: {}, users: {} };
+  d = await device(A, 'test.user.a@example.com', prior, 2);
+  page = d.page;
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#agree-btn', { timeout: 8000 });
+  check(/updated/.test(await page.textContent('#agree h1')), 'A new version asks again and says it was updated');
+  await page.click('#agree-btn');
+  await page.waitForFunction(() => !/#agree/.test(location.hash));
+  await page.waitForTimeout(300);
+  rows = await consents(page);
+  check(rows.length === 2 && rows.some((r) => r.version === 2), 'Each version agreed to is its own record');
+  await d.ctx.close();
+
+  // A new member: the join form needs the tick, and it is saved once they join.
+  d = await device(N, 'test.user.n@example.com', { tables: Object.assign(tables(), { consents: [] }), invites: { 'TEST-INVITE': { role: 'member', used_by: null } }, users: {} });
+  page = d.page;
+  await page.goto(base + '/#account');
+  await page.waitForSelector('#join');
+  await page.fill('input[name="invite"]', 'TEST-INVITE');
+  await page.fill('input[name="display-name"]', 'Test User N');
+  await page.click('#join');
+  await page.waitForSelector('.error:not([hidden])');
+  check(/Privacy Policy and Terms/.test(await page.textContent('.error')), 'Joining without the tick says why');
+  check(await page.evaluate(() => KD.cloud.isMember()) === false, 'and does not join');
+  if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', 'privacy-3-join.png') });
+  await page.check('#agree-terms');
+  await page.click('#terms-link');
+  await page.waitForSelector('#policy-short');
+  await page.evaluate(() => KD.nav.back());
+  await page.waitForSelector('#join');
+  check(await page.inputValue('input[name="display-name"]') === 'Test User N' && await page.inputValue('input[name="invite"]') === 'TEST-INVITE' && await page.isChecked('#agree-terms'), 'Reading the policy keeps the invite, name and tick');
+  await page.click('#join');
+  await page.waitForSelector('#intro-skip');
+  await page.waitForTimeout(300);
+  rows = await consents(page);
+  check(rows.length === 1 && rows[0].user_id === N && rows[0].version === 1, 'A new member\'s agreement is saved when they join');
+  check(!/#agree/.test(page.url()), 'New members are not asked twice');
+  await d.ctx.close();
+
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+}
+
 async function menu(page, id) {
   if (await page.evaluate(() => location.hash !== '#today')) await page.evaluate(() => { location.hash = '#today'; });
   await page.waitForSelector('#menu-btn');
@@ -3594,6 +3726,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--usage')) { await usage(browser, base); return; }
     if (process.argv.includes('--notify')) { await notifications(browser, base); return; }
     if (process.argv.includes('--chat')) { await chat(browser, base); return; }
+    if (process.argv.includes('--privacy')) { await privacy(browser, base); return; }
     await updates(browser, base);
     await accounts(browser, base);
     await invites(browser, base);
@@ -3610,6 +3743,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await usage(browser, base);
     await notifications(browser, base);
     await chat(browser, base);
+    await privacy(browser, base);
     await run(browser, base, 'phone', { width: 400, height: 860 }, true);
     await run(browser, base, 'desktop', { width: 1440, height: 900 }, false);
   } finally {
