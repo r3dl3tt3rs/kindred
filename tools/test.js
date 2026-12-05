@@ -319,6 +319,38 @@ async function logic(browser, base) {
   await ctx.close();
 }
 
+async function dbClosed(browser, base) {
+  console.log('\nDatabase connection closed by the browser');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } });
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('.starter');
+  // iPhone closes the connection when the app sits in the background (say,
+  // while the person copies a sign-in code from Mail). Do the same here.
+  const r = await page.evaluate(async () => {
+    const before = (await KD.db.all('outbox')).length;
+    (await KD.db.open()).close();
+    const read = await KD.db.all('sessions').then(() => 'ok', (e) => e.message);
+    (await KD.db.open()).close();
+    await KD.db.put('weigh_ins', { id: 'w-closed', kg: 80, at: new Date().toISOString() });
+    const row = await KD.db.get('weigh_ins', 'w-closed');
+    const queued = (await KD.db.all('outbox')).filter((e) => e.row_id === 'w-closed').length;
+    (await KD.db.open()).close();
+    return { read, row: !!row, queued, before };
+  });
+  check(r.read === 'ok', 'A read after the connection closed reopens and works (' + r.read + ')');
+  check(r.row && r.queued === 1, 'A write after the connection closed lands once, queued once for sync (' + r.queued + ')');
+  await page.evaluate(() => { location.hash = '#history'; });
+  await page.waitForTimeout(800);
+  const text = await page.locator('#main').innerText();
+  check(!/Something went wrong/.test(text), 'A screen drawn after the connection closed shows, not "Something went wrong"');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function updates(browser, base) {
   console.log('\nUpdates');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 } });
@@ -3547,6 +3579,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
   try {
     await logic(browser, base);
     await engine(browser, base);
+    await dbClosed(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); return; }
