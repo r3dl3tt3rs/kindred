@@ -37,22 +37,48 @@
     return plural(e.sets, 'set') + (best ? ', top ' + best : '');
   }
 
-  function workoutBody(row, u) {
+  /* The one line a feed card shows under the numbers: a new best first,
+   * else the heaviest lift. Timed-only workouts have none. */
+  function highlight(ex, u) {
+    var bests = ex.filter(function (e) { return e.best; });
+    if (bests.length) {
+      var b = bests[0];
+      return { best: true, label: bests.length > 1 ? plural(bests.length, 'new best') : 'New best',
+        text: b.name + ' ' + KD.units.format(b.weight, u) + (b.reps ? ' x ' + b.reps : '') };
+    }
+    var top = ex.filter(function (e) { return e.weight; }).sort(function (a, b) { return b.weight - a.weight; })[0];
+    return top ? { label: 'Top lift', text: top.name + ' ' + KD.units.format(top.weight, u) + (top.reps ? ' x ' + top.reps : '') } : null;
+  }
+
+  /* The feed shows the short version: name, numbers, one highlight and a
+   * link to the whole workout (#post/<id>), which lists every exercise. */
+  function workoutBody(row, u, full) {
     var b = row.body || {};
     var bits = [];
     if (b.seconds) bits.push(KD.util.duration(b.seconds));
     if (b.sets) bits.push(plural(b.sets, 'set'));
     if (b.volume_kg) bits.push(KD.units.formatVolume(b.volume_kg, u));
     var ex = b.exercises || [];
-    return [
+    var total = ex.length + (b.more || 0);
+    var top = [
       h('div.post-title', b.name || 'Workout'),
       bits.length ? h('div.post-stats', bits.join(' · ')) : null,
-      row.caption ? h('p.post-caption', row.caption) : null,
+      row.caption ? h('p.post-caption', row.caption) : null
+    ];
+    if (!full) {
+      var hi = highlight(ex, u);
+      return top.concat([
+        hi ? h('div.post-hi', h('span.badge' + (hi.best ? '.best' : ''), hi.label), h('span.ph-text', hi.text)) : null,
+        total ? h('a.post-more-link', { href: KD.nav.href('post', row.id) },
+          h('span.grow', total === 1 ? 'See the exercise' : 'See all ' + total + ' exercises'), h('span.chev', { 'aria-hidden': 'true' }, '›')) : null
+      ]);
+    }
+    return top.concat([
       ex.length ? h('ul.post-ex', ex.map(function (e) {
         return h('li', h('span.pe-name', e.name), e.best ? h('span.badge.best', 'New best') : null, h('span.pe-sets', setLine(e, u)));
       })) : null,
       b.more ? h('div.small.muted', '+ ' + plural(b.more, 'more exercise')) : null
-    ];
+    ]);
   }
 
   /* Goal posts, all made by the database (supabase/017_goal_posts.sql):
@@ -171,7 +197,7 @@
 
     var card = h('article.card.post' + (row.visibility === 'private' ? '.private' : ''), { dataset: { post: row.id, kind: row.kind } },
       head,
-      h('div.post-body', /^goal_/.test(row.kind) ? goalBody(row) : row.kind === 'note' ? h('p.post-note', row.caption || '') : workoutBody(row, u)),
+      h('div.post-body', /^goal_/.test(row.kind) ? goalBody(row) : row.kind === 'note' ? h('p.post-note', row.caption || '') : workoutBody(row, u, opts.full)),
       burst,
       h('div.post-actions', heartBtn,
         opts.full ? h('span.pa.static', KD.icons.bubble(), h('span.pa-count', row.comment_count ? String(row.comment_count) : ''))

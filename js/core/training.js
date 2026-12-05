@@ -88,19 +88,21 @@
       shoulders: { slots: [], instead: {}, exercises: ['Standing_Military_Press', 'Barbell_Bench_Press_-_Medium_Grip', 'Bench_Dips', 'Smith_Machine_One-Arm_Upright_Row', 'Arnold_Dumbbell_Press', 'Pullups'] }
     },
 
-    // Day types: slots in priority order (the first two are the main lifts).
+    // Day types: a name with fun first and the split after it in brackets
+    // (the split helps people follow along), then slots in priority order
+    // (the first two are the main lifts).
     // [slot, variant]. Lower priority slots are dropped to fit the time.
     days: {
-      full_a: { name: 'Full body A', focus: 'Squat, press, row', slots: [['squat', 0], ['h_push', 0], ['h_pull', 0], ['hinge', 0], ['lateral', 0], ['core', 0], ['biceps', 0]] },
-      full_b: { name: 'Full body B', focus: 'Hinge, overhead press, pull', slots: [['hinge', 0], ['v_push', 0], ['v_pull', 0], ['lunge', 0], ['rear_delt', 0], ['core', 1], ['triceps', 0]] },
-      full_c: { name: 'Full body C', focus: 'Legs, incline press, row', slots: [['squat', 1], ['incline_push', 0], ['h_pull', 1], ['glute', 0], ['chest_fly', 0], ['calves', 0], ['core', 2]] },
-      upper_a: { name: 'Upper A', focus: 'Chest, back, arms', slots: [['h_push', 0], ['h_pull', 0], ['v_push', 0], ['v_pull', 0], ['triceps', 0], ['biceps', 0], ['lateral', 0]] },
-      upper_b: { name: 'Upper B', focus: 'Shoulders, back, chest', slots: [['v_push', 1], ['v_pull', 0], ['incline_push', 0], ['h_pull', 1], ['rear_delt', 0], ['biceps', 2], ['triceps', 1]] },
-      lower_a: { name: 'Lower A', focus: 'Squat focus', slots: [['squat', 0], ['hinge', 0], ['lunge', 0], ['ham_curl', 0], ['calves', 0], ['core', 0]] },
-      lower_b: { name: 'Lower B', focus: 'Hinge focus', slots: [['hinge', 0], ['squat', 1], ['glute', 0], ['quad_iso', 0], ['calves', 1], ['core', 1]] },
-      push: { name: 'Push', focus: 'Chest, shoulders, triceps', slots: [['h_push', 0], ['v_push', 0], ['incline_push', 0], ['lateral', 0], ['triceps', 0], ['chest_fly', 0]] },
-      pull: { name: 'Pull', focus: 'Back, rear delts, biceps', slots: [['v_pull', 0], ['h_pull', 0], ['h_pull', 1], ['rear_delt', 0], ['biceps', 0], ['biceps', 2]] },
-      legs: { name: 'Legs', focus: 'Quads, hamstrings, glutes', slots: [['squat', 0], ['hinge', 0], ['lunge', 0], ['ham_curl', 0], ['calves', 0], ['core', 0]] }
+      full_a: { name: 'Bedrock (Full body)', focus: 'Squat, press, row', slots: [['squat', 0], ['h_push', 0], ['h_pull', 0], ['hinge', 0], ['lateral', 0], ['core', 0], ['biceps', 0]] },
+      full_b: { name: 'Ironclad (Full body)', focus: 'Hinge, overhead press, pull', slots: [['hinge', 0], ['v_push', 0], ['v_pull', 0], ['lunge', 0], ['rear_delt', 0], ['core', 1], ['triceps', 0]] },
+      full_c: { name: 'Wildcard (Full body)', focus: 'Legs, incline press, row', slots: [['squat', 1], ['incline_push', 0], ['h_pull', 1], ['glute', 0], ['chest_fly', 0], ['calves', 0], ['core', 2]] },
+      upper_a: { name: 'Armor (Upper)', focus: 'Chest, back, arms', slots: [['h_push', 0], ['h_pull', 0], ['v_push', 0], ['v_pull', 0], ['triceps', 0], ['biceps', 0], ['lateral', 0]] },
+      upper_b: { name: 'Wingspan (Upper)', focus: 'Shoulders, back, chest', slots: [['v_push', 1], ['v_pull', 0], ['incline_push', 0], ['h_pull', 1], ['rear_delt', 0], ['biceps', 2], ['triceps', 1]] },
+      lower_a: { name: 'Pillars (Lower)', focus: 'Squat focus', slots: [['squat', 0], ['hinge', 0], ['lunge', 0], ['ham_curl', 0], ['calves', 0], ['core', 0]] },
+      lower_b: { name: 'Engine Room (Lower)', focus: 'Hinge focus', slots: [['hinge', 0], ['squat', 1], ['glute', 0], ['quad_iso', 0], ['calves', 1], ['core', 1]] },
+      push: { name: 'Battering Ram (Push)', focus: 'Chest, shoulders, triceps', slots: [['h_push', 0], ['v_push', 0], ['incline_push', 0], ['lateral', 0], ['triceps', 0], ['chest_fly', 0]] },
+      pull: { name: 'Tug of War (Pull)', focus: 'Back, rear delts, biceps', slots: [['v_pull', 0], ['h_pull', 0], ['h_pull', 1], ['rear_delt', 0], ['biceps', 0], ['biceps', 2]] },
+      legs: { name: 'Earthquake (Legs)', focus: 'Quads, hamstrings, glutes', slots: [['squat', 0], ['hinge', 0], ['lunge', 0], ['ham_curl', 0], ['calves', 0], ['core', 0]] }
     },
 
     // When a day ends up thin (little equipment, several limits), these slots

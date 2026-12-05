@@ -1322,6 +1322,16 @@ async function programs(browser, base) {
   await page.click('#accept-plan');
   await page.waitForURL(/#program$/);
   check(await page.evaluate(async () => (await KD.programs.active()).status) === 'active', 'Accepting saves an active program');
+  const named = await page.evaluate(async () => {
+    const p = await KD.programs.active();
+    const fresh = p.data.phase.days.map((d) => d.name);
+    p.data.phase.days[0].name = 'Upper A';   // a program saved before the rename
+    await KD.db.putRaw('programs', [p]);
+    const again = await KD.programs.get(p.id);
+    return { fresh, old: again.data.phase.days[0].name, want: KD.config.training.days[again.data.phase.days[0].key].name };
+  });
+  check(named.fresh.every((n) => /^[A-Z][\w ]+ \((Full body|Upper|Lower|Push|Pull|Legs)\)$/.test(n)), 'Program workouts have a name with the split in brackets (' + named.fresh.join(', ') + ')');
+  check(named.old === named.want, 'A program saved with an old workout name reads with the new one');
   await shot('4-program');
 
   await page.goto(base + '/#today');
@@ -1584,7 +1594,7 @@ async function weekly(browser, base) {
   await page.waitForSelector('.toast .toast-btn[data-action="undo"]');
   const mv = await page.evaluate(() => KD.programs.active().then((p) => p.data.phase.moves || {}));
   check(mv['1/1'] === 3, 'Dropping it on Thursday moves that workout this week (' + JSON.stringify(mv) + ')');
-  check(new RegExp(wedName + ' moved to Thursday').test(await page.textContent('.toast.act')), 'A note says where it went, with Undo');
+  check((await page.textContent('.toast.act')).includes(wedName + ' moved to Thursday'), 'A note says where it went, with Undo');
   await page.waitForSelector('.wkday[data-day="2026-12-10"] .wk-card');
   check(await page.locator('.wkday[data-day="2026-12-09"] .wk-card').count() === 0, 'Wednesday is now a rest day');
   await shot('8-moved');
@@ -2744,8 +2754,15 @@ async function timeline(browser, base) {
   check(names[0] === 'Squat 100 kg' && names[1] === 'Leg day', 'Newest first: the goal hit, then the workout');
   check(!names.some((n) => /Hidden profile|Private of B/.test(n)), 'Posts from private profiles and private posts never show');
   check(/Felt strong/.test(await page.textContent('#feed')) && /New best/.test(await page.textContent('#feed')), 'A workout post shows its caption and a new best');
-  check(/top 100 kg x 5/.test(await page.textContent('[data-post="' + id(1) + '"]')), 'Exercises show the top set in your units');
+  const short = page.locator('[data-post="' + id(1) + '"]');
+  check(await short.locator('.post-ex').count() === 0 && await short.locator('.post-hi').count() === 1 && /See all \d+ exercises|See the exercise/.test(await short.locator('.post-more-link').textContent()), 'A feed workout post is short: one highlight and a link, no exercise list');
+  check(/100 kg x 5/.test(await short.locator('.post-hi').textContent()), 'The highlight shows the set in your units');
   await shot(page, '1-feed');
+  await short.locator('.post-more-link').click();
+  await page.waitForSelector('.post .post-ex li');
+  check(/top 100 kg x 5/.test(await page.textContent('.post .post-ex')), 'Tapping it opens the whole workout, every exercise with its top set');
+  await page.goBack();
+  await page.waitForSelector('#feed .post');
   await page.locator('#feed-load-more').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelectorAll('.post').length === 26);
   check(await page.locator('.post').count() === 26, 'Scrolling to the end loads the next page (26 in all)');

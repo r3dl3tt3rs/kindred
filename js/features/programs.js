@@ -27,6 +27,18 @@
   }
   function fmtKg(kg) { return KD.units.format(kg, units()); }
 
+  /* Workout names come from KD.config.training.days by day type, so a
+   * renamed workout ("Upper A" became "Armor (Upper)") reads the same in
+   * programs made before the change. Saved with the new name next time. */
+  function named(p) {
+    var T = KD.config.training.days;
+    var phase = p && p.data && p.data.phase;
+    ((phase && phase.days) || []).forEach(function (d) {
+      if (d && T[d.key] && d.name !== T[d.key].name) d.name = T[d.key].name;
+    });
+    return p;
+  }
+
   var R = KD.programs = {
     ctx: ctx,
     /* The clock targets are worked out against (tests move it). */
@@ -34,6 +46,7 @@
 
     list: function () {
       return KD.db.all('programs').then(function (l) {
+        l.forEach(named);
         return l.sort(function (a, b) { return a.created_at < b.created_at ? 1 : -1; });
       });
     },
@@ -42,7 +55,7 @@
       return R.list().then(function (l) { return l.filter(function (p) { return p.status === 'active'; })[0] || null; });
     },
 
-    get: function (id) { return KD.db.get('programs', id); },
+    get: function (id) { return KD.db.get('programs', id).then(function (p) { return p && named(p); }); },
 
     /* A first phase for these answers, not saved yet. */
     preview: function (info) {
