@@ -83,6 +83,32 @@
       } }, 'Not this week'));
   }
 
+  /* Missed workouts from last week that can still be made up. Each opens its
+   * overview (plan, then Start); nothing starts here. "Leave it" only hides
+   * the offer for that week: the workouts stay missed either way. */
+  function makeUpCard(p, st) {
+    var S = KD.schedule;
+    var list = KD.programs.makeUps(p, st).filter(function (e) { return KD.prefs.get('letMissed') !== p.id + ':' + e.week; });
+    if (!list.length) return null;
+    var w = list[0].week;
+    list = list.filter(function (e) { return e.week === w; });
+    var one = list.length === 1;
+    return h('div.notice.soft.makeup#make-up',
+      h('p', one ? S.LONG[S.weekday(S.parse(list[0].date))] + '\u2019s ' + list[0].name + ' got away. Make it up? It still counts for Week ' + (w + 1) + '.'
+        : list.length + ' workouts from Week ' + (w + 1) + ' got away. Make them up? They still count for Week ' + (w + 1) + '.'),
+      h('div.makeup-list', list.map(function (e) {
+        return h('a.btn.wide.makeup-go' + (one ? '.primary' : ''), { href: KD.nav.href('overview', 'program:' + p.id + ':' + e.week + ':' + e.day), dataset: { k: e.week + '/' + e.day } },
+          one ? 'Make it up' : 'Make up ' + S.NAMES[S.weekday(S.parse(e.date))] + ': ' + e.name);
+      })),
+      h('p.small.muted', 'You can until ' + S.parse(list[0].makeUpBy).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' }) + '. ',
+        h('button.link#makeup-pass', { type: 'button', onclick: function () {
+          KD.prefs.set('letMissed', p.id + ':' + w).then(function () {
+            KD.toast('No problem. Fresh week, fresh start.');
+            KD.nav.refresh();
+          });
+        } }, one ? 'Leave it missed' : 'Leave them missed')));
+  }
+
   /* The program card: phase, week, and the next workout. */
   function programCard(p, st, gaps) {
     var ph = p.data.phase, pos = st.position;
@@ -112,6 +138,7 @@
         var k = pos.week + '/' + i;
         return h('span.dot' + (pos.done[k] ? '.done' : pos.skipped[k] ? '.skip' : i === pos.day ? '.next' : ''), { title: d.name });
       })),
+      makeUpCard(p, st),
       moved.length ? h('p.small.early-note#today-done-early', moved.map(function (e) {
         return 'Today\u2019s ' + e.name + ' is already done. You did it ' + (e.when === 'early' ? 'early, ' : '') + KD.programs.doneDay(e) + '.';
       }).join(' ')) : null,

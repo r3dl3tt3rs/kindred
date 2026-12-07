@@ -10,6 +10,9 @@
  *   (the targets each week was given when it began, worked out from the week before),
  *   phase.missed ['w/d'] (days the calendar moved past), phase.notice (the last wrap-up),
  *   phase.moves { 'w/d': weekday } (one week's workout moved to another day).
+ *   A missed workout can still be done ("made up") until KD.schedule.makeUpBy;
+ *   it then counts for its planned day, and plans[w].caught lists the made-up
+ *   sessions whose sets already refreshed the current week's kept targets.
  *   started_at, ended_at, created_at, updated_at
  * A program workout's plan id is "program:<program id>:<week>:<day>".
  */
@@ -140,8 +143,9 @@
           KD.schedule.sync(phase, pos, 0, R.now());
         }
         var need = !pos.complete && !(phase.plans && phase.plans[pos.week]);
-        return (need ? R.buildWeek(p, pos.week) : Promise.resolve()).then(function () {
-          return cal.changed || need ? R.save(p) : null;
+        var late = need || pos.complete ? [] : R.lateSessions(phase, pos.week, sessions);
+        return (need ? R.buildWeek(p, pos.week) : late.length ? R.catchUp(p, pos, late) : Promise.resolve()).then(function () {
+          return cal.changed || need || late.length ? R.save(p) : null;
         }).then(function () {
           return { position: pos, sessions: sessions, schedule: R.schedule(p), calendar: cal };
         });
@@ -164,29 +168,78 @@
         var past = {};
         keys.forEach(function (k, i) { past[k] = pasts[i]; });
         var days = phase.days.map(function (day, d) {
-          return day.items.map(function (it) {
-            var before = prev ? R.prevTarget(prev, d, it) : null;
-            var mine = past[it.exercise_key] || [];
-            var logged = !before || (mine.length > 0 && mine[0].at >= prev.made_at);
-            var sg;
-            if (before && !logged && !week.deload) {
-              sg = { weight: before.weight, reps: before.reps, duration_s: before.duration_s,
-                why: 'Not logged last week, so this keeps last week\'s target. Log your sets and Kindred can move you up.' };
-            } else {
-              sg = PG.suggest(it, mine, { week: week, now: now, bodyKg: info.weight_kg, experience: info.experience,
-                age: PG.age(info, now), roundKg: roundKg(), fmt: fmtKg }, ctx());
-            }
-            return {
-              id: it.id, exercise_key: it.exercise_key, weight: sg.weight == null ? null : sg.weight,
-              reps: sg.reps == null ? null : sg.reps, duration_s: sg.duration_s == null ? null : sg.duration_s, why: sg.why,
-              change: KD.schedule.change(before, sg, logged),
-              prev: before ? { weight: before.weight, reps: before.reps, duration_s: before.duration_s } : null
-            };
-          });
+          return day.items.map(function (it) { return R.target(p, w, d, it, past[it.exercise_key] || [], now); });
         });
         phase.plans = phase.plans || {};
         phase.plans[w] = { made_at: U.nowIso(now), days: days };
         return phase.plans[w];
+      });
+    },
+
+    /* One exercise's target for week w, from its logged sets (newest first). */
+    target: function (p, w, d, it, mine, now) {
+      var phase = p.data.phase, week = phase.weeks[w], info = p.data.inputs || {};
+      var prev = phase.plans && phase.plans[w - 1];
+      var before = prev ? R.prevTarget(prev, d, it) : null;
+      var logged = !before || (mine.length > 0 && mine[0].at >= prev.made_at);
+      var sg;
+      if (before && !logged && !week.deload) {
+        sg = { weight: before.weight, reps: before.reps, duration_s: before.duration_s,
+          why: 'Not logged last week, so this keeps last week\'s target. Log your sets and Kindred can move you up.' };
+      } else {
+        sg = PG.suggest(it, mine, { week: week, now: now, bodyKg: info.weight_kg, experience: info.experience,
+          age: PG.age(info, now), roundKg: roundKg(), fmt: fmtKg }, ctx());
+      }
+      return {
+        id: it.id, exercise_key: it.exercise_key, weight: sg.weight == null ? null : sg.weight,
+        reps: sg.reps == null ? null : sg.reps, duration_s: sg.duration_s == null ? null : sg.duration_s, why: sg.why,
+        change: KD.schedule.change(before, sg, logged),
+        prev: before ? { weight: before.weight, reps: before.reps, duration_s: before.duration_s } : null
+      };
+    },
+
+    /* Workouts from an earlier week finished after week w's targets were made
+     * (made up), not yet used to refresh them. */
+    lateSessions: function (phase, w, sessions) {
+      var plan = phase.plans && phase.plans[w];
+      if (!plan) return [];
+      var made = Date.parse(plan.made_at), caught = plan.caught || [];
+      return sessions.filter(function (s) {
+        return s.program_phase === phase.no && s.program_week < w && caught.indexOf(s.id) < 0
+          && Date.parse(s.ended_at || s.started_at) >= made;
+      });
+    },
+
+    /* A made-up workout logs sets the current week's targets did not have.
+     * Targets kept only because nothing was logged ('assumed') are worked out
+     * again from those sets, for the days of the week not done yet. Targets
+     * already set from logged sets stay as they were made. */
+    catchUp: function (p, pos, late) {
+      var phase = p.data.phase, w = pos.week, plan = phase.plans[w], now = R.now();
+      var keys = [];
+      plan.days.forEach(function (list, d) {
+        if (pos.done[w + '/' + d]) return;
+        list.forEach(function (x) { if (x.change === 'assumed' && keys.indexOf(x.exercise_key) < 0) keys.push(x.exercise_key); });
+      });
+      return KD.library.load().then(function () {
+        return Promise.all(keys.map(function (k) { return KD.workout.pastSets(k); }));
+      }).then(function (pasts) {
+        var past = {};
+        keys.forEach(function (k, i) { past[k] = pasts[i]; });
+        plan.days = plan.days.map(function (list, d) {
+          if (pos.done[w + '/' + d]) return list;
+          return list.map(function (x) {
+            if (x.change !== 'assumed' || !past[x.exercise_key]) return x;
+            var it = (phase.days[d].items || []).filter(function (y) { return y.id === x.id && y.exercise_key === x.exercise_key; })[0];
+            if (!it) return x;
+            var nx = R.target(p, w, d, it, past[x.exercise_key], now);
+            if (nx.change === 'assumed') return x;
+            nx.caught_up = true;
+            return nx;
+          });
+        });
+        plan.caught = (plan.caught || []).concat(late.map(function (s) { return s.id; }));
+        return plan;
       });
     },
 
@@ -219,6 +272,8 @@
           var on = done ? KD.schedule.key(new Date(done.started_at)) : null;
           (out[date] = out[date] || []).push({ week: w, day: d, name: day.name, focus: day.focus, session: done || null,
             doneOn: on, when: !on || on === date ? null : on < date ? 'early' : 'late',
+            madeUp: !!(done && missed[k] && on !== date), date: date,
+            makeUpBy: !done && missed[k] ? KD.schedule.makeUpBy(phase, w) : null,
             status: done ? 'done' : missed[k] ? 'missed' : st.position.skipped[k] ? 'skipped' : 'planned' });
         });
       });
@@ -272,6 +327,26 @@
 
     /* "early, yesterday" / "late, on Wednesday" for an entry done on another day, or null. */
     whenNote: function (e) { return e.when ? e.when + ', ' + R.doneDay(e) : null; },
+
+    /* "Made up today", "Done early, yesterday" or "Done". */
+    doneNote: function (e) {
+      return e.madeUp ? 'Made up ' + R.doneDay(e) : e.when ? 'Done ' + R.whenNote(e) : 'Done';
+    },
+
+    /* Missed workouts that can still be made up today, oldest first. */
+    makeUps: function (p, st) {
+      var today = KD.schedule.key(new Date(R.now())), out = [];
+      var cal = R.calendar(p, st);
+      Object.keys(cal).sort().forEach(function (date) {
+        cal[date].forEach(function (e) { if (e.status === 'missed' && e.makeUpBy && e.makeUpBy >= today) out.push(e); });
+      });
+      return out;
+    },
+
+    /* Whether program day w/d is a missed workout that can be made up today. */
+    canMakeUp: function (p, st, w, d) {
+      return R.makeUps(p, st).some(function (e) { return e.week === w && e.day === d; });
+    },
 
     /* What is still open this week, for reminders: { left, unlogged, noWeight, unrated } */
     gaps: function (p, st) {

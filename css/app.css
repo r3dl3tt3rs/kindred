@@ -1159,6 +1159,10 @@ html, body { overflow-x: clip; }
 .brand.small .brand-tag { font-size: 15px; margin-top: 2px; }
 .slip-days { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 2px; }
 .slipped .link { padding-left: 0; }
+/* Making up a missed program workout (Home, day screen, overview) */
+.makeup-list { display: grid; gap: 8px; margin: 10px 0 6px; }
+.makeup .link { padding-left: 0; }
+.makeup-note { margin: 6px 0 0; color: var(--muted); }
 /* Keyboard up (js/ui/keyboard.js): tabs and the mini player step aside, like a native app. */
 @media (pointer: coarse) {
   body.kb-open #tabs, body.kb-open #mini-player { display: none; }

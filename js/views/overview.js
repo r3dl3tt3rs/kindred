@@ -36,7 +36,12 @@
         return (prog ? KD.programs.get(prog.id).then(function (p) {
           if (!p || p.status !== 'active') return false;
           prog.p = p;
-          return KD.programs.state(p).then(function (st) { return !st.position.done[prog.week + '/' + prog.day] && prog.week >= st.position.week; });
+          return KD.programs.state(p).then(function (st) {
+            if (st.position.done[prog.week + '/' + prog.day]) return false;
+            // A missed workout being made up can change too.
+            prog.makeUp = KD.programs.canMakeUp(p, st, prog.week, prog.day);
+            return prog.week >= st.position.week || prog.makeUp;
+          });
         }) : Promise.resolve(false)).then(function (editable) {
         main.appendChild(h('header.page', prog ? h('a.back', { href: '#program' }, 'Program') : h('a.back', { href: '#today' }, 'Home')));
         main.appendChild(h('section.hero',
@@ -51,6 +56,10 @@
               h('span', t.items.length + ' exercise' + (t.items.length === 1 ? '' : 's')),
               h('span', sets + ' sets')))));
 
+        if (prog && prog.makeUp && prog.date) {
+          main.appendChild(h('p.notice.soft.makeup#makeup-note', 'Making up ' + KD.schedule.LONG[KD.schedule.weekday(KD.schedule.parse(prog.date))]
+            + '\u2019s missed workout. It counts for Week ' + (prog.week + 1) + ', with the targets that week was given.'));
+        }
         if (prog) {
           main.appendChild(h('p.notice.soft#week-note', prog.deload
             ? 'Recovery week: lighter weights and fewer sets. Keep it easy so you come back stronger.'

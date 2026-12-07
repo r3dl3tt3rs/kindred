@@ -111,6 +111,13 @@
       return out;
     },
 
+    /* The last day a missed workout from week w can be made up: the Sunday
+     * of the calendar week makeUpWeeks after its own (null if not anchored). */
+    makeUpBy: function (phase, w) {
+      var a = phase.anchors && phase.anchors[w];
+      return a ? addDays(a, 7 * (1 + (T().makeUpWeeks || 0)) - 1) : null;
+    },
+
     /* The date a program day is planned for. */
     dateOf: function (phase, schedule, w, d) {
       var a = phase.anchors && phase.anchors[w];
