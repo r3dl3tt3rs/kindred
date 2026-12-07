@@ -1743,6 +1743,137 @@ async function slipped(browser, base) {
   await ctx.close();
 }
 
+async function makeup(browser, base) {
+  console.log('\nMaking up a missed program workout (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `makeup-${n}.png`), fullPage: true }); };
+  const at = (y, m, d, hr) => new Date(y, m - 1, d, hr || 10);
+  const go = async (hash, sel) => { await page.evaluate((h) => { if (location.hash === h) KD.nav.refresh(); else location.hash = h; }, hash); await page.waitForSelector(sel); await page.waitForTimeout(150); };
+
+  // Sunday 29 November: a Monday, Wednesday, Friday program from Monday.
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.evaluate(() => KD.prefs.set('units', 'lb'));
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'beginner',
+    days_per_week: 3, session_minutes: 45, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await go('#program/preview', '#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+  const p0 = await page.evaluate(() => KD.programs.active());
+  const fri = p0.data.phase.days[2].name;
+
+  // Monday: do Monday's workout (nothing logged). Wednesday and Friday slip by.
+  await page.clock.setFixedTime(at(2026, 11, 30, 18));
+  await go('#day/2026-11-30', '.day-start');
+  await page.click('.day-start');
+  await page.waitForSelector('#start-workout');
+  await page.click('#start-workout');
+  await page.waitForSelector('#finish');
+  await page.click('#finish');
+  await page.waitForSelector('#save-workout');
+  await page.click('#save-workout');
+  await page.waitForSelector('#summary-done');
+
+  // Next Monday: week 1 wrapped up with two missed, week 2 built.
+  await page.clock.setFixedTime(at(2026, 12, 7, 9));
+  await go('#today', '#make-up');
+  const p1 = await page.evaluate(() => KD.programs.active());
+  check((p1.data.phase.missed || []).join(',') === '0/1,0/2', 'Wednesday and Friday were marked missed when the week ended');
+  check(!!p1.data.phase.plans[1], 'Week 2 targets were made at the start of the week');
+  const card = await page.textContent('#make-up');
+  check(/2 workouts from Week 1 got away\. Make them up\? They still count for Week 1\./.test(card), 'Home offers to make up last week\'s missed workouts');
+  check(await page.locator('#make-up .makeup-go').count() === 2 && /until Sunday, Dec 13/.test(card), 'one button each, and until when (end of this week)');
+  check(!/skip/i.test(card), 'No skip option');
+  await shot('1-home');
+
+  // The missed day says so, and offers to make it up (it does not start anything).
+  await go('#day/2026-12-04', '.day-makeup');
+  const dayTxt = await page.textContent('.dayplan');
+  check(/Missed: the week ended first/.test(dayTxt) && /You can still make it up, until Sunday, December 13\. It counts for Week 1/.test(dayTxt), 'The missed day says it can still be made up, and until when');
+  check(await page.locator('.dayplan .dayedit .editrow').count() > 0, 'Its exercises can still be changed before starting');
+  await shot('2-day');
+  await page.click('.day-makeup');
+  await page.waitForSelector('#start-workout');
+  check(/#overview\//.test(page.url()) && await page.evaluate(() => !KD.workout.current), 'Make it up opens the overview; the clock has not started');
+  check(/Making up Friday’s missed workout\. It counts for Week 1/.test(await page.textContent('#makeup-note')), 'The overview says it is a make-up for Friday, Week 1');
+  await shot('3-overview');
+
+  // Which of its exercises kept last week's target in week 2 (nothing logged)?
+  const keyA = await page.evaluate(() => KD.programs.active().then((p) => {
+    const x = p.data.phase.plans[1].days[2].filter((t) => t.change === 'assumed')[0];
+    return x && x.exercise_key;
+  }));
+  check(!!keyA, 'Week 2 Friday has a target kept because nothing was logged (' + keyA + ')');
+
+  await page.clock.setFixedTime(at(2026, 12, 7, 18));
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  const s = await page.evaluate(() => ({ w: KD.workout.current.program_week, d: KD.workout.current.program_day }));
+  check(s.w === 0 && s.d === 2, 'The workout runs as Week 1, Friday');
+  // Log that exercise's sets.
+  const idx = await page.evaluate((k) => KD.workout.current.items.findIndex((i) => i.exercise_key === k), keyA);
+  await page.evaluate((i) => KD.workout.patch({ cursor: i }), idx);
+  await page.evaluate(() => KD.nav.refresh());
+  const it = await page.evaluate((i) => KD.workout.current.items[i], idx);
+  for (let i = 0; i < it.sets; i++) {
+    await page.waitForSelector('#done-set');
+    await page.click('#done-set');
+    await page.waitForFunction((n) => document.querySelectorAll('#sets li').length === n || KD.workout.current.cursor !== window.__c, i + 1);
+    await page.waitForTimeout(120);
+  }
+  await page.waitForTimeout(200);
+  await page.click('#finish');
+  await page.waitForSelector('#save-workout');
+  await page.click('#save-workout');
+  await page.waitForSelector('#summary-done');
+
+  // It counts for Friday of week 1, and week 2 stays where it was.
+  await page.evaluate((k) => { window.__k = k; }, keyA);
+  const after = await page.evaluate(() => KD.programs.active().then((p) => KD.programs.state(p).then((st) => {
+    const cal = KD.programs.calendar(p, st);
+    const e = cal['2026-12-04'][0];
+    const t = p.data.phase.plans[1].days[2].filter((x) => x.exercise_key === window.__k)[0];
+    return { week: st.position.week, madeUp: e.madeUp, status: e.status, tally: KD.programs.tally(cal, '2026-11-30'),
+      caught: (p.data.phase.plans[1].caught || []).length, change: t && t.change, up: t && t.caught_up,
+      ups: KD.programs.makeUps(p, st).map((x) => x.week + '/' + x.day).join(',') };
+  })));
+  check(after.status === 'done' && after.madeUp, 'Friday\'s workout now counts as done, made up');
+  check(after.tally.done === 2 && after.tally.total === 3, 'Week 1 now counts 2 of 3 done (' + JSON.stringify(after.tally) + ')');
+  check(after.week === 1, 'Week 2 is still the current week');
+  check(after.ups === '0/1', 'Only Wednesday is left to make up');
+  const t2 = await page.evaluate(() => KD.programs.active().then((p) => {
+    const t = p.data.phase.plans[1].days[2].filter((x) => x.exercise_key === window.__k)[0];
+    return { change: t.change, up: !!t.caught_up, caught: (p.data.phase.plans[1].caught || []).length };
+  }));
+  check(t2.change !== 'assumed' && t2.up && t2.caught === 1, 'Week 2\'s kept target for that exercise now uses the made-up sets (' + t2.change + ')');
+
+  await go('#day/2026-12-04', '.dayplan');
+  check(/Made up today/.test(await page.textContent('.dayplan .status')), 'The day says it was made up today');
+  await shot('4-made-up');
+  await go('#week', '#week-days');
+  await go('#today', '#make-up');
+  check(/Wednesday’s .* got away/.test(await page.textContent('#make-up')), 'Home now offers only Wednesday');
+  await page.click('#makeup-pass');
+  await page.waitForFunction(() => !document.querySelector('#make-up'));
+  check(await page.evaluate(() => KD.prefs.get('letMissed')) === p0.id + ':0', 'Leave it missed hides the offer for that week');
+  const still = await page.evaluate(() => KD.programs.active().then((p) => (p.data.phase.missed || []).join(',')));
+  check(still === '0/1,0/2', 'and the workouts stay as they were (missed stays recorded)');
+
+  // After the week the offer ends.
+  await page.clock.setFixedTime(at(2026, 12, 14, 9));
+  await go('#day/2026-12-02', '.dayplan');
+  check(await page.locator('.day-makeup').count() === 0 && !/make it up/i.test(await page.textContent('.dayplan')), 'After that week, a missed day can no longer be made up');
+  check(!errors.length, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function early(browser, base) {
   console.log('\nA program workout done early (phone)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -3714,7 +3845,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await dbClosed(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
-    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); return; }
+    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); await makeup(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--dayedit')) { await dayedit(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
@@ -3735,6 +3866,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await weekly(browser, base);
     await early(browser, base);
     await slipped(browser, base);
+    await makeup(browser, base);
     await overlay(browser, base);
     await dayedit(browser, base);
     await stats(browser, base);

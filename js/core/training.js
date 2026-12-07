@@ -42,6 +42,9 @@
     weekdays: { 1: [0], 2: [0, 3], 3: [0, 2, 4], 4: [0, 1, 3, 4], 5: [0, 1, 2, 4, 5], 6: [0, 1, 2, 3, 4, 5], 7: [0, 1, 2, 3, 4, 5, 6] },
     // A program started on or after this weekday (Fri) begins the following Monday.
     wrapUpDay: 4,
+    // A missed workout can be made up until the end of this many calendar
+    // weeks after its own week. It still counts for its planned day.
+    makeUpWeeks: 1,
 
     // Equipment an exercise needs, when the library's own list is not the
     // whole story (a goblet squat works with a dumbbell; pull-ups need a bar).

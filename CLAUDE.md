@@ -137,6 +137,13 @@ until then everything is local on the device.
   new, assumed). A workout done on another day (early or late) counts for its
   planned day everywhere (`KD.programs.calendar` gives `doneOn` and `when`);
   week strips with a program count program workouts (`KD.programs.tally`). Unlogged exercises keep their target, marked as assumed.
+  A missed workout can be made up until the end of the next calendar week
+  (`KD.schedule.makeUpBy`, `training.makeUpWeeks`; `KD.programs.makeUps`):
+  Home, the day screen and the overview offer "Make it up" (plan, then
+  Start), it counts for its planned day ("Made up today"), and the current
+  week's kept ('assumed') targets for days not done yet are worked out again
+  from its sets (`KD.programs.catchUp`, `plans[w].caught`). "Leave it missed"
+  only hides the offer (prefs `letMissed`); missed stays recorded.
   A single workout can move to another day of its week (`phase.moves`,
   `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
   `data.schedule` from that week on (`moveEvery`). On Schedule you hold and

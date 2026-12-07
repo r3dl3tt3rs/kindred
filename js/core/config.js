@@ -50,6 +50,8 @@
       tracked: {},
       // A slipped program workout the person chose not to move ('programId:week/day').
       letSlide: '',
+      // A week of missed program workouts the person chose not to make up ('programId:week').
+      letMissed: '',
       // The Welcome to Kindred intro version this account has seen (0: never).
       introSeen: 0,
       // The Privacy Policy and Terms version this account agreed to, and when

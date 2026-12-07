@@ -19,6 +19,11 @@
     return null;
   }
 
+  /* "Sunday, December 13" (or "today") */
+  function by(k) {
+    return k === S().key(new Date()) ? 'the end of today' : S().parse(k).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  }
+
   function targetLine(it) {
     var u = KD.prefs.get('units');
     var work = it.duration_s ? KD.timer.span(it.duration_s) : it.reps_low && it.reps_high ? it.reps_low + ' to ' + it.reps_high + ' reps' : (it.reps || 0) + ' reps';
@@ -32,10 +37,16 @@
       h('div.label', 'Week ' + (entry.week + 1) + ' · ' + p.data.phase.weeks[entry.week].label),
       h('div.title', entry.name),
       h('div.sub', entry.focus),
-      h('div.status.' + status + (entry.when ? '.' + entry.when : ''), entry.session
-        ? (entry.when ? 'Done ' + KD.programs.whenNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
+      h('div.status.' + status + (entry.when ? '.' + entry.when : '') + (entry.madeUp ? '.madeup' : ''), entry.session
+        ? (entry.when ? KD.programs.doneNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
         : STATUS[status]));
-    var editable = !entry.session && status === 'planned' && entry.week >= st.position.week;
+    // A missed workout can still be done for a while; it counts for this day.
+    var makeUp = !entry.session && status === 'missed' && KD.programs.canMakeUp(p, st, entry.week, entry.day);
+    if (makeUp) {
+      card.appendChild(h('p.small.makeup-note', 'You can still make it up, until ' + by(entry.makeUpBy)
+        + '. It counts for Week ' + (entry.week + 1) + ', with this workout\u2019s targets.'));
+    }
+    var editable = !entry.session && (status === 'planned' && entry.week >= st.position.week || makeUp);
     if (t && editable) {
       // Change this workout before (or while) doing it: add, drag, take out.
       card.appendChild(KD.dayPlan.list(p, entry.week, entry.day, t.items, function (it) {
@@ -55,9 +66,10 @@
     if (entry.session) {
       card.appendChild(h('a.btn.wide', { href: KD.nav.href('history', entry.session.id) }, 'See what you did'));
     }
-    if (!entry.session && status === 'planned' && cur) {
+    if (!entry.session && (status === 'planned' && cur || makeUp)) {
       card.appendChild(activeSession ? h('a.btn.primary.wide', { href: '#workout' }, 'Resume ' + activeSession.name)
-        : h('a.btn.primary.wide.day-start', { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) }, 'Look over and start'));
+        : h('a.btn.primary.wide' + (makeUp ? '.day-makeup' : '.day-start'), { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) },
+          makeUp ? 'Make it up' : 'Look over and start'));
     }
     // Moving by hand: the same as dragging it on Schedule.
     var when = KD.schedule.dateOf(p.data.phase, st.schedule, entry.week, entry.day);

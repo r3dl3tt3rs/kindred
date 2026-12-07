@@ -48,7 +48,7 @@
     var href = e.session ? KD.nav.href('history', e.session.id) : e.ahead ? KD.nav.href('overview', 'program:' + p.id + ':' + e.week + ':' + e.day) : '#day/' + e.date;
     return h('a.wk-card.' + st + (can ? '.movable' : ''), { href: href, dataset: can ? { week: String(e.week), pday: String(e.day), date: e.date } : {} },
       h('span.wk-dot'),
-      h('div.wk-body', h('div.wk-name', e.name), h('div.wk-sub', (STATUS[st] ? STATUS[st] + (e.session && e.when ? ' ' + KD.programs.whenNote(e) : '') + ' · ' : '') + e.focus)),
+      h('div.wk-body', h('div.wk-name', e.name), h('div.wk-sub', (STATUS[st] ? (e.session && e.when ? KD.programs.doneNote(e) : st === 'missed' && e.makeUpBy && e.makeUpBy >= today ? 'Missed, can make up' : STATUS[st]) + ' · ' : '') + e.focus)),
       can ? h('span.grip', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : h('span.chev', '›'));
   }
 
