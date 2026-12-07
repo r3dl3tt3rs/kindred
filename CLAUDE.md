@@ -68,7 +68,16 @@ until then everything is local on the device.
 - Logging in the player: after an exercise's last set the player asks how it
   felt, then moves to the next exercise with sets left (`KD.workout.nextOpen`);
   when every set is in it goes to `#workout/finish` ("Workout complete").
-  Tap a logged set to edit it. Bodyweight moves (`KD.library.isBodyweight`)
+  Tap a logged set to edit it. Skip for now (no sets yet) moves on and the
+  exercise waits; End exercise (some sets in) makes the logged sets what it
+  was (`KD.workout.endItem`), nothing marked skipped. Swap (`js/ui/swap.js`,
+  also in the day plan's ⋯ menu) offers similar exercises by rules
+  (`js/logic/similar.js`, points in `KD.config.swap`: same program slot or main
+  muscle, same kind, equipment from setup answers); program workouts ask "Just
+  this workout" (default: a copy in `edits.add` with `swap_of`, the planned one
+  in `edits.drop`) or "Every <day> in this phase" (`KD.programs.swapExercise`).
+  Sets already logged stay on the old exercise, which ends there; the new one
+  follows with the sets left (`KD.workout.replaceItem`). Bodyweight moves (`KD.library.isBodyweight`)
   log weight only when something is added. Exercises whose weight varies
   between machines (`KD.library.varies`, per exercise in prefs, Smith
   machines on by default) get targets by feel (`program.byFeel`), not a number.
@@ -312,7 +321,7 @@ with the same `meta`, `fetchAll()`, `normalize()` contract.
    Accounts and sync run against `tools/fake-supabase.js`, never a real
    project; `--accounts` runs only those, `--programs` only the program flow,
    `--gestures` only touch gestures and navigation, `--weekly` the program
-   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--dayedit` changing a program workout, `--stats` the statistics,
+   calendar and week-to-week targets, `--overlay` the workout sheet and mini player, `--dayedit` changing a program workout, `--swap` Swap and End exercise, `--stats` the statistics,
    `--goals` goals, `--timeline` the Friends timeline, `--usage` usage
    tracking and Insights, `--privacy` the privacy policy and agreeing to it.
 2. Bump the version in three places together: `KD.VERSION` in `js/main.js`,

@@ -697,6 +697,14 @@ body.player-open #mini-player { display: none; }
 .sheet-body { margin-top: 10px; }
 .sheet-body .inputs { margin-top: 0; }
 .feel-label { margin-top: 8px; }
+/* Swap exercise: similar exercises, closest first. */
+.swap-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.swap-row { display: flex; gap: 12px; align-items: center; width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); color: var(--text); text-align: left; font: inherit; cursor: pointer; }
+.swap-row .thumb { width: 48px; height: 48px; }
+.swap-text { display: flex; flex-direction: column; min-width: 0; }
+.swap-name { font-weight: 700; font-size: 15px; }
+.swap-sub { font-size: 12px; color: var(--muted); }
+.chg.swapped { background: var(--accent-soft); color: var(--accent); }
 .ratechips .chip.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
 .complete-badge { width: 52px; height: 52px; border-radius: 50%; background: var(--good); color: #fff; font-size: 28px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin: 4px 0 8px; animation: kd-pop .4s cubic-bezier(.3,1.6,.5,1); }
 @keyframes kd-pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }

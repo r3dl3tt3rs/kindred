@@ -3,6 +3,8 @@
  * #library?pick=1                              add to the running workout
  * #library?plan=<id>                           add to a plan (no clock)
  * #library?day=<program id>:<week>:<day>        add to a program workout (no clock)
+ * #library?swap=<item id>                       swap an exercise in the running workout
+ * #library?day=<p>:<w>:<d>&swap=<plan item id>  swap one in a program workout
  * #library/<key>                               one exercise (keeps pick/plan) */
 (function () {
   var KD = window.KD;
@@ -24,6 +26,12 @@
 
   /* Where an "Add" goes: the running workout, a plan, or a new plan. */
   function modeOf(route) {
+    if (route.query.swap) {
+      var t = route.query.day ? { day: route.query.day, id: route.query.swap } : { item: route.query.swap };
+      var qq = { swap: route.query.swap };
+      if (route.query.day) qq.day = route.query.day;
+      return { kind: 'swap', target: t, query: qq };
+    }
     if (route.query.plan) return { kind: 'plan', id: route.query.plan, query: { plan: route.query.plan } };
     if (route.query.day) return { kind: 'day', ref: route.query.day, query: { day: route.query.day } };
     if (route.query.pick && KD.workout.current) return { kind: 'workout', query: { pick: 1 } };
@@ -40,6 +48,13 @@
   }
 
   function add(mode, key, stay) {
+    if (mode.kind === 'swap') {
+      return KD.swap.apply(mode.target, key).then(function (ok) {
+        if (!ok) return false;
+        if (mode.target.day) KD.nav.back(); else KD.nav.go('workout');
+        return ok;
+      });
+    }
     if (mode.kind === 'workout') return addToWorkout(key);
     if (mode.kind === 'day') {
       var m = mode.ref.split(':');
@@ -93,8 +108,8 @@
               h('div.sub', ex.primary_muscles.map(KD.cap).join(', ') + ' · ' + ex.equipment.map(KD.equipLabel).join(', ') + ' · ' + KD.cap(ex.level)))),
           pick ? h('button.btn.add', { 'aria-label': 'Add ' + ex.name, onclick: function (e) {
             var b = e.currentTarget;
-            add(mode, ex.key, true).then(function (ok) { if (mode.kind === 'plan' || (mode.kind === 'day' && ok)) { b.textContent = 'Added'; b.classList.add('added'); } });
-          } }, 'Add') : null));
+            add(mode, ex.key, mode.kind !== 'swap').then(function (ok) { if (mode.kind === 'plan' || (mode.kind === 'day' && ok)) { b.textContent = 'Added'; b.classList.add('added'); } });
+          } }, mode.kind === 'swap' ? 'Use' : 'Add') : null));
       });
       more.hidden = res.length <= shown;
     }
@@ -102,7 +117,8 @@
     var change = function (e) { f[e.target.name] = e.target.value; shown = PAGE; sync(); draw(); };
 
     main.appendChild(h('header.page',
-      mode.kind === 'workout' ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout'))
+      mode.kind === 'swap' ? h('div.row', h('h1', 'Swap exercise'), h('button.btn#swap-back', { onclick: function () { KD.nav.back(); } }, 'Cancel'))
+        : mode.kind === 'workout' ? h('div.row', h('h1', 'Add exercise'), h('a.btn', { href: '#workout' }, 'Back to workout'))
         : mode.kind === 'plan' ? h('div.row', h('h1', 'Add to plan'), h('button.btn.primary#plan-back', { onclick: function () { KD.nav.back(); } }, 'Done'))
         : mode.kind === 'day' ? h('div.row', h('h1', 'Add exercise'), h('button.btn.primary#day-back', { onclick: function () { KD.nav.back(); } }, 'Done'))
         : h('h1', 'Exercise library'),
@@ -141,7 +157,7 @@
       })));
     }
     var mode = modeOf(route);
-    var label = mode.kind === 'plan' ? 'Add to plan' : mode.kind === 'day' ? 'Add to this workout'
+    var label = mode.kind === 'swap' ? 'Swap this in' : mode.kind === 'plan' ? 'Add to plan' : mode.kind === 'day' ? 'Add to this workout'
       : KD.workout.current ? 'Add to current workout' : 'Plan a workout with this';
     main.appendChild(h('section',
       h('button.btn.primary.big.wide#add-to-workout', { onclick: function () { add(mode, ex.key, false); } }, label)));

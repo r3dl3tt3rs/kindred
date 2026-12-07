@@ -442,17 +442,33 @@
           h('span.vary-sub', varies ? 'Log what the machine says. Kindred adjusts this one by how sets feel, not by the number.' : 'Turn on if the numbers differ from machine to machine.'))));
     }
 
+    // Done with it early: the sets logged are what it was (nothing is marked
+    // skipped). Before any set is logged, Skip moves on and it waits for later.
+    var ending = mine.length > 0 && !complete;
     card.appendChild(h('div.row.small-actions',
       h('button.link#add-set', { onclick: function () { item.sets += 1; KD.workout.patch({}).then(render); } }, 'Add a set'),
-      mine.length < item.sets && idx < s.items.length - 1
+      h('button.link#swap-exercise', { onclick: function () {
+        KD.swap.workout(item).then(function (ok) { if (ok) { showSteps = false; render(); } });
+      } }, 'Swap'),
+      ending
+        ? h('button.link#end-exercise', { onclick: function () {
+          KD.usage && KD.usage.track('exercise_end', { done: mine.length, of: item.sets });
+          KD.workout.endItem(item.id, mine.length).then(function () {
+            KD.toast('Done with ' + item.name + ' at ' + mine.length + ' set' + (mine.length === 1 ? '' : 's') + '. They all count.');
+            // Rate the last set first if it is not rated; that moves on too.
+            return lastSet && lastSet.rir == null && !timed ? render() : moveOn();
+          });
+        } }, 'End exercise')
+        : !mine.length && idx < s.items.length - 1
         ? h('button.link#skip-exercise', { onclick: function () {
           showSteps = false;
           // A gentle nudge, once a workout: what is logged shapes next week.
-          if (s.program_id && !nudged[s.id] && !mine.length) { nudged[s.id] = true; KD.toast('Skipped. Kindred builds next week from what you log, so this one keeps its target.'); }
+          if (s.program_id && !nudged[s.id]) { nudged[s.id] = true; KD.toast('Skipped for now. It comes back after the others, and keeps its target next week if you leave it.'); }
           KD.workout.patch({ cursor: idx + 1 }).then(render);
-        } }, 'Skip exercise')
+        } }, 'Skip for now')
         : null,
       h('button.link.danger', { onclick: function () { removeExercise(s, item).then(render); } }, 'Remove')));
+    if (item.swapped) card.querySelector('.grow').appendChild(h('div.chg.added.swapped', 'Swapped in for ' + item.swapped));
 
     if (ex && ex.instructions.length) {
       card.appendChild(h('button.link', { onclick: function () { showSteps = !showSteps; render(); } }, showSteps ? 'Hide steps' : 'How to do it'));

@@ -190,6 +190,8 @@
         workout_start:   { label: 'Started a workout', group: 'Workouts' },
         set_log:         { label: 'Logged a set', group: 'Workouts' },
         set_edit:        { label: 'Edited a set', group: 'Workouts' },
+        exercise_swap:   { label: 'Swapped an exercise', group: 'Workouts' },
+        exercise_end:    { label: 'Ended an exercise early', group: 'Workouts' },
         workout_finish:  { label: 'Finished a workout', group: 'Workouts' },
         workout_abandon: { label: 'Ended a workout early', group: 'Workouts' },
         plan_create:     { label: 'Planned a workout', group: 'Workouts' },
@@ -243,6 +245,26 @@
       // weeks against the `base` weeks before. A change under `minChange`
       // (relative) or `minDays` (days a week) is steady.
       trend: { recent: 2, base: 4, minChange: 0.3, minDays: 0.5, quietDays: 14, newDays: 14 }
+    },
+
+    // Swap exercise: similar exercises, worked out by rules (js/logic/similar.js).
+    // An exercise must share a main muscle (or a program slot) to be offered;
+    // these points rank what is left. Timed and rep exercises never swap for
+    // each other, and stretches only for stretches.
+    swap: {
+      shown: 6,              // suggestions on the sheet; the library has the rest
+      points: {
+        slot: 100,           // listed for the same program slot (squat, row...)
+        mainMuscle: 30,      // same first main muscle
+        otherMuscle: 12,     // shares another main muscle
+        force: 10,           // push, pull or static, same as the original
+        mechanic: 10,        // compound or isolation, same as the original
+        equipment: 6,        // same equipment
+        secondary: 2,        // each shared secondary muscle (up to 3)
+        nameWord: 4,         // each shared word in the name ("press", "row"), up to 3
+        level: 3,            // same level
+        advanced: -15        // advanced moves rank lower for everyone
+      }
     },
 
     // Effort scale on the finish screen.
