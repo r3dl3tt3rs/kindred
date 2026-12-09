@@ -64,6 +64,20 @@
       return patch;
     },
 
+    /* A workout left running: when the last set was more than idleS seconds
+     * before now, the fields that end it graceS after that set instead
+     * ({ ended_at, active_seconds }), else null. Pauses count only as far
+     * as they fit before the new end. */
+    idleEnd: function (s, lastMs, now, idleS, graceS) {
+      if (!lastMs || now - lastMs <= idleS * 1000) return null;
+      var end = lastMs + graceS * 1000;
+      var span = Math.max(0, (end - ms(s.started_at)) / 1000);
+      var active = span - (s.paused_seconds || 0);
+      if (active <= 0) active = span;
+      if (s.active_seconds != null) active = Math.min(active, s.active_seconds);
+      return { ended_at: new Date(end).toISOString(), active_seconds: Math.round(active) };
+    },
+
     startRest: function (seconds, now) {
       return { rest_until: new Date(now + seconds * 1000).toISOString() };
     },

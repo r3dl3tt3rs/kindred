@@ -254,10 +254,12 @@
       return null;
     },
 
-    /* Planned program days by date: { day key: [{ week, day, name, focus, status, session, doneOn, when }] }
+    /* Planned program days by date: { day key: [{ week, day, name, focus, status, session, doneOn, when, planned }] }
      * status: 'done', 'missed' (the week ended first), 'skipped' or 'planned'.
-     * A workout done on another day (early or late) still counts for its planned
-     * day: doneOn is the day it was done and when is 'early', 'late' or null. */
+     * A workout done on another day of its own calendar week moved there: it
+     * is listed on the day it was done, with planned the day it was planned.
+     * One done in another week (early, or made up) still counts for its
+     * planned day: doneOn is the day it was done and when is 'early', 'late' or null. */
     calendar: function (p, st) {
       var phase = p.data.phase, sched = R.schedule(p), out = {};
       var missed = {};
@@ -270,9 +272,15 @@
           var date = KD.schedule.dateOf(phase, sched, w, d);
           var done = st.position.done[k];
           var on = done ? KD.schedule.key(new Date(done.started_at)) : null;
-          (out[date] = out[date] || []).push({ week: w, day: d, name: day.name, focus: day.focus, session: done || null,
-            doneOn: on, when: !on || on === date ? null : on < date ? 'early' : 'late',
-            madeUp: !!(done && missed[k] && on !== date), date: date,
+          // Done on another day of its own week: it moved there, so it shows
+          // once, on the day it was done (planned says where it was).
+          var a = phase.anchors[w];
+          var here = !!(on && on !== date && !missed[k] && on >= a && on <= KD.schedule.addDays(a, 6));
+          var at = here ? on : date;
+          (out[at] = out[at] || []).push({ week: w, day: d, name: day.name, focus: day.focus, session: done || null,
+            doneOn: on, when: !on || on === date || here ? null : on < date ? 'early' : 'late',
+            planned: here ? date : null,
+            madeUp: !!(done && missed[k] && on !== date), date: at,
             makeUpBy: !done && missed[k] ? KD.schedule.makeUpBy(phase, w) : null,
             status: done ? 'done' : missed[k] ? 'missed' : st.position.skipped[k] ? 'skipped' : 'planned' });
         });
@@ -328,9 +336,46 @@
     /* "early, yesterday" / "late, on Wednesday" for an entry done on another day, or null. */
     whenNote: function (e) { return e.when ? e.when + ', ' + R.doneDay(e) : null; },
 
-    /* "Made up today", "Done early, yesterday" or "Done". */
+    /* "Made up today", "Done early, yesterday", "Done, planned for Friday" or "Done". */
     doneNote: function (e) {
-      return e.madeUp ? 'Made up ' + R.doneDay(e) : e.when ? 'Done ' + R.whenNote(e) : 'Done';
+      return e.madeUp ? 'Made up ' + R.doneDay(e) : e.when ? 'Done ' + R.whenNote(e)
+        : e.planned ? 'Done, planned for ' + KD.schedule.LONG[KD.schedule.weekday(KD.schedule.parse(e.planned))] : 'Done';
+    },
+
+    /* For a program session listed on the day it was done but counted for a
+     * day in another week: "Made up: Friday's workout, Week 1" or
+     * "Done early: Monday's workout, Week 2". Null for anything else. */
+    countsFor: function (p, st, s) {
+      if (!p || !st || !s || s.program_id !== p.id || s.program_phase !== p.data.phase.no) return null;
+      var cal = R.calendar(p, st), hit = null;
+      Object.keys(cal).forEach(function (date) {
+        cal[date].forEach(function (e) { if (e.session && e.session.id === s.id && e.when) hit = e; });
+      });
+      if (!hit) return null;
+      var day = KD.schedule.LONG[KD.schedule.weekday(KD.schedule.parse(hit.date))];
+      return (hit.madeUp ? 'Made up' : hit.when === 'early' ? 'Done early' : 'Done late') + ': ' + day + '\u2019s workout, Week ' + (hit.week + 1);
+    },
+
+    /* Make-ups put on a day (dragged in from last week): { day key: [entry] }
+     * for missed workouts not done yet that can still be made up. Not part of
+     * calendar(), so week counts are unchanged: they count for their own week. */
+    makeUpDays: function (p, st) {
+      var ph = p.data.phase, out = {}, set = ph.makeups || {};
+      R.makeUps(p, st).forEach(function (e) {
+        var k = e.week + '/' + e.day, on = set[k];
+        if (!on) return;
+        (out[on] = out[on] || []).push(Object.assign({}, e, { date: on, from: e.date, makeup: true, status: 'planned' }));
+      });
+      return out;
+    },
+
+    /* Put a missed workout (week w, day d) on a day to make it up (null clears). */
+    planMakeUp: function (p, w, d, dayKey) {
+      var ph = p.data.phase;
+      ph.makeups = ph.makeups || {};
+      if (dayKey) ph.makeups[w + '/' + d] = dayKey; else delete ph.makeups[w + '/' + d];
+      KD.usage && KD.usage.track('workout_move', { every: false });
+      return R.save(p);
     },
 
     /* Missed workouts that can still be made up today, oldest first. */
