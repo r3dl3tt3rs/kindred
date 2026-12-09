@@ -387,7 +387,8 @@
             rest_s: it.rest_s, reps_low: rx.reps_low, reps_high: rx.reps_high, rir: rx.rir,
             target_weight: sg.weight, why: sg.why,
             change: made ? made.change : null, prev_weight: made && made.prev ? made.prev.weight : null,
-            plan_item_id: it.id, added: !it.added ? null : day.items.indexOf(it) >= 0 ? 'every' : 'today'
+            plan_item_id: it.id, added: !it.added ? null : day.items.indexOf(it) >= 0 ? 'every' : 'today',
+            swapped: it.swapped || null
           };
         });
         var t = {
@@ -477,6 +478,69 @@
           var spec = t.items.filter(function (x) { return x.plan_item_id === it.id; })[0];
           return KD.workout.addExercise(key, spec, stay).then(function () { return it; });
         });
+      });
+    },
+
+    /* Swap a program exercise for another (Swap exercise): this workout only
+     * (the planned one is left out and the new one takes its place, marked
+     * swapped) or every week of the phase (the day itself changes). Targets
+     * for the new exercise come from its own logged sets, like any other.
+     * A running workout changes too: sets already logged on the old one stay
+     * and end it there (KD.workout.replaceItem). Resolves the new plan item. */
+    swapExercise: function (p, w, d, id, key, every) {
+      var ex = KD.library.get(key);
+      var items = R.dayItems(p, w, d);
+      var orig = items.filter(function (x) { return x.id === id; })[0];
+      if (!ex || !orig) return Promise.resolve(null);
+      var day = p.data.phase.days[d], info = p.data.inputs || {};
+      var ed = R.editsFor(p, w, d);
+      var inDay = day.items.indexOf(orig) >= 0;
+      var base = orig.swap_of ? day.items.filter(function (x) { return x.id === orig.swap_of; })[0] : null;
+      var it;
+      if (every && base) {
+        // A one-off swap made for every week: the planned one changes and
+        // this workout goes back to it.
+        ed.add = ed.add.filter(function (x) { return x !== orig; });
+        ed.drop = ed.drop.filter(function (x) { return x !== base.id; });
+        if (ed.order) ed.order = ed.order.map(function (x) { return x === orig.id ? base.id : x; });
+        it = base;
+        R.swapItem(it, ex, info);
+      } else if (every && inDay) {
+        it = orig;
+        R.swapItem(it, ex, info);
+      } else if (every) {
+        // Added for this workout only; now it joins the day, every week.
+        ed.add = ed.add.filter(function (x) { return x !== orig; });
+        it = orig;
+        R.swapItem(it, ex, info);
+        day.items.push(it);
+        ed.order = items.map(function (x) { return x.id; });
+      } else if (!inDay) {
+        // Already this workout's own (added or swapped in): change it in place.
+        it = orig;
+        R.swapItem(it, ex, info);
+      } else {
+        it = JSON.parse(JSON.stringify(orig));
+        it.id = 's' + U.uuid().slice(0, 8);
+        it.added = true;
+        it.swap_of = orig.id;
+        it.swapped = orig.name;
+        R.swapItem(it, ex, info);
+        ed.add.push(it);
+        if (ed.drop.indexOf(orig.id) < 0) ed.drop.push(orig.id);
+        ed.order = items.map(function (x) { return x.id === orig.id ? it.id : x.id; });
+      }
+      KD.usage && KD.usage.track('exercise_swap', { every: !!every, program: true, live: !!R.live(p, w, d) });
+      return R.save(p).then(function () {
+        var s = R.live(p, w, d);
+        var si = s && s.items.filter(function (x) { return x.plan_item_id === id; })[0];
+        if (!si) return it;
+        var t;
+        return R.workout(p, w, d).then(function (x) { t = x; return KD.workout.sets(); }).then(function (sets) {
+          var spec = t && t.items.filter(function (x) { return x.plan_item_id === it.id; })[0];
+          var kept = sets.filter(function (r) { return r.item_id === si.id; }).length;
+          return KD.workout.replaceItem(si.id, key, spec, kept);
+        }).then(function () { return it; });
       });
     },
 

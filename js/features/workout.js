@@ -36,7 +36,7 @@
       rest_s: spec.rest_s != null ? spec.rest_s : d.restSeconds
     };
     // Program targets ride along so the player can show them.
-    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why', 'change', 'prev_weight', 'plan_item_id', 'added'].forEach(function (k) {
+    ['role', 'reps_low', 'reps_high', 'rir', 'target_weight', 'why', 'change', 'prev_weight', 'plan_item_id', 'added', 'slot', 'swapped'].forEach(function (k) {
       if (spec[k] != null) it[k] = spec[k];
     });
     return it;
@@ -110,6 +110,45 @@
       s.items.splice(i, 1);
       s.cursor = Math.max(0, Math.min(s.cursor, s.items.length - 1));
       return save(s);
+    },
+
+    /* Swap an exercise for another (spec: program targets, if any). With no
+     * sets logged it is replaced where it stands. With kept sets logged, it
+     * ends there (those sets stay, under its own name) and the new exercise
+     * follows it with the sets that were left. Goes to the new one. */
+    replaceItem: function (itemId, key, spec, kept) {
+      var s = W.current, ex = KD.library.get(key);
+      var i = s ? s.items.findIndex(function (it) { return it.id === itemId; }) : -1;
+      if (i < 0 || !ex) return Promise.resolve(null);
+      var old = s.items[i];
+      spec = Object.assign({}, spec || {});
+      var timed = KD.library.isTimed(ex), wasTimed = old.duration_s != null && old.reps == null;
+      if (spec.sets == null) spec.sets = old.sets;
+      if (spec.rest_s == null) spec.rest_s = old.rest_s;
+      if (!spec.reps && !timed && !wasTimed) spec.reps = old.reps;
+      if (!spec.duration_s && timed && wasTimed) spec.duration_s = old.duration_s;
+      if (kept) spec.sets = Math.max(1, spec.sets - kept);
+      var it = itemFrom(ex, spec);
+      if (kept) {
+        old.sets = kept;
+        delete old.plan_item_id;
+        s.items.splice(i + 1, 0, it);
+        s.cursor = i + 1;
+      } else {
+        s.items[i] = it;
+        s.cursor = i;
+      }
+      if (s.clock && s.clock.item_id === itemId) s.clock = null;
+      return save(s).then(function () { return it; });
+    },
+
+    /* Done with an exercise before its last set: the sets logged are what it
+     * was. They count like any other; nothing is marked skipped. */
+    endItem: function (itemId, logged) {
+      var it = W.current && W.current.items.filter(function (x) { return x.id === itemId; })[0];
+      if (!it || !logged) return Promise.resolve();
+      it.sets = logged;
+      return save(W.current);
     },
 
     moveItem: function (itemId, dir) {

@@ -2082,6 +2082,165 @@ async function dayedit(browser, base) {
   await ctx.close();
 }
 
+async function swap(browser, base) {
+  console.log('\nSwap exercise and End exercise (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true, colorScheme: 'dark', deviceScaleFactor: SHOTS ? 2 : 1 });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `swap-${n}.png`) }); };
+  const at = (y, m, d, hr) => new Date(y, m - 1, d, hr || 10);
+  const go = async (hash, sel) => { await page.evaluate((h) => { if (location.hash === h) KD.nav.refresh(); else location.hash = h; }, hash); await page.waitForSelector(sel); await page.waitForTimeout(200); };
+  const items = () => page.evaluate(() => KD.workout.current.items.map((x) => ({ key: x.exercise_key, name: x.name, sets: x.sets, plan: x.plan_item_id || null, target: x.target_weight || null, swapped: x.swapped || null })));
+  const week = (w, d) => page.evaluate(([w, d]) => KD.programs.active().then((p) => KD.programs.dayItems(p, w, d).map((x) => x.exercise_key)), [w, d]);
+
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+
+  // The rules on their own: a bench press gets chest presses, the slot's own first.
+  const r = await page.evaluate(() => KD.library.load().then(() => {
+    const ex = KD.library.get('free-exercise-db:Barbell_Bench_Press_-_Medium_Grip');
+    const list = KD.similar.rank(ex, KD.library.list, { slot: KD.similar.slotOf(ex.key, KD.config.training.slots), needs: KD.config.training.needs,
+      has: { none: true, dumbbell: true, machine: true }, isTimed: KD.library.isTimed, points: KD.config.swap.points });
+    const plank = KD.library.get('free-exercise-db:Plank');
+    const timed = KD.similar.rank(plank, KD.library.list, { isTimed: KD.library.isTimed, points: KD.config.swap.points });
+    return { top: list.slice(0, 6).map((x) => x.ex.name), chest: list.slice(0, 6).every((x) => x.ex.primary_muscles.indexOf('chest') >= 0),
+      noBarbell: list.every((x) => x.ex.equipment.indexOf('barbell') < 0), timedOnly: timed.every((x) => KD.library.isTimed(x.ex)), n: timed.length };
+  }));
+  check(r.top[0] === 'Dumbbell Bench Press', 'A bench press suggests the slot\'s own first (' + r.top.slice(0, 3).join(', ') + ')');
+  check(r.chest, 'Every top suggestion works the chest');
+  check(r.noBarbell, 'Only equipment you have');
+  check(r.timedOnly && r.n > 0, 'A timed exercise swaps only for timed ones (' + r.n + ')');
+
+  await page.evaluate(() => KD.prefs.set('units', 'lb'));
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'intermediate',
+    days_per_week: 3, session_minutes: 60, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await go('#program/preview', '#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+
+  // Before a workout starts: the day plan's menu swaps too.
+  await page.clock.setFixedTime(at(2026, 11, 30, 9));
+  await go('#day/2026-11-30', '.dayedit');
+  const plan0 = await week(0, 0);
+  await page.locator('.dayedit .editrow').nth(1).locator('.more').click();
+  await page.waitForSelector('.sheet-btn[data-action="swap"]');
+  await page.click('.sheet-btn[data-action="swap"]');
+  await page.waitForSelector('#swap-list .swap-row');
+  const offered = await page.$$eval('#swap-list .swap-row', (rows) => rows.map((x) => x.dataset.key));
+  check(offered.length >= 3 && offered.every((k) => plan0.indexOf(k) < 0), 'Swap offers similar exercises not already in the workout (' + offered.length + ')');
+  await page.locator('#swap-list .swap-row').first().click();
+  await page.waitForSelector('.sheet-btn[data-action="today"]');
+  await page.click('.sheet-btn[data-action="today"]');
+  await page.waitForTimeout(400);
+  const plan1 = await week(0, 0);
+  check(plan1[1] === offered[0] && plan1.length === plan0.length, 'Just this workout: it takes the same place');
+  check((await week(1, 0))[1] === plan0[1], 'Next week keeps the planned one');
+  check(/Swapped in for/.test(await page.locator('.dayedit .editrow').nth(1).textContent()), 'The day plan marks it swapped');
+  check(await page.evaluate(() => !KD.workout.current), 'Swapping did not start the clock');
+
+  // Start it; the workout has the swap, with its own target.
+  const p = await page.evaluate(() => KD.programs.active());
+  await go('#overview/' + encodeURIComponent('program:' + p.id + ':0:0'), '#start-workout');
+  await page.click('#start-workout');
+  await page.waitForSelector('#done-set');
+  let it = await items();
+  check(it[1].key === offered[0] && it[1].swapped, 'The workout starts with the swapped exercise');
+
+  // In the workout, before any set: swap the first one, this workout only.
+  await page.click('#swap-exercise');
+  await page.waitForSelector('#swap-list .swap-row');
+  await page.waitForTimeout(500);
+  await shot('1-sheet');
+  const pick = await page.locator('#swap-list .swap-row').first().getAttribute('data-key');
+  await page.locator('#swap-list .swap-row').first().click();
+  await page.waitForSelector('.sheet-btn[data-action="today"]');
+  check(/Every .* in this phase/.test(await page.textContent('.sheet-btn[data-action="every"]')), 'Swapping a program exercise asks: just this workout or every week');
+  await page.waitForTimeout(500);
+  await shot('2-ask');
+  await page.click('.sheet-btn[data-action="today"]');
+  await page.waitForFunction((k) => KD.workout.current.items[0].exercise_key === k, pick);
+  await page.waitForSelector('#current .swapped');
+  it = await items();
+  check(it[0].key === pick && it.length === plan0.length, 'The first exercise is swapped in place (' + it[0].name + ')');
+  check((await week(0, 0))[0] === pick && (await week(1, 0))[0] === plan0[0], 'The day plan follows; next week does not');
+  check(await page.isVisible('#swap-exercise') && /Swapped in for/.test(await page.textContent('#current')), 'The card says what it replaced');
+  await shot('3-swapped');
+
+  // Two sets, then End exercise: they count, and it moves on.
+  await page.waitForTimeout(300);
+  for (let i = 0; i < 2; i++) {
+    // Sets are ordered by when they were logged: let the fixed clock move on.
+    await page.clock.setFixedTime(new Date(at(2026, 11, 30, 9).getTime() + (i + 1) * 60000));
+    await page.click('#done-set');
+    await page.waitForSelector('#rate .chip');
+    await page.locator('#rate .chip').nth(1).click();
+    await page.waitForTimeout(250);
+  }
+  check(!(await page.isVisible('#skip-exercise')) && await page.isVisible('#end-exercise'), 'After a set, End exercise replaces Skip');
+  await shot('4-end');
+  await page.click('#end-exercise');
+  await page.waitForTimeout(400);
+  it = await items();
+  const sets = await page.evaluate(() => KD.workout.sets().then((l) => l.length));
+  check(it[0].sets === 2 && sets === 2, 'Ending keeps both sets and the exercise is done at 2');
+  check(await page.evaluate(() => KD.workout.current.cursor) === 1, 'and it moves on to the next one');
+  check(/2\/2/.test(await page.locator('.strip .chip').first().textContent()), 'The strip shows it done');
+
+  // One set on the next, then swap every week: the set stays, the new one follows.
+  await page.clock.setFixedTime(new Date(at(2026, 11, 30, 9).getTime() + 5 * 60000));
+  await page.click('#done-set');
+  await page.waitForSelector('#rate .chip');
+  await page.locator('#rate .chip').nth(1).click();
+  await page.waitForTimeout(250);
+  const before = await items();
+  await page.click('#swap-exercise');
+  await page.waitForSelector('#swap-list .swap-row');
+  check(/1 set of it stay/.test(await page.textContent('.sheet-sub')), 'The sheet says logged sets stay');
+  const pick2 = await page.locator('#swap-list .swap-row').first().getAttribute('data-key');
+  await page.locator('#swap-list .swap-row').first().click();
+  await page.waitForSelector('.sheet-btn[data-action="every"]');
+  await page.click('.sheet-btn[data-action="every"]');
+  await page.waitForTimeout(500);
+  it = await items();
+  check(it[1].key === before[1].key && it[1].sets === 1 && it[2].key === pick2, 'Its logged set stays; the new one follows it');
+  check(it[2].sets === before[1].sets - 1, 'with the sets that were left (' + it[2].sets + ')');
+  check(await page.evaluate(() => KD.workout.current.cursor) === 2, 'and the player is on it');
+  check((await week(1, 0)).indexOf(pick2) >= 0 && (await week(1, 0)).indexOf(before[1].key) < 0, 'Every week: next week has the new one');
+
+  // Search the library for any exercise.
+  await page.click('#swap-exercise');
+  await page.waitForSelector('.sheet-btn[data-action="search"]');
+  await page.click('.sheet-btn[data-action="search"]');
+  await page.waitForSelector('#swap-back');
+  check(await page.inputValue('select[name="muscle"]') !== '', 'The library opens on the same muscle');
+  const pick3 = await page.locator('#exercise-list .item').nth(3).locator('.title').textContent();
+  await page.locator('#exercise-list .item').nth(3).locator('.btn.add').click();
+  await page.waitForSelector('.sheet-btn[data-action="today"]');
+  await page.click('.sheet-btn[data-action="today"]');
+  await page.waitForSelector('#done-set');
+  await page.waitForTimeout(300);
+  it = await items();
+  check(it[2].name === pick3.trim(), 'Picking one in the library swaps it in and goes back (' + pick3.trim() + ')');
+
+  // A workout that is not a program: swaps right away, no question.
+  await page.evaluate(() => KD.workout.abandon());
+  await page.evaluate(() => KD.workout.start({ name: 'Mine', items: [{ exercise_key: 'free-exercise-db:Barbell_Curl', sets: 3, reps: 10 }] }));
+  await go('#workout', '#swap-exercise');
+  await page.click('#swap-exercise');
+  await page.waitForSelector('#swap-list .swap-row');
+  await page.locator('#swap-list .swap-row').first().click();
+  await page.waitForTimeout(400);
+  it = await items();
+  check(it.length === 1 && it[0].key !== 'free-exercise-db:Barbell_Curl' && it[0].sets === 3, 'A plain workout swaps in place (' + it[0].name + ')');
+  check(errors.length === 0, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
 async function overlay(browser, base) {
   console.log('\nWorkout overlay and This week (phone)');
   const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true });
@@ -3848,6 +4007,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); await makeup(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--dayedit')) { await dayedit(browser, base); return; }
+    if (process.argv.includes('--swap')) { await swap(browser, base); return; }
     if (process.argv.includes('--stats')) { await stats(browser, base); return; }
     if (process.argv.includes('--goals')) { await goals(browser, base); return; }
     if (process.argv.includes('--timeline')) { await timeline(browser, base); return; }
@@ -3869,6 +4029,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await makeup(browser, base);
     await overlay(browser, base);
     await dayedit(browser, base);
+    await swap(browser, base);
     await stats(browser, base);
     await goals(browser, base);
     await timeline(browser, base);

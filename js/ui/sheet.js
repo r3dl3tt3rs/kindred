@@ -23,7 +23,7 @@
   /* Drag the panel down to dismiss. */
   function dragDown(panel) {
     var y0 = null, dy = 0;
-    panel.addEventListener('touchstart', function (e) { if (e.target.closest('input, .controls, .ratechips')) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
+    panel.addEventListener('touchstart', function (e) { if (e.target.closest('input, .controls, .ratechips, .swap-list')) { y0 = null; return; } y0 = e.touches[0].clientY; dy = 0; panel.style.transition = 'none'; }, { passive: true });
     panel.addEventListener('touchmove', function (e) {
       if (y0 == null) return;
       dy = Math.max(0, e.touches[0].clientY - y0);

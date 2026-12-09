@@ -6,7 +6,8 @@
  *   KD.reorder(list, onmove(from, to))   drag rows by their .grip (mark it data-noswipe)
  *   KD.dayPlan.list(p, w, d, items, row, done)   an editable list
  *   KD.dayPlan.addHref(p, w, d)          library link that adds to this workout
- *   KD.dayPlan.askAdd(p, w, d, key, stay)   "Just this workout" or "Every week" */
+ *   KD.dayPlan.askAdd(p, w, d, key, stay)   "Just this workout" or "Every week"
+ * The ⋯ menu also offers Swap exercise (js/ui/swap.js). */
 (function () {
   var KD = window.KD;
   var h = KD.h;
@@ -103,6 +104,7 @@
         actions: [
           i > 0 ? { id: 'first', label: 'Move to the start', fn: function () { order(0); } } : null,
           i < items.length - 1 ? { id: 'last', label: 'Move to the end', fn: function () { order(items.length - 1); } } : null,
+          { id: 'swap', label: 'Swap exercise', fn: function () { KD.swap.day(p, w, d, it, done); } },
           { id: 'remove', danger: true,
             label: it.added === 'every' ? 'Remove from every ' + dayName(p, d) : it.added ? 'Remove' : 'Leave out of this workout',
             fn: function () { KD.programs.removeItem(p, w, d, it.plan_item_id).then(done); } }
@@ -131,8 +133,9 @@
       });
     },
 
-    /* "Added for this workout" / "Added every week" */
+    /* "Added for this workout" / "Added every week" / "Swapped in for X" */
     addedTag: function (it) {
+      if (it.swapped) return h('span.chg.added.swapped', 'Swapped in for ' + it.swapped);
       return it.added ? h('span.chg.added', it.added === 'every' ? 'Added every week' : 'Added for this workout') : null;
     }
   };

@@ -1,4 +1,4 @@
 {
-  "version": "0.32.0",
-  "notes": "Missed a program workout? Make it up the week after. It counts for its planned day."
+  "version": "0.33.0",
+  "notes": "Swap an exercise for a similar one mid-workout, and End exercise when you are done with it early."
 }
