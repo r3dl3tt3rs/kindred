@@ -1,7 +1,7 @@
 /* Boot. Bump KD.VERSION, version.json and CACHE in sw.js together. */
 (function () {
   var KD = window.KD;
-  KD.VERSION = '0.33.0';
+  KD.VERSION = '0.34.0';
 
   function boot() {
     document.getElementById('version').textContent = 'v' + KD.VERSION;
@@ -49,6 +49,8 @@
           }).catch(function (e) { console.warn(e); });
         });
         KD.cloud.init().then(firstOpen);
+        // Workouts left running for hours after their last set end just after it.
+        KD.workout.tidyIdle().catch(function (e) { console.warn(e); });
         // Goals catch up with the calendar (a date passing) in the background.
         KD.goals.refresh().catch(function (e) { console.warn(e); });
         // Library loads in the background so the first screen is quick.

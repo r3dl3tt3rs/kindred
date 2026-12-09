@@ -794,6 +794,13 @@ body.player-open #mini-player { display: none; }
 .wkday.drop-on { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
 .wkday.drop-no { background: var(--surface-2); }
 .wk-card.wk-lifted { opacity: .25; }
+/* Missed last week, to drag onto a day this week; and make-ups put on a day */
+.wk-tray { padding: 10px 0 12px; border-bottom: 1px solid var(--line); }
+.wk-tray .label { margin-bottom: 6px; }
+.wk-tray .small { margin: 6px 0 0; }
+.wk-card.makeup { border-style: dashed; border-color: var(--accent); }
+/* Done that day but counted for a day in another week */
+.wk-card.done.extra.elsewhere { background: transparent; border: 1px dashed var(--line); }
 .wk-ghost {
   position: fixed; z-index: 50; margin: 0; pointer-events: none;
   box-shadow: 0 14px 40px rgba(0,0,0,.28); border-color: var(--accent);

@@ -1,4 +1,4 @@
 {
-  "version": "0.33.0",
-  "notes": "Swap an exercise for a similar one mid-workout, and End exercise when you are done with it early."
+  "version": "0.34.0",
+  "notes": "Drag last week's missed workout into this week, drag a workout from a day gone by to today, a workout done on another day shows once, and a workout left running ends at its last set."
 }

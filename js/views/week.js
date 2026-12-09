@@ -38,25 +38,64 @@
     return out;
   }
 
+  /* A workout not started yet can be dragged, even from a day already gone
+   * this week (to today or later). A missed one being made up can too. */
   function movable(e, today, pos) {
-    return e.status === 'planned' && !e.session && e.date >= today && (pos.complete ? false : e.week >= pos.week);
+    if (e.status !== 'planned' || e.session) return false;
+    return e.makeup || (!pos.complete && e.week >= pos.week);
   }
 
-  function card(e, today, pos, p) {
+  function dayName(k) { return S().LONG[S().weekday(S().parse(k))]; }
+
+  function sub(e, st, today, made) {
+    if (e.makeup) return 'Make-up: ' + dayName(e.from) + '\u2019s, Week ' + (e.week + 1) + ' · ';
+    if (!STATUS[st]) return '';
+    if (e.session && (e.when || e.planned || e.madeUp)) return KD.programs.doneNote(e) + ' · ';
+    if (st === 'missed' && e.makeUpBy && e.makeUpBy >= today) {
+      var on = made && made[e.week + '/' + e.day];
+      return (on ? 'Missed, making it up ' + dayName(on) : 'Missed, can make up') + ' · ';
+    }
+    return STATUS[st] + ' · ';
+  }
+
+  function card(e, today, pos, p, made) {
     var can = movable(e, today, pos);
     var st = e.session ? 'done' : e.status;
     var href = e.session ? KD.nav.href('history', e.session.id) : e.ahead ? KD.nav.href('overview', 'program:' + p.id + ':' + e.week + ':' + e.day) : '#day/' + e.date;
-    return h('a.wk-card.' + st + (can ? '.movable' : ''), { href: href, dataset: can ? { week: String(e.week), pday: String(e.day), date: e.date } : {} },
+    var data = can ? { week: String(e.week), pday: String(e.day), date: e.date } : {};
+    if (can && e.makeup) data.makeup = '1';
+    return h('a.wk-card.' + st + (can ? '.movable' : '') + (e.makeup ? '.makeup' : ''), { href: href, dataset: data },
       h('span.wk-dot'),
-      h('div.wk-body', h('div.wk-name', e.name), h('div.wk-sub', (STATUS[st] ? (e.session && e.when ? KD.programs.doneNote(e) : st === 'missed' && e.makeUpBy && e.makeUpBy >= today ? 'Missed, can make up' : STATUS[st]) + ' · ' : '') + e.focus)),
+      h('div.wk-body', h('div.wk-name', e.name), h('div.wk-sub', sub(e, st, today, made) + e.focus)),
       can ? h('span.grip', { 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : h('span.chev', '›'));
   }
 
-  function sessionCard(s) {
-    return h('a.wk-card.done.extra', { href: KD.nav.href('history', s.id) },
+  /* Something done that day that is not on the program for it. A program
+   * workout that counts for a day in another week says which. */
+  function sessionCard(s, p, st) {
+    var note = KD.programs.countsFor(p, st, s);
+    return h('a.wk-card.done.extra' + (note ? '.elsewhere' : ''), { href: KD.nav.href('history', s.id) },
       h('span.wk-dot'),
-      h('div.wk-body', h('div.wk-name', s.name), h('div.wk-sub', 'Done · ' + U.duration(s.active_seconds))),
+      h('div.wk-body', h('div.wk-name', s.name), h('div.wk-sub', (note || 'Done') + ' · ' + U.duration(s.active_seconds))),
       h('span.chev', '›'));
+  }
+
+  /* Missed last week, can still be made up and not put on a day yet: drag
+   * one onto a day this week. */
+  function tray(p, st, today) {
+    var placed = p.data.phase.makeups || {};
+    var list = KD.programs.makeUps(p, st).filter(function (e) {
+      return !placed[e.week + '/' + e.day] && KD.prefs.get('letMissed') !== p.id + ':' + e.week;
+    });
+    if (!list.length) return null;
+    return h('div.wk-tray#week-makeups',
+      h('div.label', list.length === 1 ? 'Missed last week' : list.length + ' missed last week'),
+      h('div.wk-slot', list.map(function (e) {
+        var c = card(Object.assign({}, e, { status: 'planned', makeup: true, from: e.date }), today, st.position, p);
+        c.querySelector('.wk-sub').textContent = dayName(e.date) + '\u2019s, Week ' + (e.week + 1) + ' · ' + e.focus;
+        return c;
+      })),
+      h('p.small.muted', 'Drag it onto a day to make it up. It still counts for Week ' + (list[0].week + 1) + '.'));
   }
 
   /* ---------- drag to move ---------- */
@@ -81,7 +120,8 @@
       list.classList.add('dragging');
       document.body.classList.add('wk-dragging');
       KD.haptic('heavy');
-      drag = { card: cardEl, ghost: ghost, dx: x - r.left, dy: y - r.top, from: cardEl.closest('.wkday').dataset.day, over: null };
+      var home = cardEl.closest('.wkday');
+      drag = { card: cardEl, ghost: ghost, dx: x - r.left, dy: y - r.top, from: home ? home.dataset.day : null, over: null };
       move(x, y);
     }
     function move(x, y) {
@@ -146,6 +186,33 @@
     };
   }
 
+  /* Put a missed workout on a day this week to make it up (the fallback to
+   * dragging it in, also on the day screen). current: the day it is on now. */
+  KD.planMakeUp = function (p, w, d, current, done) {
+    var today = S().key(new Date()), mon = S().monday(Date.now());
+    var by = KD.schedule.makeUpBy(p.data.phase, w), acts = [];
+    for (var i = 0; i < 7; i++) {
+      var k = S().addDays(mon, i);
+      if (k === current || k < today || (by && k > by)) continue;
+      (function (k, i) {
+        acts.push({ id: 'makeup-' + i, label: S().LONG[i] + ', ' + S().parse(k).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), fn: function () { madeUp(p, w, d, k, done); } });
+      })(k, i);
+    }
+    KD.sheet({ title: 'Make up ' + p.data.phase.days[d].name, sub: 'Pick a day. It still counts for Week ' + (w + 1) + '.', actions: acts });
+  };
+
+  function madeUp(p, w, d, toDate, done) {
+    var was = (p.data.phase.makeups || {})[w + '/' + d] || null;
+    var name = p.data.phase.days[d].name;
+    KD.programs.planMakeUp(p, w, d, toDate).then(function () {
+      KD.haptic('success');
+      if (done) done(toDate); else KD.nav.refresh();
+      KD.toast(name + ' is on ' + dayName(toDate) + '. It counts for Week ' + (w + 1) + '.', [
+        { id: 'undo', label: 'Undo', fn: function () { KD.programs.planMakeUp(p, w, d, was).then(function () { KD.nav.refresh(); }); } }
+      ]);
+    });
+  }
+
   /* Ask where to move a workout: the fallback to dragging (also on the day screen). */
   KD.moveWorkout = function (p, w, d, fromDate, done) {
     var monday = S().monday(S().parse(fromDate));
@@ -188,6 +255,8 @@
             var today = S().key(new Date(now));
             var thisMon = S().monday(now);
             var cal = p && st ? KD.programs.calendar(p, st) : {};
+            var ups = p && st ? KD.programs.makeUpDays(p, st) : {};
+            var made = p ? p.data.phase.makeups || {} : {};
             var byDay = {};
             sessions.forEach(function (s) { var k = KD.week.dayKey(new Date(s.started_at)); (byDay[k] = byDay[k] || []).push(s); });
             function has(mon, list) { for (var i = 0; i < 7; i++) { var k = S().addDays(mon, i); if ((list[k] || []).length || (byDay[k] || []).length) return true; } return false; }
@@ -227,21 +296,25 @@
             var days = [];
             for (var i = 0; i < 7; i++) {
               var k = S().addDays(mon, i);
-              var es = list[k] || [];
+              var es = (list[k] || []).concat(ups[k] || []);
               var extra = (byDay[k] || []).slice().reverse().filter(function (s) { return !es.some(function (e) { return e.session && e.session.id === s.id; }); });
-              var cards = es.map(function (e) { if (p && movable(e, today, st.position)) anyMovable = true; return card(e, today, st.position, p); }).concat(extra.map(sessionCard));
+              var cards = es.map(function (e) { if (p && movable(e, today, st.position)) anyMovable = true; return card(e, today, st.position, p, made); })
+                .concat(extra.map(function (s) { return sessionCard(s, p, st); }));
               var date = S().parse(k);
               days.push(h('div.wkday' + (k === today ? '.today' : '') + (k < today ? '.past' : '') + (!cards.length ? '.restday' : ''), { dataset: { day: k } },
                 h('a.wk-date', { href: '#day/' + k, 'aria-label': date.toDateString() }, h('span.wk-dow', S().NAMES[i]), h('span.wk-n', String(date.getDate()))),
                 h('div.wk-slot', cards.length ? cards : h('a.wk-rest', { href: '#day/' + k }, k === today ? 'Rest day · today' : 'Rest'))));
             }
+            var tr = p && st && off === 0 ? tray(p, st, today) : null;
+            if (tr) anyMovable = true;
             if (anyMovable) main.appendChild(h('p.hint.draghint#drag-hint', h('span.grip.inline', h('i'), h('i'), h('i')), 'Hold a workout and drag it to another day.'));
-            var listEl = h('div.weeklist#week-days', days);
+            var listEl = h('div.weeklist#week-days', tr, days);
             main.appendChild(listEl);
             if (stopDrag) { stopDrag(); stopDrag = null; }
             if (p && anyMovable) {
               stopDrag = enableDrag(listEl, function (cardEl, toDate) {
-                moved(p, Number(cardEl.dataset.week), Number(cardEl.dataset.pday), cardEl.dataset.date, toDate);
+                if (cardEl.dataset.makeup) madeUp(p, Number(cardEl.dataset.week), Number(cardEl.dataset.pday), toDate);
+                else moved(p, Number(cardEl.dataset.week), Number(cardEl.dataset.pday), cardEl.dataset.date, toDate);
               });
             }
 

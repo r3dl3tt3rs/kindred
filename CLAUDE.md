@@ -153,6 +153,17 @@ until then everything is local on the device.
   week's kept ('assumed') targets for days not done yet are worked out again
   from its sets (`KD.programs.catchUp`, `plans[w].caught`). "Leave it missed"
   only hides the offer (prefs `letMissed`); missed stays recorded.
+  A missed workout that can still be made up waits above the days on
+  Schedule ("Missed last week") and can be dragged onto a day this week
+  (`phase.makeups`, `'w/d' -> day key`, `KD.programs.planMakeUp`,
+  `makeUpDays`); it still counts for its own week, never this week's tally.
+  A workout done on another day of its own calendar week moved there: it is
+  listed once, on the day it was done ("Done, planned for Friday",
+  `entry.planned`); one done in another week stays on its planned day and the
+  day it was done says which day it counted for (`KD.programs.countsFor`).
+  A workout not started can be dragged even from a day gone by, to today or
+  later. A workout left running more than `training.idleEndMinutes` after its
+  last set ends just after that set (`KD.workout.idleEnd`, `tidyIdle`).
   A single workout can move to another day of its week (`phase.moves`,
   `'week/day' -> weekday`, via `KD.programs.moveDay`); "Every week" changes
   `data.schedule` from that week on (`moveEvery`). On Schedule you hold and

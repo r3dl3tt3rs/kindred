@@ -45,6 +45,10 @@
     // A missed workout can be made up until the end of this many calendar
     // weeks after its own week. It still counts for its planned day.
     makeUpWeeks: 1,
+    // A workout left running long after its last set (the phone went in a
+    // pocket) ends this long after that set, so it does not count 19 hours.
+    idleEndMinutes: 60,
+    idleGraceMinutes: 2,
 
     // Equipment an exercise needs, when the library's own list is not the
     // whole story (a goblet squat works with a dumbbell; pull-ups need a bar).

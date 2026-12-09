@@ -1594,6 +1594,11 @@ async function weekly(browser, base) {
   check(/↑ \+/.test(await page.textContent('#main')), 'Overview marks the heavier target');
   check(/not logged last week/.test(await page.textContent('#main')), 'and the ones kept because nothing was logged');
   await go('#week', '#week-days');
+  check(await page.locator('#week-makeups .wk-card').count() === 2, 'Last week\'s two missed workouts wait above the days, to drag in');
+  // Leave them missed (as on Home): the tray goes away.
+  await page.evaluate((id) => KD.prefs.set('letMissed', id + ':0'), p1.id);
+  await go('#week', '#week-days');
+  check(await page.locator('#week-makeups').count() === 0, 'Leave it missed hides them here too');
   check(await page.locator('#week-days .wk-card').count() === 3, 'This week lists the three planned workouts on their days');
   check(await page.locator('#week-program').count() === 1, 'This week shows the program week');
   await page.waitForTimeout(400);
@@ -1870,6 +1875,138 @@ async function makeup(browser, base) {
   await page.clock.setFixedTime(at(2026, 12, 14, 9));
   await go('#day/2026-12-02', '.dayplan');
   check(await page.locator('.day-makeup').count() === 0 && !/make it up/i.test(await page.textContent('.dayplan')), 'After that week, a missed day can no longer be made up');
+  check(!errors.length, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
+  await ctx.close();
+}
+
+/* Andrew's week: a missed workout from last week brought into this week,
+ * a workout done on another day of its week shows once, a workout from a
+ * day gone by dragged to today, and a workout left running for hours. */
+async function catchup(browser, base) {
+  console.log('\nMissed last week, done on other days, dragged from yesterday (phone)');
+  const ctx = await browser.newContext({ viewport: { width: 400, height: 860 }, hasTouch: true, isMobile: true, colorScheme: 'dark', deviceScaleFactor: SHOTS ? 2 : 1 });
+  await ctx.route(/raw\.githubusercontent\.com/, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PIXEL }));
+  await ctx.route(/supabase\.co/, (r) => r.abort());
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+  const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(root, 'screenshots', `catchup-${n}.png`), fullPage: true }); };
+  const at = (y, m, d, hr, mi) => new Date(y, m - 1, d, hr || 10, mi || 0);
+  const go = async (hash, sel) => { await page.evaluate((h) => { if (location.hash === h) KD.nav.refresh(); else location.hash = h; }, hash); await page.waitForSelector(sel); await page.waitForTimeout(150); };
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  async function dragTo(from, toDay) {
+    await page.locator(from).scrollIntoViewIfNeeded();
+    const cb = await page.locator(from).boundingBox();
+    const tb = await page.locator('.wkday[data-day="' + toDay + '"] .wk-slot').boundingBox();
+    await touch('touchStart', cb.x + cb.width / 2, cb.y + cb.height / 2);
+    await page.waitForTimeout(450);
+    for (let i = 1; i <= 8; i++) { await touch('touchMove', cb.x + cb.width / 2, cb.y + cb.height / 2 + (tb.y + tb.height / 2 - cb.y - cb.height / 2) * i / 8); await page.waitForTimeout(20); }
+    await touch('touchEnd');
+    await page.waitForSelector('.toast .toast-btn[data-action="undo"]');
+    await page.waitForTimeout(300);
+  }
+  // Start program day w/d, log one set at the clock time, finish at finishAt (or now).
+  const doDay = (w, d) => page.evaluate(([w, d]) => KD.programs.active().then((p) => KD.programs.workout(p, w, d)).then((t) => KD.plans.start(t))
+    .then(() => KD.workout.logSet(KD.workout.current.items[0], { reps: 8, weight: 40, rir: 2 }, 0)), [w, d]);
+  const finish = () => page.evaluate(() => KD.workout.finish({}));
+
+  // Sunday 29 November: four days a week (Mon, Tue, Thu, Fri) from Monday.
+  await page.clock.setFixedTime(at(2026, 11, 29));
+  await page.goto(base + '/#today');
+  await page.waitForSelector('#get-plan');
+  await page.evaluate(() => KD.athlete.save({ birth_year: 1990, sex: 'male', height_cm: 180, weight_kg: 80, goal: 'muscle', experience: 'beginner',
+    days_per_week: 4, session_minutes: 45, equipment: KD.config.training.places.filter((p) => p.id === 'gym')[0].equipment }));
+  await go('#program/preview', '#accept-plan');
+  await page.click('#accept-plan');
+  await page.waitForSelector('.weekdays');
+  const p0 = await page.evaluate(() => KD.programs.active());
+  check(p0.data.schedule.join(',') === '0,1,3,4', 'Four days: Monday, Tuesday, Thursday, Friday');
+  const names = p0.data.phase.days.map((d) => d.name);
+
+  // Week 1: Monday, Tuesday, Thursday done; Friday's moved to Sunday and missed.
+  for (const [d, day] of [[0, 30], [1, 1], [2, 3]]) {
+    await page.clock.setFixedTime(day === 30 ? at(2026, 11, 30, 18) : at(2026, 12, day, 18));
+    await doDay(0, d); await finish();
+  }
+  await page.evaluate(() => KD.programs.active().then((p) => KD.programs.moveDay(p, 0, 3, 6)));
+
+  // Monday 7 December: week 1 wrapped up with Friday's missed.
+  await page.clock.setFixedTime(at(2026, 12, 7, 9));
+  await go('#week', '#week-days');
+  const p1 = await page.evaluate(() => KD.programs.active());
+  check((p1.data.phase.missed || []).join(',') === '0/3', 'Last week\'s moved workout was missed');
+  check(await page.locator('#week-makeups .wk-card.movable').count() === 1, 'This week offers last week\'s missed workout to drag in');
+  check((await page.textContent('#week-makeups')).includes(names[3]) && /still counts for Week 1/.test(await page.textContent('#week-makeups')), 'It names it and says it counts for Week 1');
+  await shot('1-tray');
+
+  // Drag it onto Monday (today).
+  await dragTo('#week-makeups .wk-card.movable', '2026-12-07');
+  const mk = await page.evaluate(() => KD.programs.active().then((p) => p.data.phase.makeups || {}));
+  check(mk['0/3'] === '2026-12-07', 'Dropping it on Monday puts the make-up there (' + JSON.stringify(mk) + ')');
+  check(await page.locator('#week-makeups').count() === 0, 'and it leaves the tray');
+  const monTxt = await page.textContent('.wkday[data-day="2026-12-07"]');
+  check(monTxt.includes(names[3]) && /Make-up: Sunday’s, Week 1/.test(monTxt), 'Monday shows it as last week\'s make-up');
+  const tally = await page.textContent('#week-program');
+  check(/0 of 4 workouts done/.test(tally), 'This week still counts 4 of its own (' + tally.trim() + ')');
+  await shot('2-placed');
+
+  // The day screen offers to make it up; do it.
+  await go('#day/2026-12-07', '.day-makeup');
+  check(/Making up Sunday’s missed workout/.test(await page.textContent('#main')), 'Monday\'s day screen says it is a make-up');
+  await page.clock.setFixedTime(at(2026, 12, 7, 12));
+  await doDay(0, 3); await finish();
+  await go('#week', '#week-days');
+  const monCards = await page.locator('.wkday[data-day="2026-12-07"] .wk-card').allTextContents();
+  check(monCards.filter((t) => t.includes(names[3])).length === 1 && monCards.some((t) => /Made up: Sunday’s workout, Week 1/.test(t)), 'Monday lists the made-up workout once, saying it counted for Week 1 (' + monCards.join(' | ') + ')');
+  check(/0 of 4 workouts done/.test(await page.textContent('#week-program')), 'and it does not count for this week');
+
+  // Also on Monday: this week's Friday workout, done early.
+  await page.clock.setFixedTime(at(2026, 12, 7, 18));
+  await doDay(1, 3); await finish();
+  await go('#week', '#week-days');
+  const mon2 = await page.locator('.wkday[data-day="2026-12-07"] .wk-card').allTextContents();
+  check(mon2.filter((t) => t.includes(names[3]) && /Done, planned for Friday/.test(t)).length === 1, 'Friday\'s workout done Monday shows once, on Monday (' + mon2.join(' | ') + ')');
+  check(await page.locator('.wkday[data-day="2026-12-11"] .wk-card').count() === 0, 'Friday is now free, not a second copy');
+  check(/1 of 4 workouts done/.test(await page.textContent('#week-program')), 'This week counts it once (1 of 4)');
+
+  // Tuesday: Monday's workout, left running until Wednesday morning.
+  await page.clock.setFixedTime(at(2026, 12, 8, 13));
+  await doDay(1, 0);
+  await page.clock.setFixedTime(at(2026, 12, 9, 8, 30));
+  const s0 = await finish();
+  check(s0.active_seconds <= 5 * 60 && s0.ended_at === at(2026, 12, 8, 13, 2).toISOString(), 'A workout left running ends just after its last set (' + s0.active_seconds + ' s)');
+
+  // Wednesday: Tuesday's workout was not done; drag it from yesterday to today.
+  await go('#week', '#week-days');
+  const tue = await page.locator('.wkday[data-day="2026-12-08"] .wk-card').allTextContents();
+  check(tue.some((t) => t.includes(names[0]) && /Done, planned for Monday/.test(t)), 'Monday\'s workout shows on Tuesday, where it was done');
+  check(await page.locator('.wkday[data-day="2026-12-07"] .wk-card', { hasText: names[0] }).count() === 0, 'and not on Monday too');
+  const yest = '.wkday[data-day="2026-12-08"] .wk-card.movable';
+  check(await page.locator(yest).count() === 1, 'Yesterday\'s workout not started can still be dragged');
+  await dragTo(yest, '2026-12-09');
+  const mv = await page.evaluate(() => KD.programs.active().then((p) => p.data.phase.moves || {}));
+  check(mv['1/1'] === 2, 'Dropping it on today moves it to Wednesday (' + JSON.stringify(mv) + ')');
+  check((await page.textContent('.wkday[data-day="2026-12-09"]')).includes(names[1]), 'Today shows it');
+  check(/2 of 4 workouts done/.test(await page.textContent('#week-program')), 'This week: 2 of 4 done');
+  await shot('3-moved-today');
+  // The day screen offers the same, from a day gone by.
+  await page.evaluate(() => KD.programs.active().then((p) => KD.programs.moveDay(p, 1, 1, 1)));
+  await go('#day/2026-12-08', '.move-day');
+  check(true, 'Yesterday\'s day screen offers Move to another day');
+
+  // A workout saved before this fix, left running 19 hours, is tidied up.
+  const fixed = await page.evaluate(() => {
+    const id = KD.util.uuid();
+    const s = { id, user_id: null, template_id: null, program_id: null, name: 'Old', items: [], cursor: 0, status: 'done',
+      started_at: '2026-12-01T10:00:00.000Z', paused_at: null, paused_seconds: 0, rest_until: null,
+      ended_at: '2026-12-02T05:19:00.000Z', active_seconds: 69540, effort: null, notes: '' };
+    return KD.db.put('sessions', s).then(() => KD.db.put('session_sets', { id: KD.util.uuid(), session_id: id, item_id: 'x', exercise_key: 'k', exercise_name: 'K',
+      set_no: 1, reps: 5, weight: 50, duration_s: null, distance_m: null, rir: 2, done_at: '2026-12-01T10:40:00.000Z' }))
+      .then(() => KD.workout.tidyIdle()).then((ids) => KD.db.get('sessions', id).then((x) => ({ n: ids.length, secs: x.active_seconds })));
+  });
+  check(fixed.n === 1 && fixed.secs === 42 * 60, 'An old workout left running is cut to its last set plus 2 min (' + JSON.stringify(fixed) + ')');
   check(!errors.length, 'No script errors' + (errors.length ? ': ' + errors.join(' | ') : ''));
   await ctx.close();
 }
@@ -4004,7 +4141,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await dbClosed(browser, base);
     if (process.argv.includes('--accounts')) { await accounts(browser, base); return; }
     if (process.argv.includes('--programs')) { await programs(browser, base); return; }
-    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); await makeup(browser, base); return; }
+    if (process.argv.includes('--weekly')) { await weekly(browser, base); await early(browser, base); await slipped(browser, base); await makeup(browser, base); await catchup(browser, base); return; }
     if (process.argv.includes('--overlay')) { await overlay(browser, base); return; }
     if (process.argv.includes('--dayedit')) { await dayedit(browser, base); return; }
     if (process.argv.includes('--swap')) { await swap(browser, base); return; }
@@ -4027,6 +4164,7 @@ function KD_round(n) { return Math.round(n * 10) / 10; }
     await early(browser, base);
     await slipped(browser, base);
     await makeup(browser, base);
+    await catchup(browser, base);
     await overlay(browser, base);
     await dayedit(browser, base);
     await swap(browser, base);

@@ -260,11 +260,43 @@
     },
 
     finish: function (fields) {
-      var patch = KD.timer.finish(W.current, Date.now());
+      var now = Date.now(), s = W.current;
+      var patch = KD.timer.finish(s, now);
       patch.status = 'done';
       Object.assign(patch, fields || {});
-      KD.usage && KD.usage.track('workout_finish', { minutes: Math.round((patch.active_seconds || 0) / 60), program: !!W.current.program_id });
-      return W.patch(patch).then(function (s) { W.current = null; return s; });
+      return W.patch(patch).then(function () {
+        W.current = null;
+        // Left running long after the last set: it ends just after that set.
+        return W.sets(s.id).then(function (sets) {
+          var idle = W.idleEnd(s, sets, now);
+          KD.usage && KD.usage.track('workout_finish', { minutes: Math.round(((idle || s).active_seconds || 0) / 60), program: !!s.program_id, trimmed: !!idle });
+          return idle ? save(Object.assign(s, idle)) : s;
+        });
+      }).then(function () { return s; });
+    },
+
+    /* { ended_at, active_seconds } for a workout whose last set was long
+     * before now (KD.config.training.idleEndMinutes), else null. */
+    idleEnd: function (s, sets, now) {
+      var T = KD.config.training, last = 0;
+      sets.forEach(function (r) { var t = Date.parse(r.done_at); if (t > last) last = t; });
+      return KD.timer.idleEnd(s, last, now, T.idleEndMinutes * 60, T.idleGraceMinutes * 60);
+    },
+
+    /* Workouts finished before v0.34 that were left running for hours after
+     * their last set: end them just after it, and update their post. */
+    tidyIdle: function () {
+      var T = KD.config.training;
+      return W.history().then(function (list) {
+        var long = list.filter(function (s) { return s.ended_at && (s.active_seconds || 0) > T.idleEndMinutes * 60; });
+        return Promise.all(long.map(function (s) {
+          return W.sets(s.id).then(function (sets) {
+            var fix = W.idleEnd(s, sets, Date.parse(s.ended_at));
+            if (!fix) return null;
+            return KD.db.put('sessions', Object.assign(s, fix)).then(function () { return KD.social.refresh(s.id); }).then(function () { return s.id; });
+          });
+        }));
+      }).then(function (ids) { return ids.filter(Boolean); });
     },
 
     abandon: function () {

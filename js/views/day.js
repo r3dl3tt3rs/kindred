@@ -37,13 +37,16 @@
       h('div.label', 'Week ' + (entry.week + 1) + ' · ' + p.data.phase.weeks[entry.week].label),
       h('div.title', entry.name),
       h('div.sub', entry.focus),
-      h('div.status.' + status + (entry.when ? '.' + entry.when : '') + (entry.madeUp ? '.madeup' : ''), entry.session
-        ? (entry.when ? KD.programs.doneNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
+      h('div.status.' + status + (entry.when ? '.' + entry.when : '') + (entry.madeUp ? '.madeup' : '') + (entry.makeup ? '.makeup' : ''), entry.session
+        ? (entry.when || entry.planned ? KD.programs.doneNote(entry) + ' (' + U.date(entry.session.started_at) + ')' : 'Done ' + U.date(entry.session.started_at))
+        : entry.makeup ? 'Making up ' + S().LONG[S().weekday(S().parse(entry.from))] + '\u2019s missed workout'
         : STATUS[status]));
-    // A missed workout can still be done for a while; it counts for this day.
-    var makeUp = !entry.session && status === 'missed' && KD.programs.canMakeUp(p, st, entry.week, entry.day);
+    // A missed workout can still be done for a while; it counts for its own day.
+    var makeUp = !entry.session && (status === 'missed' || entry.makeup) && KD.programs.canMakeUp(p, st, entry.week, entry.day);
+    var placed = (p.data.phase.makeups || {})[entry.week + '/' + entry.day];
     if (makeUp) {
-      card.appendChild(h('p.small.makeup-note', 'You can still make it up, until ' + by(entry.makeUpBy)
+      card.appendChild(h('p.small.makeup-note', (entry.makeup ? 'You can make it up until ' : placed ? 'Planned for ' + S().LONG[S().weekday(S().parse(placed))] + '. You can make it up until ' : 'You can still make it up, until ')
+        + by(entry.makeUpBy)
         + '. It counts for Week ' + (entry.week + 1) + ', with this workout\u2019s targets.'));
     }
     var editable = !entry.session && (status === 'planned' && entry.week >= st.position.week || makeUp);
@@ -71,9 +74,16 @@
         : h('a.btn.primary.wide' + (makeUp ? '.day-makeup' : '.day-start'), { href: KD.nav.href('overview', 'program:' + p.id + ':' + entry.week + ':' + entry.day) },
           makeUp ? 'Make it up' : 'Look over and start'));
     }
-    // Moving by hand: the same as dragging it on Schedule.
+    // Putting a missed workout on a day this week: the same as dragging it in on Schedule.
+    if (makeUp) {
+      card.appendChild(h('button.btn.wide.makeup-day', { type: 'button', onclick: function () {
+        KD.planMakeUp(p, entry.week, entry.day, placed || null, function (k) { KD.nav.go('day', k, null, true); });
+      } }, placed ? 'Move to another day' : 'Pick a day this week'));
+      return card;
+    }
+    // Moving by hand: the same as dragging it on Schedule (also from a day gone by).
     var when = KD.schedule.dateOf(p.data.phase, st.schedule, entry.week, entry.day);
-    if (!entry.session && status === 'planned' && entry.week >= st.position.week && when && when >= KD.schedule.key(new Date())) {
+    if (!entry.session && status === 'planned' && !st.position.complete && entry.week >= st.position.week && when) {
       card.appendChild(h('button.btn.wide.move-day', { type: 'button', onclick: function () {
         KD.moveWorkout(p, entry.week, entry.day, when, function () {
           KD.nav.go('day', KD.schedule.dateOf(p.data.phase, KD.programs.schedule(p), entry.week, entry.day), null, true);
@@ -96,7 +106,7 @@
 
         var done = sessions.filter(function (s) { return KD.week.dayKey(new Date(s.started_at)) === k; });
         return (p ? KD.programs.state(p) : Promise.resolve(null)).then(function (st) {
-          var planned = p && st ? (KD.programs.calendar(p, st)[k] || []) : [];
+          var planned = p && st ? (KD.programs.calendar(p, st)[k] || []).concat(KD.programs.makeUpDays(p, st)[k] || []) : [];
           return Promise.all(planned.map(function (e) { return KD.programs.workout(p, e.week, e.day); })).then(function (ts) {
             if (planned.length) {
               main.appendChild(h('h3', 'Planned'));
@@ -106,9 +116,10 @@
             if (extra.length) {
               main.appendChild(h('h3', planned.length ? 'Also done' : 'Done'));
               main.appendChild(h('div.list', extra.map(function (s) {
+                var note = p && st ? KD.programs.countsFor(p, st, s) : null;
                 return h('a.item.tap', { href: KD.nav.href('history', s.id) },
                   h('div.body', h('div.title', s.name),
-                    h('div.sub', U.time(s.started_at) + ' · ' + U.duration(s.active_seconds) + ' · ' + s.items.length + ' exercise' + (s.items.length === 1 ? '' : 's'))),
+                    h('div.sub', (note ? note + ' · ' : '') + U.time(s.started_at) + ' · ' + U.duration(s.active_seconds) + ' · ' + s.items.length + ' exercise' + (s.items.length === 1 ? '' : 's'))),
                   h('span.chev', '›'));
               })));
             }
